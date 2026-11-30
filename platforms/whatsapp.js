@@ -26,16 +26,85 @@ const makeWASocket = baileysPkg.default || baileysPkg.makeWASocket;
 const areJidsSameUser = baileysPkg.areJidsSameUser;
 const useMultiFileAuthState = baileysPkg.useMultiFileAuthState || baileysPkg.useSingleFileAuthState;
 const DisconnectReason = baileysPkg.DisconnectReason || baileysPkg.DisconnectReasons;
-let makeInMemoryStore = baileysPkg.makeInMemoryStore;
 
-if (typeof makeInMemoryStore !== 'function') {
-  makeInMemoryStore = () => ({ bind: () => { } });
+class MapTtlCache {
+  constructor(ttlMs = 15 * 60 * 1000, maxSize = 3000) {
+    this.ttlMs = ttlMs;
+    this.maxSize = maxSize;
+    this.map = new Map();
+  }
+  get(key) {
+    const entry = this.map.get(key);
+    if (!entry) return undefined;
+    if (Date.now() > entry.expiry) {
+      this.map.delete(key);
+      return undefined;
+    }
+    return entry.value;
+  }
+  set(key, value) {
+    if (this.map.size >= this.maxSize) {
+      const firstKey = this.map.keys().next().value;
+      if (firstKey) this.map.delete(firstKey);
+    }
+    this.map.set(key, { value, expiry: Date.now() + this.ttlMs });
+  }
+  del(key) {
+    this.map.delete(key);
+  }
 }
+
+const msgRetryCounterCache = new MapTtlCache(15 * 60 * 1000, 3000);
 
 const authFolder = path.join(__dirname, "..", "settings", "whatsapp-auth");
 const syncedGroups = new Set();
+const GROUP_METADATA_TTL_MS = 5 * 60 * 1000;
 const groupMetadataCache = new Map();
+const pendingGroupMetadataRequests = new Map();
 const FALLBACK_WA_VERSION = [2, 3000, 1044006379];
+
+async function getCachedGroupMetadata(chatId) {
+  const cached = groupMetadataCache.get(chatId);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.data;
+  }
+  return null;
+}
+
+async function getGroupMetadataWithTimeout(sock, chatId, timeoutMs = 8000) {
+  const cachedData = await getCachedGroupMetadata(chatId);
+  if (cachedData) return cachedData;
+
+  if (pendingGroupMetadataRequests.has(chatId)) {
+    return pendingGroupMetadataRequests.get(chatId);
+  }
+
+  const promise = (async () => {
+    try {
+      const metadataPromise = sock.groupMetadata(chatId);
+      const timeoutPromise = new Promise((_, reject) => {
+        setTimeout(() => reject(new Error(`timeout após ${timeoutMs}ms`)), timeoutMs);
+      });
+      const metadata = await Promise.race([metadataPromise, timeoutPromise]);
+      if (metadata) {
+        groupMetadataCache.set(chatId, {
+          data: metadata,
+          expiresAt: Date.now() + GROUP_METADATA_TTL_MS
+        });
+      }
+      return metadata;
+    } catch (err) {
+      const old = groupMetadataCache.get(chatId);
+      if (old?.data) return old.data;
+      throw err;
+    } finally {
+      pendingGroupMetadataRequests.delete(chatId);
+    }
+  })();
+
+  pendingGroupMetadataRequests.set(chatId, promise);
+  return promise;
+}
 
 async function adaptWhatsAppImage(image) {
   let buffer = Buffer.isBuffer(image) ? image : null;
@@ -58,23 +127,6 @@ async function adaptWhatsAppImage(image) {
   return { image: buffer };
 }
 
-async function getGroupMetadataWithTimeout(sock, chatId, timeoutMs = 10000) {
-  const cached = groupMetadataCache.get(chatId);
-  if (cached) return cached;
-
-  const metadataPromise = sock.groupMetadata(chatId)
-    .then((metadata) => {
-      groupMetadataCache.set(chatId, metadata);
-      return metadata;
-    });
-
-  return Promise.race([
-    metadataPromise,
-    new Promise((_, reject) => {
-      setTimeout(() => reject(new Error(`timeout após ${timeoutMs}ms`)), timeoutMs);
-    })
-  ]);
-}
 
 function getLoginTargetAdapter(target) {
   if (!target || !global.platformRegistry) return null;
@@ -173,10 +225,22 @@ async function start(onMessage) {
       console.log('[WHATSAPP] Nenhuma credencial válida foi encontrada; aguardando o método de login selecionado.');
     }
 
-    authFlow.cleanupWhatsAppAuthFolder(effectiveAuthFolder, { keepRecentPreKeys: 50 });
+    // Limpeza de socket e watchdog anteriores para evitar instâncias duplicadas/zumbis
+    if (global.__whatsappWatchdogInterval) {
+      clearInterval(global.__whatsappWatchdogInterval);
+      global.__whatsappWatchdogInterval = null;
+    }
+    if (global.whatsappSock) {
+      try {
+        global.whatsappSock.ev.removeAllListeners();
+        if (global.whatsappSock.ws) {
+          global.whatsappSock.ws.close();
+        }
+      } catch (_) { }
+    }
+
     const { state, saveCreds } = await useMultiFileAuthState(effectiveAuthFolder);
     console.log('[WHATSAPP] Credenciais carregadas.');
-    const store = makeInMemoryStore({});
 
     const version = await getWAVersionFromWPP() || FALLBACK_WA_VERSION;
     console.log(`[WHATSAPP] Definindo versão do WhatsApp Web ${JSON.stringify(version)}...`);
@@ -196,7 +260,15 @@ async function start(onMessage) {
       version,
       browser: ['Ubuntu', 'Chrome', '20.0.04'],
       printQRInTerminal: false,
-      logger: nullLogger
+      logger: nullLogger,
+      syncFullHistory: false,
+      shouldSyncHistoryMessage: () => false,
+      markOnlineOnConnect: false,
+      keepAliveIntervalMs: 25000,
+      connectTimeoutMs: 60000,
+      defaultQueryTimeoutMs: 60000,
+      cachedGroupMetadata: async (jid) => getCachedGroupMetadata(jid),
+      msgRetryCounterCache
     });
 
     let pairingRequested = false;
@@ -219,7 +291,6 @@ async function start(onMessage) {
     }
 
     global.whatsappSock = sock;
-    store.bind(sock.ev);
 
     sock.ev.on("creds.update", saveCreds);
 
@@ -230,7 +301,10 @@ async function start(onMessage) {
           groupMetadataCache.delete(update.id);
           try {
             const metadata = await sock.groupMetadata(update.id);
-            groupMetadataCache.set(update.id, metadata);
+            groupMetadataCache.set(update.id, {
+              data: metadata,
+              expiresAt: Date.now() + GROUP_METADATA_TTL_MS
+            });
             const communityId = metadata.linkedParent || null;
             groupSettings.syncWhatsAppHierarchy(
               String(update.id),
@@ -247,6 +321,9 @@ async function start(onMessage) {
 
     sock.ev.on("group-participants.update", async (update) => {
       try {
+        if (update.id) {
+          groupMetadataCache.delete(update.id);
+        }
         if (update.action === "add") {
           await welcomeHelper.handleWhatsAppMemberJoin(sock, update);
         } else if (update.action === "remove" || update.action === "leave") {
@@ -269,7 +346,6 @@ async function start(onMessage) {
       const { connection, lastDisconnect, qr } = update;
 
       if (qr) {
-        authFlow.cleanupWhatsAppAuthFolder(effectiveAuthFolder, { onQR: true });
         const authStateInfo = authFlow.inspectWhatsAppAuthState(effectiveAuthFolder);
         if (authStateInfo.hasAnyData && !authStateInfo.likelyValid) {
           console.warn(`[WHATSAPP] QR gerado mesmo com credenciais existentes na pasta de auth (${authStateInfo.reason}). Isso normalmente indica uma sessão inválida ou expirada.`);
@@ -300,6 +376,10 @@ async function start(onMessage) {
       }
 
       if (connection === "close") {
+        if (global.__whatsappWatchdogInterval) {
+          clearInterval(global.__whatsappWatchdogInterval);
+          global.__whatsappWatchdogInterval = null;
+        }
         const status = lastDisconnect?.error?.output?.statusCode;
         if (status === DisconnectReason.loggedOut) {
           console.log("[WHATSAPP] Sessão desconectada. Limpando credenciais antigas...");
@@ -313,20 +393,35 @@ async function start(onMessage) {
       if (connection === "open") {
         const botId = String(sock.user?.id || "").split("@")[0].split(":")[0];
         console.log(`🟩[WHATSAPP] Conectado como ${botId || "número não confirmado"}`);
-        authFlow.cleanupWhatsAppAuthFolder(effectiveAuthFolder, { keepRecentPreKeys: 50 });
         if (global.__pendingAuthBootstrapPlatform === "whatsapp") {
           global.__pendingAuthBootstrapPlatform = null;
           setTimeout(() => process.exit(0), 1000);
         }
+
+        // Inicia watchdog para monitorar socket vivo
+        if (global.__whatsappWatchdogInterval) {
+          clearInterval(global.__whatsappWatchdogInterval);
+        }
+        global.__whatsappWatchdogInterval = setInterval(() => {
+          try {
+            if (!global.whatsappSock) return;
+            const ws = global.whatsappSock.ws;
+            if (ws && ws.readyState !== 1 /* OPEN */) {
+              console.warn(`[WHATSAPP_WATCHDOG] WebSocket não está aberto (estado: ${ws.readyState}). Reconectando...`);
+              clearInterval(global.__whatsappWatchdogInterval);
+              global.__whatsappWatchdogInterval = null;
+              start(onMessage).catch(console.error);
+            }
+          } catch (watchdogErr) {
+            console.error("[WHATSAPP_WATCHDOG] Erro:", watchdogErr);
+          }
+        }, 45000);
       }
     });
 
     sock.ev.on("messages.upsert", async (m) => {
-      const acceptedTypes = new Set(["notify", "append", "before"]);
-      if (!acceptedTypes.has(m.type)) {
-        console.log(`[WHATSAPP] Ignorando evento messages.upsert de tipo: ${m.type || "desconhecido"}`);
-        return;
-      }
+      // Processa apenas mensagens ao vivo (descarta sincronizações pesadas de histórico/append)
+      if (m.type !== "notify") return;
 
       if (!Array.isArray(m.messages) || !m.messages.length) return;
 
@@ -334,8 +429,22 @@ async function start(onMessage) {
         if (!msg || !msg.key || !msg.message || msg.key.fromMe) continue;
         if (msg.key?.remoteJid?.endsWith("@broadcast")) continue;
 
-        let text = "";
-        const messageContent = msg.message;
+        // Despacha assincronamente para manter o event loop do Baileys 100% fluido
+        setImmediate(() => {
+          processIncomingMessage(sock, msg, onMessage).catch((err) => {
+            console.error("[WHATSAPP] Erro ao processar mensagem recebida:", err);
+          });
+        });
+      }
+    });
+  } catch (err) {
+    console.error('[WHATSAPP] Erro ao inicializar o adapter:', err);
+  }
+}
+
+async function processIncomingMessage(sock, msg, onMessage) {
+  let text = "";
+  const messageContent = msg.message;
 
         if (messageContent.conversation) {
           text = messageContent.conversation;
@@ -358,7 +467,7 @@ async function start(onMessage) {
 
         if (!text && !hasMediaMessage) {
           console.log(`[WHATSAPP] Mensagem ignorada sem texto e sem mídia: ${msg.key?.id}`);
-          continue;
+          return;
         }
 
         const chatId = msg.key.remoteJid;
@@ -883,19 +992,13 @@ async function start(onMessage) {
 
         };
 
-        // Marcar mensagem como lida
-        try {
-          await sock.readMessages([msg.key]);
-        } catch (err) {
-          console.warn(`[WHATSAPP] Falha ao marcar mensagem como lida: ${msg.key.id}`, err.message || err);
-        }
+    // Marcar mensagem como lida apenas se for PV ou comando (evita flood no WebSocket em grupos movimentados)
+    const isCmd = Boolean(text && (text.startsWith("!") || text.startsWith("/") || text.startsWith("+")));
+    if (chatType === "private" || isCmd) {
+      sock.readMessages([msg.key]).catch(() => { });
+    }
 
-        await onMessage(message);
-      }
-    });
-  } catch (err) {
-    console.error('[WHATSAPP] Erro ao inicializar o adapter:', err);
-  }
+    await onMessage(message);
 }
 
 async function sendText(
