@@ -21,6 +21,7 @@ const autoAccept = require("../functions/autoAccept");
 const authFlow = require("../functions/authFlow");
 const { detectBufferFormat, convertGifToMp4 } = require("../functions/gifAdapter");
 const { fetchBuffer } = require("../functions/api");
+const whatsappConnection = require("../functions/whatsappConnection");
 
 const makeWASocket = baileysPkg.default || baileysPkg.makeWASocket;
 const areJidsSameUser = baileysPkg.areJidsSameUser;
@@ -157,9 +158,16 @@ function isWhatsAppMediaSizeError(error) {
   return /(?:file|media|payload|content).{0,40}(?:too large|exceed(?:s|ed)?|maximum|size limit)|(?:too large|exceed(?:s|ed)?).{0,40}(?:file|media|payload|content)/i.test(details);
 }
 
-async function sendWhatsAppMedia(sock, chatId, payload, options) {
+async function sendWhatsAppMessage(chatId, payload, options) {
+  return whatsappConnection.sendWhenConnected(
+    (sock) => sock.sendMessage(chatId, payload, options),
+    () => global.whatsappSock
+  );
+}
+
+async function sendWhatsAppMedia(chatId, payload, options) {
   try {
-    return await sock.sendMessage(chatId, payload, options);
+    return await sendWhatsAppMessage(chatId, payload, options);
   } catch (error) {
     if (isWhatsAppMediaSizeError(error)) {
       throw new Error("Arquivo muito grande para whatsapp. O WhatsApp recusou o envio pelo tamanho.");
@@ -196,6 +204,7 @@ async function getWAVersionFromWPP() {
 }
 
 async function start(onMessage) {
+  whatsappConnection.setConnectionState("connecting");
   console.log('🔄[WHATSAPP] Inicializando...');
   try {
     const requestedLogin = authFlow.consumeWhatsAppLoginRequest();
@@ -220,6 +229,7 @@ async function start(onMessage) {
       const isInitialBootstrap = global.__pendingAuthBootstrapPlatform === "whatsapp";
       if (!login && !isInitialBootstrap) {
         console.log('[WHATSAPP] Nenhuma sessão encontrada. Login aguardando !su whatsapp qr ou !su whatsapp codigo <número>.');
+        whatsappConnection.setConnectionState("disconnected", "[WHATSAPP] Nenhuma sessão do WhatsApp está conectada.");
         return;
       }
       console.log('[WHATSAPP] Nenhuma credencial válida foi encontrada; aguardando o método de login selecionado.');
@@ -382,15 +392,18 @@ async function start(onMessage) {
         }
         const status = lastDisconnect?.error?.output?.statusCode;
         if (status === DisconnectReason.loggedOut) {
+          whatsappConnection.setConnectionState("disconnected", "[WHATSAPP] Sessão desconectada; é necessário autenticar novamente.");
           console.log("[WHATSAPP] Sessão desconectada. Limpando credenciais antigas...");
           authFlow.cleanupWhatsAppAuthFolder(effectiveAuthFolder, { all: true });
         } else {
+          whatsappConnection.setConnectionState("reconnecting");
           console.log("[WHATSAPP] Conexão fechada, reconectando...");
           start(onMessage).catch(console.error);
         }
       }
 
       if (connection === "open") {
+        whatsappConnection.setConnectionState("open");
         const botId = String(sock.user?.id || "").split("@")[0].split(":")[0];
         console.log(`🟩[WHATSAPP] Conectado como ${botId || "número não confirmado"}`);
         if (global.__pendingAuthBootstrapPlatform === "whatsapp") {
@@ -410,6 +423,7 @@ async function start(onMessage) {
               console.warn(`[WHATSAPP_WATCHDOG] WebSocket não está aberto (estado: ${ws.readyState}). Reconectando...`);
               clearInterval(global.__whatsappWatchdogInterval);
               global.__whatsappWatchdogInterval = null;
+              whatsappConnection.setConnectionState("reconnecting");
               start(onMessage).catch(console.error);
             }
           } catch (watchdogErr) {
@@ -438,6 +452,7 @@ async function start(onMessage) {
       }
     });
   } catch (err) {
+    whatsappConnection.setConnectionState("disconnected", "[WHATSAPP] Falha ao iniciar a conexão.");
     console.error('[WHATSAPP] Erro ao inicializar o adapter:', err);
   }
 }
@@ -703,7 +718,7 @@ async function processIncomingMessage(sock, msg, onMessage) {
                 key.participant = participant || msg.key.participant || userId;
               }
 
-              await sock.sendMessage(chatId, { delete: key });
+              await sendWhatsAppMessage(chatId, { delete: key });
               return true;
             } catch (err) {
               console.error("[WHATSAPP] Falha ao deletar mensagem:", err);
@@ -772,10 +787,10 @@ async function processIncomingMessage(sock, msg, onMessage) {
               payload.mentions = data.mentions;
               payload.contextInfo = { mentionedJid: data.mentions };
             }
-            await sock.sendMessage(chatId, payload, options);
+            await sendWhatsAppMessage(chatId, payload, options);
           },
           react: async function (emoji, add = true) {
-            await sock.sendMessage(chatId, {
+            await sendWhatsAppMessage(chatId, {
               react: {
                 text: add ? emoji : "",
                 key: msg.key
@@ -800,7 +815,7 @@ async function processIncomingMessage(sock, msg, onMessage) {
 
             Object.assign(messagePayload, await adaptWhatsAppImage(image));
 
-            await sock.sendMessage(chatId, messagePayload, { quoted: msg });
+            await sendWhatsAppMessage(chatId, messagePayload, { quoted: msg });
           },
           replyVideo: async function (data) {
             const caption = data.caption || data.text || "";
@@ -841,7 +856,7 @@ async function processIncomingMessage(sock, msg, onMessage) {
               throw new Error("[WHATSAPP] Formato de vídeo inválido.");
             }
 
-            await sendWhatsAppMedia(sock, chatId, messagePayload, { quoted: msg });
+            await sendWhatsAppMedia(chatId, messagePayload, { quoted: msg });
           },
           replyAudio: async function (data) {
             const caption = data.caption || data.text || "";
@@ -884,7 +899,7 @@ async function processIncomingMessage(sock, msg, onMessage) {
               throw new Error("[WHATSAPP] Formato de áudio inválido.");
             }
 
-            await sendWhatsAppMedia(sock, chatId, messagePayload, { quoted: msg });
+            await sendWhatsAppMedia(chatId, messagePayload, { quoted: msg });
           },
           replyFile: async function (data) {
             const caption = data.caption || data.text || "";
@@ -921,7 +936,7 @@ async function processIncomingMessage(sock, msg, onMessage) {
             messagePayload.mimetype = data.mimetype || "application/octet-stream";
             messagePayload.fileName = data.filename || data.fileName || "document";
 
-            await sock.sendMessage(chatId, messagePayload, { quoted: msg });
+            await sendWhatsAppMessage(chatId, messagePayload, { quoted: msg });
           },
           replySticker: async function (sticker) {
             if (!sticker) {
@@ -938,56 +953,57 @@ async function processIncomingMessage(sock, msg, onMessage) {
             } else {
               stickerPayload = sticker;
             }
-            await sock.sendMessage(chatId, { sticker: stickerPayload }, { quoted: msg });
+            await sendWhatsAppMessage(chatId, { sticker: stickerPayload }, { quoted: msg });
           },
           replyAudioSticker: async function (data) {
             if (!Buffer.isBuffer(data?.sticker) || !Buffer.isBuffer(data?.audio)) {
               throw new Error("[WHATSAPP] replyAudioSticker precisa dos buffers do sticker e do áudio.");
             }
-            if (typeof sock.waUploadToServer !== "function" || typeof sock.relayMessage !== "function") {
-              throw new Error("[WHATSAPP] A conexão Baileys atual não permite enviar figurinhas com áudio.");
-            }
-
             const prepareWAMessageMedia = baileysPkg.prepareWAMessageMedia;
             if (typeof prepareWAMessageMedia !== "function") {
               throw new Error("[WHATSAPP] prepareWAMessageMedia não está disponível nesta versão do Baileys.");
             }
+            await whatsappConnection.sendWhenConnected(async (activeSock) => {
+              if (typeof activeSock.waUploadToServer !== "function" || typeof activeSock.relayMessage !== "function") {
+                throw new Error("[WHATSAPP] A conexão Baileys atual não permite enviar figurinhas com áudio.");
+              }
 
-            const [stickerMedia, audioMedia] = await Promise.all([
-              prepareWAMessageMedia({ sticker: data.sticker }, { upload: sock.waUploadToServer }),
-              prepareWAMessageMedia({
-                audio: data.audio,
-                mimetype: "audio/ogg; codecs=opus",
-                ptt: true
-              }, { upload: sock.waUploadToServer })
-            ]);
-            const stickerMessage = stickerMedia.stickerMessage;
-            const audioMessage = audioMedia.audioMessage;
-            if (!stickerMessage || !audioMessage) {
-              throw new Error("[WHATSAPP] O Baileys não preparou o sticker ou o áudio.");
-            }
+              const [stickerMedia, audioMedia] = await Promise.all([
+                prepareWAMessageMedia({ sticker: data.sticker }, { upload: activeSock.waUploadToServer }),
+                prepareWAMessageMedia({
+                  audio: data.audio,
+                  mimetype: "audio/ogg; codecs=opus",
+                  ptt: true
+                }, { upload: activeSock.waUploadToServer })
+              ]);
+              const stickerMessage = stickerMedia.stickerMessage;
+              const audioMessage = audioMedia.audioMessage;
+              if (!stickerMessage || !audioMessage) {
+                throw new Error("[WHATSAPP] O Baileys não preparou o sticker ou o áudio.");
+              }
 
-            stickerMessage.width = data.width;
-            stickerMessage.height = data.height;
-            stickerMessage.isAnimated = data.isAnimated === true;
-            stickerMessage.isLottie = false;
-            stickerMessage.contextInfo = {
-              stanzaId: msg.key.id,
-              ...(msg.key.participant ? { participant: msg.key.participant } : {}),
-              quotedMessage: msg.message
-            };
-            audioMessage.mimetype = "audio/ogg; codecs=opus";
-            audioMessage.ptt = true;
-            audioMessage.seconds = data.durationSeconds;
-            audioMessage.waveform = data.waveform;
+              stickerMessage.width = data.width;
+              stickerMessage.height = data.height;
+              stickerMessage.isAnimated = data.isAnimated === true;
+              stickerMessage.isLottie = false;
+              stickerMessage.contextInfo = {
+                stanzaId: msg.key.id,
+                ...(msg.key.participant ? { participant: msg.key.participant } : {}),
+                quotedMessage: msg.message
+              };
+              audioMessage.mimetype = "audio/ogg; codecs=opus";
+              audioMessage.ptt = true;
+              audioMessage.seconds = data.durationSeconds;
+              audioMessage.waveform = data.waveform;
 
-            const { createAudioStickerMessage, relayAudioSticker } = require("../functions/whatsappAudioSticker");
-            const payload = createAudioStickerMessage(
-              baileysPkg.proto,
-              { sticker: data.sticker, audio: data.audio, stickerMessage, audioMessage },
-              crypto.randomBytes(32)
-            );
-            await relayAudioSticker(sock, chatId, payload);
+              const { createAudioStickerMessage, relayAudioSticker } = require("../functions/whatsappAudioSticker");
+              const payload = createAudioStickerMessage(
+                baileysPkg.proto,
+                { sticker: data.sticker, audio: data.audio, stickerMessage, audioMessage },
+                crypto.randomBytes(32)
+              );
+              await relayAudioSticker(activeSock, chatId, payload);
+            }, () => global.whatsappSock);
           }
 
         };
@@ -1007,21 +1023,12 @@ async function sendText(
   text,
   mentions = undefined
 ) {
-
-  if (!global.whatsappSock) {
-
-    throw new Error(
-      "[WHATSAPP] Socket não iniciado."
-    );
-
-  }
-
   const payload = { text };
   if (Array.isArray(mentions) && mentions.length) {
     payload.mentions = mentions;
   }
 
-  const result = await global.whatsappSock.sendMessage(chatId, payload);
+  const result = await sendWhatsAppMessage(chatId, payload);
 
   return String(result.key.id);
 
@@ -1034,15 +1041,6 @@ async function sendImg(
   caption,
   sendOptions = {}
 ) {
-
-  if (!global.whatsappSock) {
-
-    throw new Error(
-      "[WHATSAPP] Socket não iniciado."
-    );
-
-  }
-
   const payload = {
 
     caption:
@@ -1055,10 +1053,7 @@ async function sendImg(
 
   Object.assign(payload, await adaptWhatsAppImage(image));
 
-  const result = await global.whatsappSock.sendMessage(
-    chatId,
-    payload
-  );
+  const result = await sendWhatsAppMessage(chatId, payload);
 
   return String(result.key.id);
 
@@ -1070,15 +1065,6 @@ async function sendVideo(
   video,
   caption
 ) {
-
-  if (!global.whatsappSock) {
-
-    throw new Error(
-      "[WHATSAPP] Socket não iniciado."
-    );
-
-  }
-
   const payload = {
 
     caption:
@@ -1119,7 +1105,6 @@ async function sendVideo(
   }
 
   const result = await sendWhatsAppMedia(
-    global.whatsappSock,
     chatId,
     payload
   );
@@ -1134,15 +1119,6 @@ async function sendAudio(
   audio,
   caption
 ) {
-
-  if (!global.whatsappSock) {
-
-    throw new Error(
-      "[WHATSAPP] Socket não iniciado."
-    );
-
-  }
-
   const payload = {
     caption: caption || "Áudio recebido",
     mimetype: "audio/mpeg",
@@ -1182,7 +1158,6 @@ async function sendAudio(
   }
 
   const result = await sendWhatsAppMedia(
-    global.whatsappSock,
     chatId,
     payload
   );
@@ -1199,12 +1174,6 @@ async function sendFile(
   filename,
   mimetype
 ) {
-  if (!global.whatsappSock) {
-    throw new Error(
-      "[WHATSAPP] Socket não iniciado."
-    );
-  }
-
   const payload = {
     caption: caption || ""
   };
@@ -1236,10 +1205,7 @@ async function sendFile(
   payload.mimetype = mimetype || "application/octet-stream";
   payload.fileName = filename || "document";
 
-  const result = await global.whatsappSock.sendMessage(
-    chatId,
-    payload
-  );
+  const result = await sendWhatsAppMessage(chatId, payload);
 
   return String(result.key.id);
 }
@@ -1356,7 +1322,6 @@ async function checkUserPermission(chatId, userId, action) {
 }
 
 async function sendSticker(chatId, threadId, sticker) {
-  if (!global.whatsappSock) throw new Error("[WHATSAPP] Socket não iniciado.");
   let stickerPayload;
   if (Buffer.isBuffer(sticker)) {
     stickerPayload = sticker;
@@ -1368,7 +1333,7 @@ async function sendSticker(chatId, threadId, sticker) {
   } else {
     stickerPayload = sticker;
   }
-  const result = await global.whatsappSock.sendMessage(chatId, { sticker: stickerPayload });
+  const result = await sendWhatsAppMessage(chatId, { sticker: stickerPayload });
   return String(result.key.id);
 }
 

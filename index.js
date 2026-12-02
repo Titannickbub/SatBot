@@ -24,6 +24,9 @@ function scheduleRestart(file) {
 }
 
 const watcher = fs.watch(rootDir, { recursive: true }, (eventType, filename) => {
+  if (global.__manualUpdateInProgress) {
+    return;
+  }
   if (!filename || path.extname(filename) !== ".js") {
     return;
   }
