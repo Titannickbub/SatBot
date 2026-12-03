@@ -1,6 +1,6 @@
 {
   "name": "SatBot",
-  "version": "1.3.31se",
+  "version": "1.3.31",
   "description": "new stk update & rpg group",
   "main": "index.js",
   "scripts": {
