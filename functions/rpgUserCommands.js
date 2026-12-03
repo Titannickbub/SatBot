@@ -4,7 +4,9 @@ const sharp = require("sharp");
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } = require("discord.js");
 const catalogStore = require("./rpgMaker");
 const rpgPlayer = require("./rpgPlayer");
+const xp = require("./xp");
 const config = require("./config");
+const makeRpgErrorPayload = require("./rpgErrorPayload");
 
 const COMPONENT_CONTEXT = Symbol.for("satbot.componentMessageContext");
 const CARD_WIDTH = 1200;
@@ -37,7 +39,11 @@ function getStores(message) {
     }
     const central = centralAccounts.findByPlatform(message.platform, message.userId);
     if (!central) throw new Error("Não encontrei sua Conta Central. Tente novamente em instantes.");
-    return { centralAccounts, central };
+    const rpgGroupStore = message.functions?.rpgGroupStore || global.rpgGroupStore;
+    const rpgAccounts = rpgGroupStore
+        ? rpgGroupStore.forScope(rpgGroupStore.getGroupKey(message))
+        : centralAccounts;
+    return { centralAccounts, rpgAccounts, rpgGroupStore, central };
 }
 
 function escapeXml(value) {
@@ -692,8 +698,8 @@ function renderCatalogPage(characters, catalog) {
 }
 
 function getPagedAction(message, commandName, args = []) {
-    const { centralAccounts, central } = getStores(message);
-    const profile = centralAccounts.getRpgProfile(central.id);
+    const { rpgAccounts, central } = getStores(message);
+    const profile = rpgAccounts.getRpgProfile(central.id);
     const catalog = catalogStore.readCatalog();
 
     if (commandName === "rpgcatalogo") {
@@ -811,19 +817,24 @@ function findCharacter(catalog, query, prefix = config.getPrefix()) {
 }
 
 async function executeAction(message, action = "menu", args = []) {
-    const { centralAccounts, central } = getStores(message);
-    const profile = centralAccounts.getRpgProfile(central.id);
+    const { rpgAccounts, rpgGroupStore, central } = getStores(message);
+    if (rpgGroupStore && !rpgGroupStore.isEnabled(message)) {
+        throw new Error("O RPG está desativado neste grupo/servidor. Um administrador pode ativá-lo com rpgconfig ativar.");
+    }
+    const profile = rpgAccounts.getRpgProfile(central.id);
     const catalog = catalogStore.readCatalog();
     const prefix = getCommandPrefix(message);
     const displayName = central.name || message.displayName || message.userId;
+    const xpStore = message.functions?.xp || xp;
+    const currentXp = xpStore.getUserById(message, message.userId)?.xp || 0;
 
     if (action === "menu") {
-        const progress = rpgPlayer.levelForXp(profile.xp);
+        const progress = xpStore.levelForXp(currentXp);
         return message.reply(formatSimplePayload(message, "🌐 PERFIL RPG", [
             `👤 Conta Central: ${displayName}`,
-            `📈 Nível da Conta: ${progress.level}`,
-            `⭐ XP de RPG: ${profile.xp}`,
-            `⏳ Faltam ${progress.nextLevelXp - profile.xp} XP para o nível ${progress.level + 1}`,
+            `📈 Nível RPG neste grupo: ${progress.level}`,
+            `⭐ XP local: ${currentXp}`,
+            `⏳ Faltam ${progress.nextLevelXp - currentXp} XP para o nível ${progress.level + 1}`,
             `✨ Ascensão: ${profile.ascensao ?? 0} ponto(s)`,
             `🎁 Personagem inicial: ${profile.initialCharacterId === null
                 ? "ainda não escolhido"
@@ -833,15 +844,15 @@ async function executeAction(message, action = "menu", args = []) {
     }
 
     if (action === "perfil") {
-        const progress = rpgPlayer.levelForXp(profile.xp);
+        const progress = xpStore.levelForXp(currentXp);
         const initial = profile.initialCharacterId === null
             ? "ainda não escolhido"
             : catalog.personagens.find(character => character.id === profile.initialCharacterId)?.nome || "indisponível";
         return message.reply(formatSimplePayload(message, "🌐 PERFIL RPG", [
             `👤 Conta Central: ${displayName}`,
-            `📈 Nível da Conta: ${progress.level}`,
-            `⭐ XP de RPG: ${profile.xp}`,
-            `⏳ Faltam ${progress.nextLevelXp - profile.xp} XP para o nível ${progress.level + 1}`,
+            `📈 Nível RPG neste grupo: ${progress.level}`,
+            `⭐ XP local: ${currentXp}`,
+            `⏳ Faltam ${progress.nextLevelXp - currentXp} XP para o nível ${progress.level + 1}`,
             `✨ Ascensão: ${profile.ascensao ?? 0} ponto(s)`,
             `🎁 Personagem inicial: ${initial}`,
             `🧙 Personagens possuídos: ${profile.characters.length}`
@@ -865,12 +876,12 @@ async function executeAction(message, action = "menu", args = []) {
                 `Pontos disponíveis: ${profile.ascensao ?? 0}`,
                 (profile.ascensao ?? 0) > 0
                     ? `Use ${prefix}ascensao <id> para gastar 1 ponto e subir o nível de um personagem seu.`
-                    : "Você ganha 1 ponto ao subir de nível na Conta Central.",
+                    : "Você ganha 1 ponto ao subir de nível no RPG deste grupo.",
                 ...owned
             ], 0x28a879));
         }
         const { character: save, profile: updated } = await rpgPlayer.ascendCharacter(
-            centralAccounts,
+            rpgAccounts,
             central.id,
             args[0]
         );
@@ -920,13 +931,13 @@ async function executeAction(message, action = "menu", args = []) {
         }
         if (catalogAction === "escolher" || catalogAction === "inicial") {
             const { character } = await rpgPlayer.chooseInitialCharacter(
-                centralAccounts,
+                rpgAccounts,
                 central.id,
                 catalog,
                 args[1]
             );
             return message.reply(formatSimplePayload(message, "🎉 Personagem inicial escolhido!", [
-                `${character.nome} foi adicionado à sua conta RPG no nível 1.`
+                `${character.nome} foi adicionado ao seu RPG neste grupo, no nível 1.`
             ], 0x28a879));
         }
         const paged = getPagedAction(message, "rpgcatalogo", args);
@@ -958,7 +969,12 @@ async function execute(message, action, args = []) {
     try {
         return await executeAction(message, action, args);
     } catch (error) {
-        return message.reply({ text: `❌ ${error.message}` });
+        const context = action === "ascensao" || action === "personagens"
+            ? "owned"
+            : action === "catalog"
+                ? "catalog"
+                : "general";
+        return message.reply(makeRpgErrorPayload(message, error, context));
     }
 }
 
@@ -970,8 +986,8 @@ async function showCardFromInteraction(
     returnPage,
     returnContext = {}
 ) {
-    const { central, centralAccounts } = getStores(message);
-    const profile = centralAccounts.getRpgProfile(central.id);
+    const { central, rpgAccounts } = getStores(message);
+    const profile = rpgAccounts.getRpgProfile(central.id);
     const catalog = catalogStore.readCatalog();
     const character = findCharacter(catalog, characterId, getCommandPrefix(message));
     const ownedCharacter = returnCommand === "rpgpersonagens"
@@ -1053,17 +1069,45 @@ async function handleInteraction(interaction, acceptedPrefixes = ["catalogo"]) {
 
     let callbackAcknowledged = false;
     const replyError = async error => {
-        const response = `❌ ${error.message}`;
+        const context = action === "ascend"
+            ? "owned"
+            : prefix === "meus_personagens"
+                ? "owned"
+                : "catalog";
+        const payload = makeRpgErrorPayload(message, error, context);
         if (interaction.callbackQuery) {
             if (!callbackAcknowledged) {
-                return interaction.answerCbQuery(response.slice(0, 190), { show_alert: true });
+                await interaction.answerCbQuery(
+                    `❌ ${error.message}`.slice(0, 190),
+                    { show_alert: true }
+                );
+                callbackAcknowledged = true;
             }
-            return interaction.reply(response);
+            if (message.platform === "telegram" &&
+                typeof interaction.telegram?.sendMessage === "function") {
+                const options = {
+                    parse_mode: payload.parse_mode,
+                    reply_markup: payload.reply_markup
+                };
+                if (message.threadId) options.message_thread_id = message.threadId;
+                return interaction.telegram.sendMessage(message.chatId, payload.text, options);
+            }
+            return undefined;
         }
         if (interaction.replied || interaction.deferred) {
-            return interaction.followUp({ content: response, ephemeral: true });
+            return interaction.followUp({
+                content: payload.text,
+                ...(payload.embed ? { embeds: [new EmbedBuilder(payload.embed)] } : {}),
+                components: payload.components || [],
+                ephemeral: true
+            });
         }
-        return interaction.reply({ content: response, ephemeral: true });
+        return interaction.reply({
+            content: payload.text,
+            ...(payload.embed ? { embeds: [new EmbedBuilder(payload.embed)] } : {}),
+            components: payload.components || [],
+            ephemeral: true
+        });
     };
 
     const updatePagedList = async (paged, commandName) => {
@@ -1217,9 +1261,9 @@ async function handleInteraction(interaction, acceptedPrefixes = ["catalogo"]) {
 
     if (action === "ascend") {
         try {
-            const { centralAccounts, central } = getStores(message);
+            const { rpgAccounts, central } = getStores(message);
             const { character, profile } = await rpgPlayer.ascendCharacter(
-                centralAccounts,
+                rpgAccounts,
                 central.id,
                 id
             );
@@ -1243,16 +1287,19 @@ async function handleInteraction(interaction, acceptedPrefixes = ["catalogo"]) {
     }
 
     try {
-        const { centralAccounts, central } = getStores(message);
+        const { central, rpgAccounts, rpgGroupStore } = getStores(message);
+        if (rpgGroupStore && !rpgGroupStore.isEnabled(message)) {
+            throw new Error("O RPG está desativado neste grupo/servidor.");
+        }
         const catalog = catalogStore.readCatalog();
         const { character } = await rpgPlayer.chooseInitialCharacter(
-            centralAccounts,
+            rpgAccounts,
             central.id,
             catalog,
             id
         );
         const success = formatSimplePayload(message, "🎉 Personagem inicial escolhido!", [
-            `${character.nome} foi adicionado à sua conta RPG no nível 1.`
+            `${character.nome} foi adicionado ao seu RPG neste grupo, no nível 1.`
         ], 0x28a879);
         if (interaction.callbackQuery) {
             await interaction.answerCbQuery();

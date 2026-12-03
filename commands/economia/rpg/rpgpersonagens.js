@@ -2,7 +2,7 @@ const rpgCommands = require("../../../functions/rpgUserCommands");
 
 module.exports = {
     name: "meus_personagens",
-    category: "contas/RPG",
+    category: "economia/rpg",
     description: "Lista os personagens RPG que você possui.",
     usage: "{prefix}meus_personagens [página]",
     async execute(message) {

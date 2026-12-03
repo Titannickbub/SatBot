@@ -15,7 +15,7 @@ test("battle commands are registered separately and challenge targets support me
         "status_batalha"
     ];
     for (const name of commandNames) {
-        const command = require(`../commands/contas/RPG/${name}`);
+        const command = require(`../commands/economia/rpg/${name}`);
         assert.equal(command.name, name);
         assert.equal(typeof command.execute, "function");
         assert.match(command.usage, /^\{prefix\}/);
@@ -416,6 +416,72 @@ test("team buttons preserve selections across pages and save the selected order"
     } finally {
         global.centralAccounts = previous.centralAccounts;
         global.rpgBattle = previous.rpgBattle;
+        catalogStore.readCatalog = previous.readCatalog;
+    }
+});
+
+test("team recovery button opens the team wizard or character catalog guide", async () => {
+    const catalogStore = require("../functions/rpgMaker");
+    const previous = {
+        centralAccounts: global.centralAccounts,
+        rpgBattle: global.rpgBattle,
+        rpgGroupStore: global.rpgGroupStore,
+        readCatalog: catalogStore.readCatalog
+    };
+    const catalog = {
+        personagens: [{ id: 2, nome: "Bruxa Gélida" }]
+    };
+    let profile = {
+        teamCharacterIds: [],
+        characters: [{ characterId: 2, level: 1 }]
+    };
+    global.centralAccounts = {
+        findByPlatform: () => ({ id: "central-player", name: "Player" }),
+        getRpgProfile: () => profile
+    };
+    global.rpgBattle = {};
+    global.rpgGroupStore = undefined;
+    catalogStore.readCatalog = () => catalog;
+
+    const openButton = async () => {
+        const updates = [];
+        const interaction = {
+            callbackQuery: { data: "equipe:open" },
+            answerCbQuery: async () => {},
+            editMessageText: async (text, options) => updates.push({ text, options })
+        };
+        interaction[Symbol.for("satbot.componentMessageContext")] = {
+            platform: "telegram",
+            prefix: "?",
+            chatId: "group-1",
+            userId: "user-1",
+            functions: {
+                centralAccounts: global.centralAccounts,
+                rpgBattle: global.rpgBattle
+            }
+        };
+        assert.equal(await commands.handleInteraction(interaction), true);
+        return updates[0];
+    };
+
+    try {
+        const teamWizard = await openButton();
+        assert.match(teamWizard.text, /MONTE SUA EQUIPE RPG/);
+        assert.ok(teamWizard.options.reply_markup.inline_keyboard.flat().some(button =>
+            button.callback_data.startsWith("equipe:pick:")
+        ));
+
+        profile = { teamCharacterIds: [], characters: [] };
+        const characterGuide = await openButton();
+        assert.match(characterGuide.text, /Primeiro, escolha seu personagem/);
+        assert.equal(
+            characterGuide.options.reply_markup.inline_keyboard[0][0].callback_data,
+            "catalogo:page:1"
+        );
+    } finally {
+        global.centralAccounts = previous.centralAccounts;
+        global.rpgBattle = previous.rpgBattle;
+        global.rpgGroupStore = previous.rpgGroupStore;
         catalogStore.readCatalog = previous.readCatalog;
     }
 });

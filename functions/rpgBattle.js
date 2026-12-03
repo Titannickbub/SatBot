@@ -3,6 +3,7 @@ const path = require("path");
 const crypto = require("crypto");
 const economy = require("./economy");
 const rpgPlayer = require("./rpgPlayer");
+const localXp = require("./xp");
 
 const DEFAULT_FILE = path.join(__dirname, "..", "settings", "rpg", "batalhas.json");
 const TURN_TIMEOUT_MS = 60_000;
@@ -18,10 +19,15 @@ function clone(value) {
 }
 
 function assertGroup(message) {
-    const scope = economy.getScope(message);
-    if (!scope) throw new Error("As batalhas só podem ser iniciadas em grupos ou servidores.");
+    const groupScope = economy.getScope(message);
+    if (!groupScope) throw new Error("As batalhas só podem ser iniciadas em grupos ou servidores.");
     if (!message.chatId) throw new Error("Não foi possível identificar este chat.");
-    return scope;
+    const chatId = String(message.threadId || message.chatId);
+    return {
+        id: `${message.platform}:${chatId}`,
+        groupKey: `${groupScope.platform}:${groupScope.id}`,
+        groupId: String(groupScope.id)
+    };
 }
 
 function getTeamSnapshot(profile, catalog, characterIds = profile.teamCharacterIds) {
@@ -137,7 +143,16 @@ function createBattleStore({
     let data = emptyData();
     let initialized = false;
     let centralAccounts = null;
+    let rpgGroupStore = null;
+    let xpStore = localXp;
     const timers = new Map();
+
+    function profilesForScope(scopeId) {
+        if (!rpgGroupStore || !scopeId) {
+            throw new Error("Armazenamento RPG dos grupos indisponível.");
+        }
+        return rpgGroupStore.forScope(scopeId);
+    }
 
     function save() {
         if (!filePath) throw new Error("Caminho dos dados de batalha não configurado.");
@@ -167,6 +182,21 @@ function createBattleStore({
             battle.platform === platform &&
             battle.scopeId === scopeId &&
             battle.players.some(player => player.centralId === centralId)
+        ) || null;
+    }
+
+    function activeBattleForScope(platform, scopeId) {
+        return data.battles.find(battle =>
+            battle.status === "active" &&
+            battle.platform === platform &&
+            battle.scopeId === scopeId
+        ) || null;
+    }
+
+    function pendingChallengeForScope(platform, scopeId) {
+        return data.challenges.find(challenge =>
+            challenge.platform === platform &&
+            challenge.scopeId === scopeId
         ) || null;
     }
 
@@ -204,16 +234,26 @@ function createBattleStore({
 
     async function awardBattleXp(battle) {
         if (battle.status !== "completed" || battle.rewardsApplied) return;
-        if (!centralAccounts) throw new Error("Contas Centrais indisponíveis para conceder XP.");
+        if (!rpgGroupStore || !xpStore || typeof xpStore.addRewardXp !== "function") {
+            throw new Error("XP local indisponível para conceder a recompensa de batalha.");
+        }
         for (let side = 0; side < battle.players.length; side += 1) {
             const player = battle.players[side];
             const amount = side === battle.winnerSide ? WINNER_XP : LOSER_XP;
-            await rpgPlayer.addRpgXp(
-                centralAccounts,
-                player.centralId,
-                amount,
-                `${battle.id}:${side}`
-            );
+            const rewardMessage = {
+                platform: battle.platform,
+                chatId: battle.chatId,
+                threadId: battle.threadId,
+                chatType: "group",
+                isPrivate: false,
+                userId: player.platformId,
+                displayName: player.name,
+                centralAccountId: player.centralId,
+                guildId: battle.platform === "discord" ? battle.groupId : null,
+                raw: battle.platform === "discord" ? { guildId: battle.groupId } : {},
+                functions: { centralAccounts, rpgGroupStore }
+            };
+            await xpStore.addRewardXp(rewardMessage, amount, `${battle.id}:${side}`);
         }
         battle.rewardsApplied = true;
         save();
@@ -276,10 +316,17 @@ function createBattleStore({
         await awardBattleXp(battle);
     }
 
-    async function init(nextFilePath = filePath, accounts = centralAccounts) {
+    async function init(
+        nextFilePath = filePath,
+        accounts = centralAccounts,
+        groupStore = rpgGroupStore,
+        nextXpStore = xpStore
+    ) {
         if (!nextFilePath) throw new Error("Caminho dos dados de batalha não configurado.");
         filePath = nextFilePath;
         centralAccounts = accounts;
+        rpgGroupStore = groupStore;
+        xpStore = nextXpStore;
         try {
             const parsed = JSON.parse(fs.readFileSync(filePath, "utf8"));
             if (!parsed || typeof parsed !== "object" ||
@@ -292,6 +339,10 @@ function createBattleStore({
             data = emptyData();
             save();
         }
+        const originalChallengeCount = data.challenges.length;
+        const originalBattleCount = data.battles.length;
+        data.challenges = data.challenges.filter(challenge => Boolean(challenge.profileScopeId));
+        data.battles = data.battles.filter(battle => Boolean(battle.profileScopeId));
         initialized = true;
         let migratedTurns = false;
         for (const battle of data.battles) {
@@ -318,11 +369,12 @@ function createBattleStore({
                 await awardBattleXp(battle);
             }
         }
-        if (migratedTurns) save();
+        if (migratedTurns || originalChallengeCount !== data.challenges.length ||
+            originalBattleCount !== data.battles.length) save();
         return data;
     }
 
-    async function setTeam(centralId, characterIds, catalog) {
+    async function setTeam(centralId, characterIds, catalog, profileScopeId) {
         ensureInitialized();
         if (!Array.isArray(characterIds) || characterIds.length < 1 || characterIds.length > 3) {
             throw new Error("Escolha de 1 a 3 personagens para sua equipe.");
@@ -335,7 +387,9 @@ function createBattleStore({
         if (new Set(ids).size !== ids.length) {
             throw new Error("A equipe não pode conter o mesmo personagem mais de uma vez.");
         }
-        const profile = await centralAccounts.updateRpgProfile(centralId, current => {
+        const profiles = profilesForScope(profileScopeId);
+        if (!profiles) throw new Error("Armazenamento RPG indisponível.");
+        const profile = await profiles.updateRpgProfile(centralId, current => {
             for (const id of ids) {
                 if (!rpgPlayer.getCharacterSave(current, id)) {
                     throw new Error(`Você não possui o personagem ${id}.`);
@@ -362,6 +416,10 @@ function createBattleStore({
         if (!centralId || !opponentCentralId || centralId === opponentCentralId) {
             throw new Error("Escolha outro usuário que tenha uma Conta Central.");
         }
+        if (activeBattleForScope(message.platform, scope.id) ||
+            pendingChallengeForScope(message.platform, scope.id)) {
+            throw new Error("Já existe um desafio pendente ou uma batalha ativa neste chat.");
+        }
         if (activeBattleForPlayer(centralId, message.platform, scope.id) ||
             activeBattleForPlayer(opponentCentralId, message.platform, scope.id) ||
             hasPendingChallenge(centralId, message.platform, scope.id) ||
@@ -369,7 +427,9 @@ function createBattleStore({
             throw new Error("Um dos jogadores já está em uma batalha ou tem um desafio pendente neste grupo.");
         }
         const challengerAccount = centralAccounts.getCentralById(centralId);
-        const challengerProfile = centralAccounts.getRpgProfile(centralId);
+        const profiles = profilesForScope(scope.groupKey);
+        if (!profiles) throw new Error("Armazenamento RPG indisponível.");
+        const challengerProfile = profiles.getRpgProfile(centralId);
         const challengerTeam = getTeamSnapshot(challengerProfile, catalog);
         if (!challengerAccount) throw new Error("Conta Central do desafiante não encontrada.");
 
@@ -380,6 +440,8 @@ function createBattleStore({
             chatId: String(message.chatId),
             threadId: message.threadId || null,
             scopeId: scope.id,
+            groupId: scope.groupId,
+            profileScopeId: scope.groupKey,
             createdAt: new Date(now()).toISOString(),
             challenger: {
                 centralId,
@@ -416,12 +478,17 @@ function createBattleStore({
         if (challenge.opponent.centralId !== centralId) {
             throw new Error("Somente o usuário desafiado pode aceitar.");
         }
+        if (activeBattleForScope(message.platform, scope.id)) {
+            throw new Error("Já existe uma batalha ativa neste chat.");
+        }
         if ([challenge.challenger.centralId, centralId].some(playerId =>
             activeBattleForPlayer(playerId, message.platform, scope.id)
         )) {
             throw new Error("Um dos jogadores já está em uma batalha neste grupo.");
         }
-        const opponentProfile = centralAccounts.getRpgProfile(centralId);
+        const profiles = profilesForScope(challenge.profileScopeId || scope.groupKey);
+        if (!profiles) throw new Error("Armazenamento RPG indisponível.");
+        const opponentProfile = profiles.getRpgProfile(centralId);
         const opponentTeam = getTeamSnapshot(opponentProfile, catalog);
         const players = [
             {
@@ -452,6 +519,8 @@ function createBattleStore({
             chatId: challenge.chatId,
             threadId: challenge.threadId,
             scopeId: scope.id,
+            groupId: challenge.groupId || scope.groupId,
+            profileScopeId: challenge.profileScopeId || scope.groupKey,
             status: "active",
             players,
             round: 1,
@@ -698,6 +767,7 @@ function createBattleStore({
 const defaultStore = createBattleStore();
 module.exports = defaultStore;
 module.exports.createBattleStore = createBattleStore;
+module.exports.getBattleScope = assertGroup;
 module.exports.TURN_TIMEOUT_MS = TURN_TIMEOUT_MS;
 module.exports.WINNER_XP = WINNER_XP;
 module.exports.LOSER_XP = LOSER_XP;

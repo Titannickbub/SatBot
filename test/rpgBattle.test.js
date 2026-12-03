@@ -64,6 +64,44 @@ function makeAccounts() {
     };
 }
 
+function makeGroupStore(accounts) {
+    return {
+        getGroupKey(message) {
+            return `${message.platform}:${message.raw.guildId}`;
+        },
+        forScope() {
+            return {
+                getRpgProfile(id) {
+                    return structuredClone(accounts.accounts.get(id).profile);
+                },
+                async updateRpgProfile(id, update) {
+                    const entry = accounts.accounts.get(id);
+                    entry.profile = update(structuredClone(entry.profile));
+                    return structuredClone(entry.profile);
+                }
+            };
+        }
+    };
+}
+
+function makeXpStore(accounts) {
+    const appliedRewards = new Set();
+    return {
+        async addRewardXp(message, amount, rewardId) {
+            const key = `${message.centralAccountId}:${rewardId}`;
+            if (appliedRewards.has(key)) return { alreadyApplied: true };
+            const profile = accounts.accounts.get(message.centralAccountId).profile;
+            profile.xp += amount;
+            appliedRewards.add(key);
+            return { alreadyApplied: false };
+        }
+    };
+}
+
+async function initializeStore(store, accounts) {
+    await store.init(undefined, accounts, makeGroupStore(accounts), makeXpStore(accounts));
+}
+
 function makeCatalog() {
     const moves = [
         {
@@ -138,11 +176,11 @@ test("teams keep their selected order, apply damage and effects, and award battl
         filePath: path.join(directory, "batalhas.json"),
         scheduleTimers: false
     });
-    await store.init(undefined, accounts);
+    await initializeStore(store, accounts);
 
     try {
-        await store.setTeam("central-a", [0], catalog);
-        await store.setTeam("central-b", [1], catalog);
+        await store.setTeam("central-a", [0], catalog, "discord:guild-1");
+        await store.setTeam("central-b", [1], catalog, "discord:guild-1");
         const challenge = store.createChallenge({
             message: makeMessage("user-a"),
             centralId: "central-a",
@@ -215,11 +253,11 @@ test("battle alternates one action per player and rotates through each team's ch
         filePath: path.join(directory, "batalhas.json"),
         scheduleTimers: false
     });
-    await store.init(undefined, accounts);
+    await initializeStore(store, accounts);
 
     try {
-        await store.setTeam("central-a", [0, 2], catalog);
-        await store.setTeam("central-b", [1], catalog);
+        await store.setTeam("central-a", [0, 2], catalog, "discord:guild-1");
+        await store.setTeam("central-b", [1], catalog, "discord:guild-1");
         const challenge = store.createChallenge({
             message: makeMessage("user-a"),
             centralId: "central-a",
@@ -288,11 +326,11 @@ test("active battles migrate old per-character turn orders to alternating player
         learnedMoveIds: [1]
     });
     const store = battleModule.createBattleStore({ filePath, scheduleTimers: false });
-    await store.init(undefined, accounts);
+    await initializeStore(store, accounts);
 
     try {
-        await store.setTeam("central-a", [0, 2], catalog);
-        await store.setTeam("central-b", [1], catalog);
+        await store.setTeam("central-a", [0, 2], catalog, "discord:guild-1");
+        await store.setTeam("central-b", [1], catalog, "discord:guild-1");
         const challenge = store.createChallenge({
             message: makeMessage("user-a"),
             centralId: "central-a",
@@ -319,8 +357,8 @@ test("active battles migrate old per-character turn orders to alternating player
         saved.battles[0].roundOrderIndex = 1;
         await fs.writeFile(filePath, JSON.stringify(saved), "utf8");
 
-        await store.init(undefined, accounts);
-        const migrated = store.getBattleForPlayer("central-a", "discord", "guild-1");
+        await initializeStore(store, accounts);
+        const migrated = store.getBattleForPlayer("central-a", "discord", "discord:channel-1");
         assert.deepEqual(migrated.roundOrder, [
             { side: 1, characterIndex: 0 },
             { side: 0, characterIndex: 1 }
@@ -331,6 +369,86 @@ test("active battles migrate old per-character turn orders to alternating player
         store.stop();
         await fs.rm(directory, { recursive: true, force: true });
     }
+});
+
+test("only one challenge or active battle can occupy a chat at a time", async () => {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), "satbot-rpg-battle-scope-"));
+    const accounts = makeAccounts();
+    const catalog = makeCatalog();
+    const store = battleModule.createBattleStore({
+        filePath: path.join(directory, "batalhas.json"),
+        scheduleTimers: false
+    });
+    await initializeStore(store, accounts);
+
+    try {
+        await store.setTeam("central-a", [0], catalog, "discord:guild-1");
+        await store.setTeam("central-b", [1], catalog, "discord:guild-1");
+        await store.setTeam("central-c", [2], catalog, "discord:guild-1");
+        const challenge = store.createChallenge({
+            message: makeMessage("user-a"),
+            centralId: "central-a",
+            opponentCentralId: "central-b",
+            opponentPlatformId: "user-b",
+            catalog
+        });
+
+        assert.throws(() => store.createChallenge({
+            message: makeMessage("user-c"),
+            centralId: "central-c",
+            opponentCentralId: "central-b",
+            opponentPlatformId: "user-b",
+            catalog
+        }), /desafio pendente.*batalha ativa neste chat/);
+
+        const otherChat = { ...makeMessage("user-c"), chatId: "channel-2" };
+        const otherChallenge = store.createChallenge({
+            message: otherChat,
+            centralId: "central-c",
+            opponentCentralId: "central-b",
+            opponentPlatformId: "user-b",
+            catalog
+        });
+        assert.notEqual(challenge.scopeId, otherChallenge.scopeId);
+
+        await store.acceptChallenge({
+            challengeId: challenge.id,
+            message: makeMessage("user-b"),
+            centralId: "central-b",
+            catalog
+        });
+        assert.throws(() => store.createChallenge({
+            message: makeMessage("user-c"),
+            centralId: "central-c",
+            opponentCentralId: "central-b",
+            opponentPlatformId: "user-b",
+            catalog
+        }), /batalha ativa neste chat/);
+    } finally {
+        store.stop();
+        await fs.rm(directory, { recursive: true, force: true });
+    }
+});
+
+test("battle scope distinguishes Discord channels and Telegram topics", () => {
+    const discordFirst = battleModule.getBattleScope(makeMessage("user-a"));
+    const discordSecond = battleModule.getBattleScope({
+        ...makeMessage("user-a"),
+        chatId: "channel-2"
+    });
+    const telegramBase = {
+        platform: "telegram",
+        chatId: "-100123",
+        chatType: "group",
+        isPrivate: false,
+        userId: "user-a"
+    };
+    const topicOne = battleModule.getBattleScope({ ...telegramBase, threadId: "topic-1" });
+    const topicTwo = battleModule.getBattleScope({ ...telegramBase, threadId: "topic-2" });
+
+    assert.notEqual(discordFirst.id, discordSecond.id);
+    assert.notEqual(topicOne.id, topicTwo.id);
+    assert.equal(topicOne.groupKey, topicTwo.groupKey);
 });
 
 test("effect affinity blocks status while still allowing immediate weakness damage", async () => {
@@ -345,11 +463,11 @@ test("effect affinity blocks status while still allowing immediate weakness dama
         filePath: path.join(directory, "batalhas.json"),
         scheduleTimers: false
     });
-    await store.init(undefined, accounts);
+    await initializeStore(store, accounts);
 
     try {
-        await store.setTeam("central-a", [0], catalog);
-        await store.setTeam("central-c", [2], catalog);
+        await store.setTeam("central-a", [0], catalog, "discord:guild-1");
+        await store.setTeam("central-c", [2], catalog, "discord:guild-1");
         const challenge = store.createChallenge({
             message: makeMessage("user-a"),
             centralId: "central-a",
@@ -396,7 +514,7 @@ test("the 60-second turn timeout ends the match and grants the configured XP", a
         scheduleTimers: false,
         now: () => timestamp
     });
-    await store.init(undefined, accounts);
+    await initializeStore(store, accounts);
 
     try {
         const challenge = store.createChallenge({

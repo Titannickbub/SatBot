@@ -194,7 +194,7 @@ test("sa combines a WhatsApp image with the quoted audio", async () => {
     assert.ok(sentSticker.sticker.includes(Buffer.from("titannickbub.neocities.org")));
 });
 
-test("sa rejects quoted audio over 30 seconds and instructs how to use !cortar", async () => {
+test("sa automatically trims quoted audio longer than 30 seconds", async () => {
     const imageBuffer = await sharp({
         create: {
             width: 64,
@@ -203,13 +203,19 @@ test("sa rejects quoted audio over 30 seconds and instructs how to use !cortar",
             background: "#00ff00"
         }
     }).png().toBuffer();
-    const longAudioBuffer = await fs.readFile(path.join(__dirname, "..", "sinal.mp3"));
-    let repliedPayload = null;
+    const ffmpegPath = require("@ffmpeg-installer/ffmpeg").path;
+    const { stdout: longAudioBuffer } = await execFileAsync(ffmpegPath, [
+        "-f", "lavfi", "-i", "sine=frequency=1000:duration=35",
+        "-c:a", "libmp3lame", "-f", "mp3", "pipe:1"
+    ], { encoding: "buffer", windowsHide: true });
+    let sentSticker = null;
 
     const message = {
         platform: "whatsapp",
         command: "sa",
         prefix: "!",
+        userId: "long-audio-test-user",
+        chatId: "long-audio-test-chat",
         media: {
             type: "image",
             mimeType: "image/png",
@@ -233,15 +239,106 @@ test("sa rejects quoted audio over 30 seconds and instructs how to use !cortar",
             }
         },
         react: async () => {},
-        replyAudioSticker: async () => {},
-        reply: async payload => { repliedPayload = payload; }
+        replyAudioSticker: async payload => { sentSticker = payload; },
+        reply: async () => {}
     };
 
     await stickerCommand.execute(message);
 
-    assert.ok(repliedPayload);
-    assert.match(repliedPayload.text, /!cortar/);
-    assert.match(repliedPayload.text, /30 segundos/);
+    assert.ok(sentSticker);
+    assert.equal(sentSticker.durationSeconds, 30);
+});
+
+test("audio sticker workflow waits without downloading and preserves an existing sticker", async () => {
+    const stickerBuffer = await sharp({
+        create: {
+            width: 64,
+            height: 64,
+            channels: 4,
+            background: "#ff0000"
+        }
+    }).webp().toBuffer();
+    const ffmpegPath = require("@ffmpeg-installer/ffmpeg").path;
+    const { stdout: audioBuffer } = await execFileAsync(ffmpegPath, [
+        "-f", "lavfi", "-i", "sine=frequency=700:duration=1",
+        "-c:a", "libmp3lame", "-f", "mp3", "pipe:1"
+    ], { encoding: "buffer", windowsHide: true });
+    let stickerDownloads = 0;
+    let sentSticker = null;
+    const config = {
+        getStickerConfig: () => ({
+            packName: "SatBot",
+            authorName: "SatBot",
+            description: "venha pro SatBot"
+        })
+    };
+    const baseMessage = {
+        platform: "whatsapp",
+        command: "sa",
+        prefix: "!",
+        userId: "pending-audio-test-user",
+        chatId: "pending-audio-test-chat",
+        functions: { config },
+        react: async () => {},
+        replyAudioSticker: async payload => { sentSticker = payload; },
+        reply: async () => {}
+    };
+
+    await stickerCommand.execute({
+        ...baseMessage,
+        media: {
+            type: "sticker",
+            mimeType: "image/webp",
+            getBuffer: async () => {
+                stickerDownloads += 1;
+                return stickerBuffer;
+            }
+        }
+    });
+    assert.equal(stickerDownloads, 0, "the marked sticker should not be downloaded yet");
+
+    await stickerCommand.execute({
+        ...baseMessage,
+        media: {
+            type: "audio",
+            mimeType: "audio/mpeg",
+            getBuffer: async () => audioBuffer
+        }
+    });
+
+    assert.equal(stickerDownloads, 1);
+    assert.ok(sentSticker);
+    assert.deepEqual(sentSticker.sticker, stickerBuffer);
+
+    let audioDownloads = 0;
+    const audioFirstMessage = {
+        ...baseMessage,
+        userId: "pending-audio-first-test-user",
+        chatId: "pending-audio-first-test-chat"
+    };
+    await stickerCommand.execute({
+        ...audioFirstMessage,
+        media: {
+            type: "audio",
+            mimeType: "audio/mpeg",
+            getBuffer: async () => {
+                audioDownloads += 1;
+                return audioBuffer;
+            }
+        }
+    });
+    assert.equal(audioDownloads, 0, "the marked audio should not be downloaded yet");
+
+    await stickerCommand.execute({
+        ...audioFirstMessage,
+        media: {
+            type: "image",
+            mimeType: "image/webp",
+            getBuffer: async () => stickerBuffer
+        }
+    });
+    assert.equal(audioDownloads, 1);
+    assert.ok(sentSticker);
 });
 
 test("WhatsApp videos longer than 10 seconds automatically use the first 10 seconds", async () => {

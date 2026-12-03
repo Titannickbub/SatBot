@@ -2,8 +2,8 @@ const rpgCommands = require("../../../functions/rpgUserCommands");
 
 module.exports = {
     name: "rpg",
-    category: "contas/RPG",
-    description: "Exibe seu perfil e progresso global no RPG.",
+    category: "economia/rpg",
+    description: "Exibe seu perfil e progresso RPG neste grupo ou servidor.",
     usage: "{prefix}rpg",
     async execute(message) {
         return rpgCommands.execute(message, "perfil");

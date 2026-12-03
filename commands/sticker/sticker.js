@@ -15,6 +15,64 @@ const ALL_AUDIO_ALIASES = [
     ...AUDIO_FILL_ALIASES,
     ...AUDIO_COVER_ALIASES
 ];
+const STICKER_WORKFLOW_TTL_MS = 30 * 60 * 1000;
+const MAX_STICKER_WORKFLOWS = 2000;
+const stickerWorkflows = new Map();
+
+function getStickerWorkflow(message) {
+    const key = `${message.platform}:${message.chatId || ""}:${message.userId || ""}`;
+    let workflow = stickerWorkflows.get(key);
+    if (workflow && Date.now() - workflow.updatedAt > STICKER_WORKFLOW_TTL_MS) {
+        stickerWorkflows.delete(key);
+        workflow = null;
+    }
+
+    if (!workflow) {
+        if (stickerWorkflows.size >= MAX_STICKER_WORKFLOWS) {
+            const oldestKey = stickerWorkflows.keys().next().value;
+            if (oldestKey) stickerWorkflows.delete(oldestKey);
+        }
+        workflow = { lastMode: null, pendingMedia: null, updatedAt: Date.now() };
+        stickerWorkflows.set(key, workflow);
+    }
+
+    workflow.updatedAt = Date.now();
+    return workflow;
+}
+
+function getStickerMode(commandName, lastMode) {
+    if (["f", "fsticker", "ffig", "ffigurinha", ...AUDIO_FILL_ALIASES].includes(commandName)) {
+        return "fill";
+    }
+    if (["r", "rsticker", "rfig", "rfigurinha", ...AUDIO_COVER_ALIASES].includes(commandName)) {
+        return "cover";
+    }
+    if (["fig", "figurinha", "sticker"].includes(commandName)) {
+        return lastMode || "contain";
+    }
+    return "contain";
+}
+
+function isAudioMedia(media) {
+    return Boolean(media && (
+        String(media.type || "").toLowerCase() === "audio" ||
+        String(media.mimeType || "").toLowerCase().startsWith("audio/")
+    ));
+}
+
+function isVideoMedia(media) {
+    return Boolean(media && (
+        String(media.type || "").toLowerCase() === "video" ||
+        String(media.mimeType || "").toLowerCase().startsWith("video/")
+    ));
+}
+
+function isVisualMedia(media) {
+    return Boolean(media && (
+        ["image", "video", "gif", "sticker"].includes(String(media.type || "").toLowerCase()) ||
+        /^(image|video)\//i.test(String(media.mimeType || ""))
+    ));
+}
 
 module.exports = {
     name: "sticker",
@@ -32,7 +90,9 @@ Marque um vídeo para gerar uma figurinha baseada na imagem e no áudio dele.
 
 🖼️ Imagem + áudio
 
-Responda a uma mensagem de áudio com uma imagem e coloque o comando na legenda. A figurinha será criada usando a imagem enviada e o áudio selecionado.
+Marque uma foto, GIF ou figurinha com um comando de áudio e depois marque o áudio com o mesmo comando (ou faça na ordem inversa). Também é possível responder diretamente a uma das mídias com a outra.
+
+Ao marcar somente um áudio ou uma mídia visual, ela fica selecionada temporariamente por até 30 minutos, sem ser baixada. Depois, marque a outra mídia com o mesmo comando. Vídeos geram a figurinha diretamente; se houver um áudio marcado, ele substitui o som do vídeo.
 
 ⚙️ Comandos de ajuste
 
@@ -54,7 +114,7 @@ Os comandos abaixo permitem escolher como a mídia será adaptada ao formato qua
 
 📏 Limites e detalhes:
 • No WhatsApp, GIFs/vídeos podem ter até 10 segundos (vídeos mais longos usam automaticamente os 10 primeiros segundos). A figurinha animada pode ter até 500 KB (o bot comprime automaticamente). Se preferir outro trecho, use {prefix}cortar.
-• O áudio da figurinha sonora pode ter até 30 segundos.
+• O áudio da figurinha sonora é recortado automaticamente para os primeiros 30 segundos.
 • {prefix}renomear ou {prefix}rename <pacote> / <autor> — altera as informações de uma figurinha citada (somente WhatsApp).
 
 📦 PACOTES PESSOAIS — somente Telegram
@@ -103,30 +163,51 @@ Os comandos abaixo permitem escolher como a mídia será adaptada ao formato qua
         }
         const currentMedia = message.media;
         const quotedMedia = message.quoted && message.quoted.media;
-        const isAudio = media => media && (
-            String(media.type || "").toLowerCase() === "audio" ||
-            String(media.mimeType || "").toLowerCase().startsWith("audio/")
-        );
-        const isVisual = media => media && (
-            ["image", "video", "gif", "sticker"].includes(String(media.type || "").toLowerCase()) ||
-            /^(image|video)\//i.test(String(media.mimeType || ""))
-        );
+        const workflow = getStickerWorkflow(message);
+        const mode = getStickerMode(commandName, workflow.lastMode);
+        workflow.lastMode = mode;
         let mediaObj = currentMedia || quotedMedia;
         let audioMedia = null;
 
         if (isAudioSticker) {
-            if (isVisual(currentMedia) && isAudio(quotedMedia)) {
-                mediaObj = currentMedia;
-                audioMedia = quotedMedia;
-            } else if (isAudio(currentMedia) && isVisual(quotedMedia)) {
-                mediaObj = quotedMedia;
-                audioMedia = currentMedia;
-            } else if (String(currentMedia?.type || "").toLowerCase() === "video") {
-                mediaObj = currentMedia;
-                audioMedia = currentMedia;
-            } else if (String(quotedMedia?.type || "").toLowerCase() === "video") {
-                mediaObj = quotedMedia;
-                audioMedia = quotedMedia;
+            const currentAudio = isAudioMedia(currentMedia) ? currentMedia : null;
+            const quotedAudio = isAudioMedia(quotedMedia) ? quotedMedia : null;
+            const currentVisual = isVisualMedia(currentMedia) ? currentMedia : null;
+            const quotedVisual = isVisualMedia(quotedMedia) ? quotedMedia : null;
+            const markedAudio = currentAudio || quotedAudio;
+            const markedVisual = currentVisual || quotedVisual;
+            const markedVideo = [currentVisual, quotedVisual].find(isVideoMedia) || null;
+
+            if (markedVisual && markedAudio) {
+                mediaObj = markedVisual;
+                audioMedia = markedAudio;
+                workflow.pendingMedia = null;
+            } else if (markedVideo && workflow.pendingMedia?.kind === "audio") {
+                mediaObj = markedVideo;
+                audioMedia = workflow.pendingMedia.media;
+                workflow.pendingMedia = null;
+            } else if (markedVideo) {
+                mediaObj = markedVideo;
+                audioMedia = markedVideo;
+                workflow.pendingMedia = null;
+            } else if (markedVisual && workflow.pendingMedia?.kind === "audio") {
+                mediaObj = markedVisual;
+                audioMedia = workflow.pendingMedia.media;
+                workflow.pendingMedia = null;
+            } else if (markedAudio && workflow.pendingMedia?.kind === "visual") {
+                mediaObj = workflow.pendingMedia.media;
+                audioMedia = markedAudio;
+                workflow.pendingMedia = null;
+            } else if (markedAudio) {
+                workflow.pendingMedia = { kind: "audio", media: markedAudio, mode };
+                return message.reply({
+                    text: `✅ Áudio marcado. Agora marque uma foto, GIF, figurinha ou vídeo com \`${message.prefix || "!"}${commandName}\` para criar a figurinha sonora. Se marcar um vídeo, o áudio marcado será usado no lugar do som original.`
+                });
+            } else if (markedVisual) {
+                workflow.pendingMedia = { kind: "visual", media: markedVisual, mode };
+                return message.reply({
+                    text: `✅ Mídia marcada. Agora marque um áudio com \`${message.prefix || "!"}${commandName}\` para juntar os dois e criar a figurinha sonora.`
+                });
             } else {
                 const p = message.prefix || "!";
                 return message.reply({
@@ -194,13 +275,6 @@ Os comandos abaixo permitem escolher como a mídia será adaptada ao formato qua
                 return message.reply({ text: "❌ Não foi possível baixar a mídia da mensagem." });
             }
 
-            let mode = "contain";
-            if (["f", "fsticker", "ffig", "ffigurinha", ...AUDIO_FILL_ALIASES].includes(commandName)) {
-                mode = "fill";
-            } else if (["r", "rsticker", "rfig", "rfigurinha", ...AUDIO_COVER_ALIASES].includes(commandName)) {
-                mode = "cover";
-            }
-
             const configFn = message.functions?.config || require("../../functions/config");
             const stickerConfig = typeof configFn.getStickerConfig === "function"
                 ? configFn.getStickerConfig()
@@ -225,7 +299,9 @@ Os comandos abaixo permitem escolher como a mídia será adaptada ao formato qua
                     message
                 })
                 : null;
-            const stickerBuffer = telegramSticker
+            const stickerBuffer = isAudioSticker && String(mediaObj.type || "").toLowerCase() === "sticker"
+                ? buffer
+                : telegramSticker
                 ? telegramSticker.buffer
                 : await createStickerBuffer(buffer, {
                     mimeType: mediaObj.mimeType,
@@ -241,25 +317,10 @@ Os comandos abaixo permitem escolher como a mídia será adaptada ao formato qua
                 });
 
             if (isAudioSticker) {
-                const { createAudioStickerAudio, probeAudioDuration } = require("../../functions/audioStickerHelper");
+                const { createAudioStickerAudio } = require("../../functions/audioStickerHelper");
                 const audioBuffer = audioMedia === mediaObj
                     ? buffer
                     : await audioMedia.getBuffer();
-
-                // Se o áudio marcado for muito longo (> 30s), ensina a recortar com o !cortar
-                const isMarkedAudio = isAudio(audioMedia);
-                const rawSeconds = Number(audioMedia?.raw?.seconds || audioMedia?.raw?.duration || 0);
-                let duration = rawSeconds;
-                if (!duration || duration <= 0) {
-                    duration = await probeAudioDuration(audioBuffer);
-                }
-
-                if (isMarkedAudio && duration && duration > 30.5) {
-                    const prefix = message.prefix || "!";
-                    return message.reply({
-                        text: `⚠️ O áudio marcado é muito longo! Figurinhas com áudio no WhatsApp suportam no máximo 30 segundos (duração detectada: ${Math.ceil(duration)}s).\n\nUse o comando \`${prefix}cortar <início> <fim>\` (por exemplo: \`${prefix}cortar 00:00 00:20\`) respondendo ao áudio para recortar o trecho desejado e depois tente novamente.`
-                    });
-                }
 
                 const audio = await createAudioStickerAudio(audioBuffer);
                 const metadata = await require("sharp")(stickerBuffer, { animated: true, failOn: "none" }).metadata();

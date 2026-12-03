@@ -1,5 +1,6 @@
 const rpgCommands = require("../../../functions/rpgUserCommands");
 const rpgMaker = require("../../../functions/rpgMaker");
+const makeRpgErrorPayload = require("../../../functions/rpgErrorPayload");
 
 // Tamanho da página usado pelo módulo de comandos RPG (mesmo valor usado na UI de botões)
 const PAGE_SIZE = 10;
@@ -24,7 +25,11 @@ function getBases() {
 async function sendBases(message) {
     const bases = getBases();
     if (!bases.length) {
-        await message.reply({ text: "⚠️ Nenhuma base encontrada no catálogo." });
+        await message.reply(makeRpgErrorPayload(
+            message,
+            new Error("Nenhuma base encontrada no catálogo."),
+            "catalog"
+        ));
         return;
     }
     const prefix = message.prefix;
@@ -44,12 +49,20 @@ async function sendCharacters(message, baseName, page = 1) {
     const catalog = rpgMaker.readCatalog();
     const chars = catalog.personagens.filter(c => String(c.base).toLowerCase() === baseName.toLowerCase());
     if (!chars.length) {
-        await message.reply({ text: `❌ Nenhum personagem encontrado na base "${baseName}".` });
+        await message.reply(makeRpgErrorPayload(
+            message,
+            new Error(`Nenhum personagem encontrado na base "${baseName}".`),
+            "catalog"
+        ));
         return;
     }
     const totalPages = Math.max(1, Math.ceil(chars.length / PAGE_SIZE));
     if (page < 1 || page > totalPages) {
-        await message.reply({ text: `❌ Página ${page} inválida. Existem ${totalPages} páginas para a base "${baseName}".` });
+        await message.reply(makeRpgErrorPayload(
+            message,
+            new Error(`Página ${page} inválida. Existem ${totalPages} páginas para a base "${baseName}".`),
+            "catalog"
+        ));
         return;
     }
     const start = (page - 1) * PAGE_SIZE;
@@ -80,9 +93,9 @@ async function sendCharacters(message, baseName, page = 1) {
  */
 module.exports = {
     name: "catalogo",
-    category: "contas/RPG",
+    category: "economia/rpg",
     description: "Consulta o catálogo de personagens RPG e permite escolher seu personagem inicial.",
-    usage: "{prefix}catalogo [base <nome|número> [página] | personagem <id> | escolher <id> | help]",
+    usage: "{prefix}catalogo [help]",
     async execute(message) {
         // Em plataformas com interface rica (Discord, Telegram) delegamos ao fluxo original que gera embeds e botões.
         if (message.platform !== "whatsapp") {
@@ -123,7 +136,11 @@ module.exports = {
         if (subcmd === "base") {
             const baseArg = args[1];
             if (!baseArg) {
-                await message.reply({ text: `❌ Informe o nome ou número da base. Exemplo: ${prefix}catalogo base 1` });
+                await message.reply(makeRpgErrorPayload(
+                    message,
+                    new Error(`Informe o nome ou número da base. Exemplo: ${prefix}catalogo base 1`),
+                    "catalog"
+                ));
                 return;
             }
             let baseName;
@@ -131,7 +148,11 @@ module.exports = {
                 // Argumento numérico → índice da lista
                 const idx = parseInt(baseArg, 10) - 1;
                 if (idx < 0 || idx >= bases.length) {
-                    await message.reply({ text: `❌ Base número ${baseArg} não encontrada. Use ${prefix}catalogo para ver a lista.` });
+                    await message.reply(makeRpgErrorPayload(
+                        message,
+                        new Error(`Base número ${baseArg} não encontrada. Use ${prefix}catalogo para ver a lista.`),
+                        "catalog"
+                    ));
                     return;
                 }
                 baseName = bases[idx];
@@ -142,7 +163,11 @@ module.exports = {
                     b.toLowerCase().replace(/[^a-z0-9]/g, '') === baseArg.toLowerCase().replace(/[^a-z0-9]/g, '')
                 );
                 if (!baseName) {
-                    await message.reply({ text: `❌ Base "${baseArg}" não encontrada. Use ${prefix}catalogo para ver a lista de bases.` });
+                    await message.reply(makeRpgErrorPayload(
+                        message,
+                        new Error(`Base "${baseArg}" não encontrada. Use ${prefix}catalogo para ver a lista de bases.`),
+                        "catalog"
+                    ));
                     return;
                 }
             }
@@ -176,7 +201,11 @@ module.exports = {
         if (subcmd === "personagem" || subcmd === "ver" || subcmd === "abrir") {
             const idArg = args[1];
             if (!idArg) {
-                await message.reply({ text: `❌ Informe o ID do personagem. Exemplo: ${prefix}catalogo personagem 0` });
+                await message.reply(makeRpgErrorPayload(
+                    message,
+                    new Error(`Informe o ID do personagem. Exemplo: ${prefix}catalogo personagem 0`),
+                    "catalog"
+                ));
                 return;
             }
             // Delega ao fluxo original passando ["ver", idArg] para exibir o card
@@ -188,10 +217,11 @@ module.exports = {
             return rpgCommands.execute(message, "catalog", args);
         }
 
-        // Subcomando desconhecido → erro claro, sem vazar ajuda de outra área
-        await message.reply({
-            text: `❓ Subcomando desconhecido. Use ${prefix}catalogo help para ver as opções disponíveis.`
-        });
+        await message.reply(makeRpgErrorPayload(
+            message,
+            new Error(`Subcomando desconhecido. Use ${prefix}catalogo help para ver as opções disponíveis.`),
+            "catalog"
+        ));
     },
     async handleInteraction(interaction) {
         // Botões já existentes continuam chamando o handler original

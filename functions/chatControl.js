@@ -340,36 +340,47 @@ function syncAutoSchedules(target, config) {
     return saveConfig(target, { ...config, scheduleIds });
 }
 
+function isAutoOpenAt(config, date = new Date()) {
+    const minuteOfWeek = date.getDay() * 1440 + date.getHours() * 60 + date.getMinutes();
+    return (config.profiles || []).some(profile =>
+        (profile.days || []).some(day =>
+            (profile.intervals || []).some(interval => {
+                const start = Number(day) * 1440 + Number(interval.start);
+                const duration = Number(interval.end) - Number(interval.start);
+                const elapsed = (minuteOfWeek - start + DAY_MINUTES) % DAY_MINUTES;
+                return duration > 0 && elapsed < duration;
+            })
+        )
+    );
+}
+
 async function fireSchedule(schedule) {
     const store = readStore();
     const config = store.chats[schedule.meta?.configKey];
-    if (!config) return false;
+    if (!config) return true;
 
     if (schedule.meta.kind === "auto-chat-state") {
         if (!config.enabled ||
             !(config.scheduleIds || []).includes(schedule.id) ||
             !(config.profiles || []).some(profile => profile.id === schedule.meta.profileId)) {
-            return false;
+            return true;
         }
     } else if (schedule.meta.kind === "chat-control-temp") {
-        if (!(config.pendingScheduleIds || []).includes(schedule.id)) return false;
+        if (!(config.pendingScheduleIds || []).includes(schedule.id)) return true;
     } else {
-        return false;
+        return true;
     }
 
-    let changed;
     try {
-        changed = await applyChatState(
+        const isOpen = schedule.meta.kind === "auto-chat-state"
+            ? isAutoOpenAt(config)
+            : schedule.meta.open;
+        await applyChatState(
             { platform: schedule.platform, chatId: schedule.chatId },
-            schedule.meta.open
+            isOpen
         );
     } catch (error) {
         console.error(`[CHAT CONTROL] Falha ao aplicar ação agendada (${schedule.id}):`, error);
-        if (schedule.meta.kind === "chat-control-temp") {
-            config.pendingScheduleIds = config.pendingScheduleIds.filter(id => id !== schedule.id);
-            store.chats[schedule.meta.configKey] = config;
-            writeStore(store);
-        }
         return false;
     }
     if (schedule.meta.kind === "chat-control-temp") {
@@ -393,7 +404,7 @@ async function fireSchedule(schedule) {
             console.error(`[CHAT CONTROL] Não foi possível avisar sobre a reversão temporária (${schedule.id}): adaptador sem suporte a envio de texto.`);
         }
     }
-    return changed;
+    return true;
 }
 
 function addProfile(target, name, intervalText, dayValues) {
@@ -465,5 +476,6 @@ module.exports = {
     parseIntervals,
     validateProfiles,
     parseDuration,
-    formatTime
+    formatTime,
+    isAutoOpenAt
 };

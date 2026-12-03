@@ -155,8 +155,7 @@ async function fireSchedule(schedule, options = {}) {
     if (schedule.meta?.kind === "election-monitor") return;
 
     if (schedule.meta?.kind === "auto-chat-state" || schedule.meta?.kind === "chat-control-temp") {
-        await require("./chatControl").fireSchedule(schedule);
-        return;
+        return require("./chatControl").fireSchedule(schedule);
     }
 
     if (schedule.meta?.kind === "cafe-monitor") {
@@ -350,7 +349,8 @@ async function tick() {
 
         if (nextFire <= now) {
             // Dispara
-            await fireSchedule(schedule);
+            const fired = await fireSchedule(schedule);
+            if (fired === false) continue;
 
             // Atualiza state
             schedule.state.lastFiredAt = now;

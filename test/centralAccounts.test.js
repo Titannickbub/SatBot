@@ -27,23 +27,6 @@ test("linking and unlinking platforms retains the central account identity and l
             rememberedSessions: [{ tokenHash: "target-session" }]
         };
         target.name = "Receiving account";
-        target.rpg = {
-            xp: 20,
-            ascensao: 0,
-            globalCurrency: 30,
-            initialCharacterId: 0,
-            characters: [{ characterId: 0, level: 3, learnedMoveIds: [1, 2] }]
-        };
-        source.rpg = {
-            xp: 5,
-            ascensao: 0,
-            globalCurrency: 7,
-            initialCharacterId: 1,
-            characters: [
-                { characterId: 0, level: 2, learnedMoveIds: [2, 3] },
-                { characterId: 1, level: 1, learnedMoveIds: [4] }
-            ]
-        };
         centralAccounts._markDirty();
         await centralAccounts.saveNow();
 
@@ -66,22 +49,8 @@ test("linking and unlinking platforms retains the central account identity and l
             "target-user",
             "source-user"
         ]);
-        assert.deepEqual(merged.rpg, {
-            xp: 25,
-            ascensao: 0,
-            battleRewardIds: [],
-            globalCurrency: 37,
-            initialCharacterId: 0,
-            teamCharacterIds: [],
-            characters: [
-                { characterId: 0, level: 3, learnedMoveIds: [1, 2, 3] },
-                { characterId: 1, level: 1, learnedMoveIds: [4] }
-            ]
-        });
-
         assert.equal(saved.centralAccounts[target.id].id, target.id);
         assert.deepEqual(saved.centralAccounts[target.id].webAuth, merged.webAuth);
-        assert.deepEqual(saved.centralAccounts[target.id].rpg, merged.rpg);
         assert.equal(saved.centralAccounts[source.id], undefined);
         assert.equal(saved.mergeCodes[code], undefined);
 
@@ -111,43 +80,30 @@ test("linking and unlinking platforms retains the central account identity and l
     }
 });
 
-test("RPG profile migration and XP level ups grant Ascensão points", async () => {
+test("legacy global RPG data is discarded from central accounts on startup", async () => {
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), "satbot-central-rpg-progression-"));
     const previousData = centralAccounts.data;
     const previousFilePath = centralAccounts.filePath;
     const previousDirty = centralAccounts.dirty;
 
     try {
-        await centralAccounts.init(path.join(directory, "central-accounts.json"));
-        const central = await centralAccounts.getOrCreateByPlatform("discord", "rpg-progression");
-        central.rpg = {
-            xp: 99,
-            globalCurrency: 0,
-            initialCharacterId: null,
-            characters: []
-        };
-        assert.equal(centralAccounts.getRpgProfile(central.id).ascensao, 0);
+        const filePath = path.join(directory, "central-accounts.json");
+        await fs.writeFile(filePath, JSON.stringify({
+            centralAccounts: {
+                account: {
+                    id: "account",
+                    platformAccounts: [],
+                    rpg: { xp: 99, characters: [{ characterId: 1 }] },
+                    webAuth: { username: "preserved" }
+                }
+            },
+            mergeCodes: {}
+        }));
+        await centralAccounts.init(filePath);
 
-        const profile = await centralAccounts.updateRpgProfile(central.id, current => {
-            current.xp = 300;
-            return current;
-        });
-        assert.equal(profile.ascensao, 2);
-
-        const laterLevel = await centralAccounts.updateRpgProfile(central.id, current => {
-            current.xp = 600;
-            return current;
-        });
-        assert.equal(laterLevel.ascensao, 3);
-
-        const legacyCentral = await centralAccounts.getOrCreateByPlatform("telegram", "rpg-legacy");
-        legacyCentral.rpg = {
-            xp: 300,
-            globalCurrency: 0,
-            initialCharacterId: null,
-            characters: []
-        };
-        assert.equal(centralAccounts.getRpgProfile(legacyCentral.id).ascensao, 2);
+        const saved = JSON.parse(await fs.readFile(filePath, "utf8"));
+        assert.equal(saved.centralAccounts.account.rpg, undefined);
+        assert.deepEqual(saved.centralAccounts.account.webAuth, { username: "preserved" });
     } finally {
         centralAccounts.data = previousData;
         centralAccounts.filePath = previousFilePath;

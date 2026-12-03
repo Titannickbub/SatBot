@@ -687,6 +687,17 @@ async function start() {
         }
     }
 
+    if (functions.rpgGroupStore && typeof functions.rpgGroupStore.init === "function") {
+        try {
+            await functions.rpgGroupStore.init(
+                path.join(__dirname, "settings", "rpg", "grupos.json")
+            );
+            global.rpgGroupStore = functions.rpgGroupStore;
+        } catch (error) {
+            console.error(`${_ts()} ❌[CORE] Falha ao inicializar dados RPG dos grupos:`, error);
+        }
+    }
+
     if (functions.crossplay && typeof functions.crossplay.init === 'function') {
         const dataFile = path.join(__dirname, 'settings', 'crossplay.json');
         try {
@@ -782,7 +793,9 @@ async function start() {
         try {
             await functions.rpgBattle.init(
                 path.join(__dirname, "settings", "rpg", "batalhas.json"),
-                functions.centralAccounts
+                functions.centralAccounts,
+                functions.rpgGroupStore,
+                functions.xp
             );
             global.rpgBattle = functions.rpgBattle;
         } catch (error) {

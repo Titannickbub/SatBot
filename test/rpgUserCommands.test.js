@@ -6,6 +6,7 @@ const sharp = require("sharp");
 const test = require("node:test");
 const rpgCommands = require("../functions/rpgUserCommands");
 const catalogStore = require("../functions/rpgMaker");
+const xp = require("../functions/xp");
 
 const catalog = {
     fraquezas: [
@@ -133,11 +134,11 @@ test("character lookup accepts accent-insensitive names and reports ambiguous ma
 
 test("RPG user actions are registered as separate commands", () => {
     const commands = [
-        require("../commands/contas/RPG/rpg"),
-        require("../commands/contas/RPG/rpgpersonagens"),
-        require("../commands/contas/RPG/rpgcatalogo"),
-        require("../commands/contas/RPG/rpgver"),
-        require("../commands/contas/RPG/ascensao")
+        require("../commands/economia/rpg/rpg"),
+        require("../commands/economia/rpg/rpgpersonagens"),
+        require("../commands/economia/rpg/rpgcatalogo"),
+        require("../commands/economia/rpg/rpgver"),
+        require("../commands/economia/rpg/ascensao")
     ];
 
     assert.deepEqual(commands.map(command => command.name), [
@@ -168,6 +169,10 @@ test("RPG command displays one profile and catalog help describes the selection 
                     initialCharacterId: null,
                     characters: []
                 })
+            },
+            xp: {
+                getUserById: () => ({ xp: 42 }),
+                levelForXp: xp.levelForXp
             }
         },
         reply: async value => {
@@ -176,10 +181,10 @@ test("RPG command displays one profile and catalog help describes the selection 
         }
     };
 
-    await require("../commands/contas/RPG/rpg").execute(message);
+    await require("../commands/economia/rpg/rpg").execute(message);
     assert.match(payload.text, /PERFIL RPG/);
-    assert.match(payload.text, /XP de RPG: 42/);
-    assert.match(payload.text, /Nível da Conta: 1/);
+    assert.match(payload.text, /XP local: 42/);
+    assert.match(payload.text, /Nível RPG neste grupo: 1/);
     assert.match(payload.text, /Ascensão: 0 ponto/);
     assert.match(payload.text, /Personagem inicial/);
 
@@ -233,7 +238,7 @@ test("owned character cards offer Ascensão and the command spends a point", asy
         personagens: [{ id: 8, nome: "Personagem" }]
     });
     try {
-        await require("../commands/contas/RPG/ascensao").execute(message);
+        await require("../commands/economia/rpg/ascensao").execute(message);
     } finally {
         catalogStore.readCatalog = originalReadCatalog;
     }

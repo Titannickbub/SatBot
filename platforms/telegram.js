@@ -42,7 +42,7 @@ async function runTelegramConnection(botInstance) {
                 setTimeout(() => process.exit(0), 1000);
             }
 
-            await botInstance.launch();
+            await botInstance.launch({ dropPendingUpdates: true });
             console.warn("⚠️[TELEGRAM] O polling foi encerrado inesperadamente.");
         } catch (error) {
             if (isInvalidTelegramToken(error)) {

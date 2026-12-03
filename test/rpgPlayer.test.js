@@ -3,18 +3,18 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
-const centralAccounts = require("../functions/centralAccounts");
 const rpgPlayer = require("../functions/rpgPlayer");
+const { createRpgGroupStore } = require("../functions/rpgGroupStore");
 
 test("a central account can claim one common initial character with only level-one moves", async () => {
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), "satbot-rpg-player-"));
-    const previousData = centralAccounts.data;
-    const previousFilePath = centralAccounts.filePath;
-    const previousDirty = centralAccounts.dirty;
-
     try {
-        await centralAccounts.init(path.join(directory, "central-accounts.json"));
-        const central = await centralAccounts.getOrCreateByPlatform("discord", "rpg-player");
+        const groupStore = createRpgGroupStore({
+            filePath: path.join(directory, "grupos.json")
+        });
+        await groupStore.init();
+        const centralId = "rpg-player";
+        const profiles = groupStore.forScope("discord:guild-rpg");
         const catalog = {
             fraquezas: [{ id: 0, nome: "Fogo" }],
             efeitos: [],
@@ -50,13 +50,13 @@ test("a central account can claim one common initial character with only level-o
         const startingCharacters = rpgPlayer.getStartingCharacters(catalog);
         assert.ok(startingCharacters.length > 0);
         await assert.rejects(
-            rpgPlayer.chooseInitialCharacter(centralAccounts, central.id, catalog, 1),
+            rpgPlayer.chooseInitialCharacter(profiles, centralId, catalog, 1),
             /raridade comum/
         );
 
         const { character, profile } = await rpgPlayer.chooseInitialCharacter(
-            centralAccounts,
-            central.id,
+            profiles,
+            centralId,
             catalog,
             0
         );
@@ -110,34 +110,32 @@ test("a central account can claim one common initial character with only level-o
                 agilidade: 11
             });
         });
-        assert.equal(JSON.parse(await fs.readFile(centralAccounts.filePath, "utf8"))
-            .centralAccounts[central.id].rpg.initialCharacterId, character.id);
+        assert.equal(JSON.parse(await fs.readFile(groupStore.filePath, "utf8"))
+            .groups["discord:guild-rpg"].users[centralId].initialCharacterId, character.id);
 
-        const progression = await rpgPlayer.addRpgXp(centralAccounts, central.id, 300);
-        assert.equal(progression.level, 3);
-        assert.equal(progression.levelUps, 2);
-        assert.equal(progression.ascensao, 2);
+        const ascensionProfile = await profiles.updateRpgProfile(centralId, current => {
+            current.ascensao = 2;
+            return current;
+        });
+        assert.equal(ascensionProfile.xp, undefined);
 
-        const firstAscension = await rpgPlayer.ascendCharacter(centralAccounts, central.id, 0);
+        const firstAscension = await rpgPlayer.ascendCharacter(profiles, centralId, 0);
         assert.equal(firstAscension.character.level, 2);
         assert.equal(firstAscension.profile.ascensao, 1);
-        const secondAscension = await rpgPlayer.ascendCharacter(centralAccounts, central.id, 0);
+        const secondAscension = await rpgPlayer.ascendCharacter(profiles, centralId, 0);
         assert.equal(secondAscension.character.level, 3);
         assert.equal(secondAscension.profile.ascensao, 0);
         await assert.rejects(
-            rpgPlayer.ascendCharacter(centralAccounts, central.id, 0),
+            rpgPlayer.ascendCharacter(profiles, centralId, 0),
             /pontos de Ascensão/
         );
 
         await assert.rejects(
-            rpgPlayer.chooseInitialCharacter(centralAccounts, central.id, catalog, 0),
+            rpgPlayer.chooseInitialCharacter(profiles, centralId, catalog, 0),
             /já escolheu/
         );
-        assert.equal(centralAccounts.getRpgProfile(central.id).characters.length, 1);
+        assert.equal(profiles.getRpgProfile(centralId).characters.length, 1);
     } finally {
-        centralAccounts.data = previousData;
-        centralAccounts.filePath = previousFilePath;
-        centralAccounts.dirty = previousDirty;
         await fs.rm(directory, { recursive: true, force: true });
     }
 });

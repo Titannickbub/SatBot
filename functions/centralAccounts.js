@@ -1,118 +1,6 @@
 const fs = require('fs').promises;
 const path = require('path');
 const crypto = require('crypto');
-const { levelForXp } = require('./levelProgression');
-
-function emptyRpgProfile() {
-  return {
-    xp: 0,
-    ascensao: 0,
-    battleRewardIds: [],
-    globalCurrency: 0,
-    initialCharacterId: null,
-    teamCharacterIds: [],
-    characters: []
-  };
-}
-
-function cloneJson(value) {
-  return JSON.parse(JSON.stringify(value));
-}
-
-function normalizeRpgProfile(profile) {
-  const value = profile || emptyRpgProfile();
-  if (!value || typeof value !== 'object' || Array.isArray(value) ||
-      !Number.isFinite(value.xp) || value.xp < 0 ||
-      !Number.isFinite(value.globalCurrency) || value.globalCurrency < 0 ||
-      (value.initialCharacterId !== null &&
-        (!Number.isInteger(value.initialCharacterId) || value.initialCharacterId < 0)) ||
-      !Array.isArray(value.characters)) {
-    throw new Error('RPG profile invalid');
-  }
-  if (!Object.prototype.hasOwnProperty.call(value, 'ascensao')) {
-    value.ascensao = levelForXp(value.xp).level - 1;
-  }
-  if (!Number.isSafeInteger(value.ascensao) || value.ascensao < 0) {
-    throw new Error('RPG profile invalid');
-  }
-  if (!Object.prototype.hasOwnProperty.call(value, 'teamCharacterIds')) {
-    value.teamCharacterIds = [];
-  }
-  if (!Array.isArray(value.teamCharacterIds) ||
-      value.teamCharacterIds.length > 3 ||
-      value.teamCharacterIds.some(id => !Number.isInteger(id) || id < 0) ||
-      new Set(value.teamCharacterIds).size !== value.teamCharacterIds.length) {
-    throw new Error('RPG profile invalid');
-  }
-  if (!Object.prototype.hasOwnProperty.call(value, 'battleRewardIds')) {
-    value.battleRewardIds = [];
-  }
-  if (!Array.isArray(value.battleRewardIds) ||
-      value.battleRewardIds.some(id => typeof id !== 'string' || !id) ||
-      new Set(value.battleRewardIds).size !== value.battleRewardIds.length) {
-    throw new Error('RPG profile invalid');
-  }
-  const seenCharacters = new Set();
-  for (const character of value.characters) {
-    if (!character || !Number.isInteger(character.characterId) || character.characterId < 0 ||
-        !Number.isInteger(character.level) || character.level < 1 ||
-        !Array.isArray(character.learnedMoveIds) ||
-        character.learnedMoveIds.some(id => !Number.isInteger(id) || id < 0) ||
-        seenCharacters.has(character.characterId)) {
-      throw new Error('RPG character save invalid');
-    }
-    character.learnedMoveIds = [...new Set(character.learnedMoveIds)];
-    seenCharacters.add(character.characterId);
-  }
-  if (value.teamCharacterIds.some(id => !seenCharacters.has(id))) {
-    throw new Error('RPG team references an unowned character');
-  }
-  return value;
-}
-
-function mergeRpgProfiles(targetProfile, sourceProfile) {
-  if (!targetProfile && !sourceProfile) return null;
-  if (!targetProfile) return cloneJson(normalizeRpgProfile(sourceProfile));
-  if (!sourceProfile) return cloneJson(normalizeRpgProfile(targetProfile));
-
-  const target = normalizeRpgProfile(cloneJson(targetProfile));
-  const source = normalizeRpgProfile(cloneJson(sourceProfile));
-  const characters = new Map(target.characters.map(character => [
-    character.characterId,
-    cloneJson(character)
-  ]));
-  for (const character of source.characters) {
-    const existing = characters.get(character.characterId);
-    if (!existing) {
-      characters.set(character.characterId, cloneJson(character));
-      continue;
-    }
-    existing.level = Math.max(existing.level, character.level);
-    existing.learnedMoveIds = [...new Set([
-      ...existing.learnedMoveIds,
-      ...character.learnedMoveIds
-    ])];
-  }
-  const combinedXp = target.xp + source.xp;
-  const combinedLevel = levelForXp(combinedXp).level;
-  const previousHighestLevel = Math.max(
-    levelForXp(target.xp).level,
-    levelForXp(source.xp).level
-  );
-  return {
-    xp: combinedXp,
-    ascensao: target.ascensao + source.ascensao +
-      Math.max(0, combinedLevel - previousHighestLevel),
-    battleRewardIds: [...new Set([...target.battleRewardIds, ...source.battleRewardIds])],
-    globalCurrency: target.globalCurrency + source.globalCurrency,
-    initialCharacterId: target.initialCharacterId ?? source.initialCharacterId,
-    teamCharacterIds: target.teamCharacterIds.length
-      ? target.teamCharacterIds
-      : source.teamCharacterIds,
-    characters: [...characters.values()]
-  };
-}
-
 class CentralAccountsStore {
   constructor() {
     this.filePath = null;
@@ -136,6 +24,17 @@ class CentralAccountsStore {
       this.data = { centralAccounts: {}, mergeCodes: {} };
       await this._ensureDirForFile();
       await this._atomicWrite(JSON.stringify(this.data, null, 2));
+    }
+    let removedRpgProfiles = false;
+    for (const central of Object.values(this.data.centralAccounts)) {
+      if (central && Object.prototype.hasOwnProperty.call(central, 'rpg')) {
+        delete central.rpg;
+        removedRpgProfiles = true;
+      }
+    }
+    if (removedRpgProfiles) {
+      this._markDirty();
+      await this.saveNow();
     }
     return this;
   }
@@ -194,34 +93,6 @@ class CentralAccountsStore {
   }
 
   getCentralById(id) { return this.data.centralAccounts[id] || null; }
-
-  getRpgProfile(centralId) {
-    const central = this.getCentralById(centralId);
-    if (!central) throw new Error('central not found');
-    return cloneJson(normalizeRpgProfile(central.rpg));
-  }
-
-  async updateRpgProfile(centralId, update) {
-    const central = this.getCentralById(centralId);
-    if (!central) throw new Error('central not found');
-    if (typeof update !== 'function') throw new Error('RPG profile update must be a function');
-    const profile = this.getRpgProfile(centralId);
-    const previousLevel = levelForXp(profile.xp).level;
-    const updatedProfile = normalizeRpgProfile(update(profile));
-    const levelGain = Math.max(
-      0,
-      levelForXp(updatedProfile.xp).level - previousLevel
-    );
-    if (!Number.isSafeInteger(updatedProfile.ascensao + levelGain)) {
-      throw new Error('RPG ascension balance exceeds the supported range');
-    }
-    updatedProfile.ascensao += levelGain;
-    central.rpg = cloneJson(updatedProfile);
-    central.lastActivityAt = this._nowISO();
-    this._markDirty();
-    await this._persistSensitiveUpdate();
-    return cloneJson(updatedProfile);
-  }
 
   getAllCentralAccounts() { return Object.values(this.data.centralAccounts || {}); }
 
@@ -598,8 +469,7 @@ class CentralAccountsStore {
       if (targetPlatforms.includes(platform)) throw new Error('conflict-platform-' + platform);
     }
 
-    const mergedRpg = mergeRpgProfiles(target.rpg, source.rpg);
-    if (mergedRpg) target.rpg = mergedRpg;
+    delete target.rpg;
     target.platformAccounts = [...(target.platformAccounts || []), ...(source.platformAccounts || [])];
     target.lastActivityAt = this._nowISO();
     delete this.data.centralAccounts[source.id];
@@ -615,7 +485,6 @@ class CentralAccountsStore {
   async cleanupInactive(thresholdDays = 30) {
     const cutoff = Date.now() - thresholdDays * 24 * 3600 * 1000; const toDelete = [];
     for (const [id, central] of Object.entries(this.data.centralAccounts)) {
-      if (central.rpg) continue;
       const last = central.lastActivityAt ? new Date(central.lastActivityAt).getTime() : new Date(central.createdAt).getTime();
       if (last < cutoff) toDelete.push(id);
     }

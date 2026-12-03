@@ -80,6 +80,31 @@ function getUser(data, message) {
     return user;
 }
 
+async function grantRpgAscension(message, previousLevel, currentLevel) {
+    if (currentLevel <= previousLevel) return;
+    const rpgGroupStore = message.functions?.rpgGroupStore || global.rpgGroupStore;
+    const centralAccounts = message.functions?.centralAccounts || global.centralAccounts;
+    if (!rpgGroupStore || !centralAccounts) return;
+    if (!rpgGroupStore.isEnabled(message)) return;
+    const centralId = message.centralAccountId ||
+        centralAccounts.findByPlatform(message.platform, message.userId)?.id;
+    if (!centralId) return;
+
+    const groupKey = rpgGroupStore.getGroupKey(message);
+    await rpgGroupStore.forScope(groupKey).updateRpgProfile(centralId, profile => {
+        const rewardIds = new Set(profile.ascensionRewardIds || []);
+        for (let level = previousLevel + 1; level <= currentLevel; level += 1) {
+            const rewardId = `local-xp-level:${message.platform}:${message.userId}:${level}`;
+            if (!rewardIds.has(rewardId)) {
+                profile.ascensao += 1;
+                rewardIds.add(rewardId);
+            }
+        }
+        profile.ascensionRewardIds = [...rewardIds];
+        return profile;
+    });
+}
+
 function ranking(message) {
     const data = load(message);
     if (!data) return [];
@@ -157,7 +182,7 @@ function adjustXp(message, target, amount, operation) {
     };
 }
 
-function addMessageXp(message) {
+async function addMessageXp(message) {
     const data = load(message);
     if (!data || !data.enabled || !message.userId) return null;
     const user = getUser(data, message);
@@ -168,6 +193,7 @@ function addMessageXp(message) {
     const reward = after.level > before.level
         ? require("./economy").rewardLevelUp(message, after.level)
         : null;
+    await grantRpgAscension(message, before.level, after.level);
     return {
         user,
         levelUp: after.level > before.level,
@@ -190,6 +216,7 @@ async function addActivityXp(message, activity, result) {
     user.xp += amount;
     const after = levelForXp(user.xp);
     save(message, data);
+    await grantRpgAscension(message, before.level, after.level);
     const outcome = {
         amount,
         user,
@@ -201,6 +228,64 @@ async function addActivityXp(message, activity, result) {
     };
     if (outcome.levelUp) await notifyLevelUp(message, outcome.level, data.levelUp, outcome.reward);
     return outcome;
+}
+
+async function addRewardXp(message, amount, rewardId) {
+    if (!message?.userId || !economy.getScope(message)) {
+        throw new Error("Não foi possível identificar o usuário ou grupo para conceder XP.");
+    }
+    if (!Number.isSafeInteger(amount) || amount <= 0) {
+        throw new Error("A quantidade de XP deve ser um inteiro positivo.");
+    }
+    if (typeof rewardId !== "string" || !rewardId) {
+        throw new Error("O identificador da recompensa de XP é inválido.");
+    }
+
+    const data = load(message);
+    if (!data) throw new Error("Não foi possível carregar o XP local deste grupo.");
+    const user = getUser(data, message);
+    if (!Array.isArray(user.rpgRewardIds)) user.rpgRewardIds = [];
+    if (user.rpgRewardIds.includes(rewardId)) {
+        const progress = levelForXp(user.xp);
+        return {
+            amount,
+            previousXp: user.xp,
+            xp: user.xp,
+            previousLevel: progress.level,
+            level: progress.level,
+            levelUps: 0,
+            alreadyApplied: true,
+            user
+        };
+    }
+
+    const previousXp = Math.max(0, Number(user.xp) || 0);
+    const totalXp = previousXp + amount;
+    if (!Number.isSafeInteger(totalXp)) {
+        throw new Error("O XP local ultrapassou o limite permitido.");
+    }
+    const previousLevel = levelForXp(previousXp).level;
+    const progress = levelForXp(totalXp);
+    user.xp = totalXp;
+    user.rpgRewardIds.push(rewardId);
+    save(message, data);
+
+    const levelUps = Math.max(0, progress.level - previousLevel);
+    const reward = levelUps
+        ? require("./economy").rewardLevelUp(message, progress.level)
+        : null;
+    await grantRpgAscension(message, previousLevel, progress.level);
+    return {
+        amount,
+        previousXp,
+        xp: totalXp,
+        previousLevel,
+        level: progress.level,
+        levelUps,
+        reward,
+        alreadyApplied: false,
+        user
+    };
 }
 
 async function notifyLevelUp(message, level, config, reward = null) {
@@ -323,6 +408,7 @@ module.exports = {
     resetUser,
     resetAll,
     adjustXp,
+    addRewardXp,
     levelForXp,
     addMessageXp,
     addActivityXp,
@@ -331,5 +417,6 @@ module.exports = {
     configure,
     refreshNames,
     getUser,
-    scopeId
+    scopeId,
+    filePath
 };

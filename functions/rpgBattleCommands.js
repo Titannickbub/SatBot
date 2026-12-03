@@ -13,6 +13,7 @@ const catalogStore = require("./rpgMaker");
 const send = require("./send");
 const economy = require("./economy");
 const config = require("./config");
+const makeRpgErrorPayload = require("./rpgErrorPayload");
 
 const COMPONENT_CONTEXT = Symbol.for("satbot.componentMessageContext");
 
@@ -30,8 +31,14 @@ function getStores(message) {
     }
     const central = centralAccounts.findByPlatform(message.platform, message.userId);
     if (!central) throw new Error("Não encontrei sua Conta Central.");
+    const rpgGroupStore = message.functions?.rpgGroupStore || global.rpgGroupStore;
+    const rpgAccounts = rpgGroupStore
+        ? rpgGroupStore.forScope(rpgGroupStore.getGroupKey(message))
+        : centralAccounts;
     return {
         centralAccounts,
+        rpgAccounts,
+        rpgGroupStore,
         central,
         store: message.functions?.rpgBattle || global.rpgBattle || battleStore
     };
@@ -369,9 +376,7 @@ function findTargetCentral(centralAccounts, platform, rawIdentifier) {
 }
 
 function currentScope(message) {
-    const scope = economy.getScope(message);
-    if (!scope) throw new Error("As batalhas só podem ser iniciadas em grupos ou servidores.");
-    return scope;
+    return battleStore.getBattleScope(message);
 }
 
 async function buildActionMessage(message, battle, store, events, catalog = null) {
@@ -575,11 +580,17 @@ async function sendPublicUpdate(message, battle, store, events = [], catalog = n
 }
 
 async function executeAction(message, action, args = []) {
-    const { centralAccounts, central, store } = getStores(message);
-    const scope = action === "team" ? null : currentScope(message);
+    const { rpgAccounts, rpgGroupStore, central, store } = getStores(message);
+    if (rpgGroupStore && !rpgGroupStore.isEnabled(message)) {
+        throw new Error("O RPG está desativado neste grupo/servidor.");
+    }
+    const scope = currentScope(message);
+    const profileScopeId = rpgGroupStore
+        ? rpgGroupStore.getGroupKey(message)
+        : `${economy.getScope(message).platform}:${economy.getScope(message).id}`;
     const catalog = catalogStore.readCatalog();
     if (action === "team") {
-        const profile = centralAccounts.getRpgProfile(central.id);
+        const profile = rpgAccounts.getRpgProfile(central.id);
         if (!profile.characters.length) return message.reply(makeInitialCharacterGuide(message));
         if (!args.length) {
             const payload = makeTeamWizardPayload(
@@ -590,7 +601,7 @@ async function executeAction(message, action, args = []) {
             );
             return message.reply(payload);
         }
-        const teamIds = await store.setTeam(central.id, args, catalog);
+        const teamIds = await store.setTeam(central.id, args, catalog, profileScopeId);
         const members = teamIds.map(id => {
             const character = catalog.personagens.find(entry => entry.id === id);
             return `${id} · ${character?.nome || "Personagem"}`;
@@ -713,14 +724,19 @@ async function execute(message, action) {
     try {
         return await executeAction(message, action, message.args || []);
     } catch (error) {
-        return message.reply(makeNoticePayload(message, "❌ Não foi possível concluir", [error.message]));
+        const context = action === "team"
+            ? "team"
+            : action === "challenge"
+                ? "challenge"
+                : "battle";
+        return message.reply(makeRpgErrorPayload(message, error, context));
     }
 }
 
 async function handleInteraction(interaction) {
     const componentId = String(interaction.customId || interaction.callbackQuery?.data || "");
     const [prefix, action, battleId, value, pageValue] = componentId.split(":");
-    const teamActions = ["pick", "page", "save"];
+    const teamActions = ["pick", "page", "save", "open"];
     if (prefix !== "equipe" ||
         (!teamActions.includes(action) && !["accept", "decline", "attack", "surrender"].includes(action))) {
         return false;
@@ -746,14 +762,20 @@ async function handleInteraction(interaction) {
         return undefined;
     };
     try {
-        const { central, centralAccounts, store } = getStores(message);
+        const { central, rpgAccounts, rpgGroupStore, store } = getStores(message);
+        if (rpgGroupStore && !rpgGroupStore.isEnabled(message)) {
+            throw new Error("O RPG está desativado neste grupo/servidor.");
+        }
         const catalog = catalogStore.readCatalog();
         if (teamActions.includes(action)) {
-            const profile = centralAccounts.getRpgProfile(central.id);
+            const profile = rpgAccounts.getRpgProfile(central.id);
             if (action === "save") {
                 const selected = decodeTeamIds(battleId);
                 if (!selected.length) throw new Error("Selecione ao menos um personagem para salvar a equipe.");
-                const teamIds = await store.setTeam(central.id, selected, catalog);
+                const profileScopeId = rpgGroupStore
+                    ? rpgGroupStore.getGroupKey(message)
+                    : `${economy.getScope(message).platform}:${economy.getScope(message).id}`;
+                const teamIds = await store.setTeam(central.id, selected, catalog, profileScopeId);
                 const members = teamIds.map(id => {
                     const character = catalog.personagens.find(entry => entry.id === id);
                     return `${id} · ${character?.nome || "Personagem"}`;
@@ -778,7 +800,10 @@ async function handleInteraction(interaction) {
 
             let selected;
             let page;
-            if (action === "pick") {
+            if (action === "open") {
+                selected = profile.teamCharacterIds || [];
+                page = 1;
+            } else if (action === "pick") {
                 selected = decodeTeamIds(value);
                 page = pageValue;
                 const characterId = Number.parseInt(battleId, 36);
@@ -800,7 +825,9 @@ async function handleInteraction(interaction) {
                 selected = decodeTeamIds(value);
                 page = battleId;
             }
-            const payload = makeTeamWizardPayload(message, profile, catalog, selected, page);
+            const payload = profile.characters.length
+                ? makeTeamWizardPayload(message, profile, catalog, selected, page)
+                : makeInitialCharacterGuide(message);
             if (interaction.callbackQuery) {
                 await acknowledge();
                 await interaction.editMessageText(payload.text, {
@@ -869,13 +896,33 @@ async function handleInteraction(interaction) {
     } catch (error) {
         if (interaction.callbackQuery && !acknowledged) {
             await interaction.answerCbQuery(error.message.slice(0, 180), { show_alert: true });
+            acknowledged = true;
+        }
+        const payload = makeRpgErrorPayload(message, error, "battle");
+        if (interaction.callbackQuery && message.platform === "telegram") {
+            if (typeof interaction.telegram?.sendMessage === "function") {
+                const options = {
+                    parse_mode: payload.parse_mode,
+                    reply_markup: payload.reply_markup
+                };
+                if (message.threadId) options.message_thread_id = message.threadId;
+                await interaction.telegram.sendMessage(message.chatId, payload.text, options);
+            } else {
+                console.error("[rpgBattle] Não foi possível publicar os comandos de ajuda:", error);
+            }
         } else if (interaction.callbackQuery) {
             console.error("[rpgBattle] Ação processada, mas não foi possível publicar o resultado:", error);
         } else {
+            const response = {
+                content: payload.text,
+                ...(payload.embed ? { embeds: [payload.embed] } : {}),
+                components: payload.components || [],
+                ephemeral: true
+            };
             if (interaction.deferred || interaction.replied) {
-                await interaction.followUp({ content: `❌ ${error.message}`, ephemeral: true });
+                await interaction.followUp(response);
             } else {
-                await interaction.reply({ content: `❌ ${error.message}`, ephemeral: true });
+                await interaction.reply(response);
             }
         }
         return true;

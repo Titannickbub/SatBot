@@ -458,7 +458,9 @@ personagem no nível 1 e registra os golpes disponíveis nesse nível.
 
 ### Comandos de jogador
 
-Os comandos ficam na categoria `contas/RPG`:
+Os comandos dos membros ficam em `commands/economia/rpg`; a configuração
+administrativa fica em `commands/adm/rpg`. O criador de personagens continua
+restrito a SU em `commands/system/rpg_maker`.
 
 - `!rpg` exibe o perfil RPG, incluindo XP, personagem inicial e personagens
   possuídos.
