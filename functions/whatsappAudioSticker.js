@@ -6,9 +6,17 @@ function patchAudioStickerProto(proto) {
     const AudioMessage = Message?.AudioMessage;
     const FutureProofMessage = Message?.FutureProofMessage;
     if (!Message || !StickerMessage || !AudioMessage || !FutureProofMessage) {
-        throw new Error("A versão instalada do Baileys não contém os tipos protobuf necessários para stickers com áudio.");
+        throw new Error("A biblioteca do WhatsApp não contém os tipos protobuf necessários para stickers com áudio.");
     }
     if (Message.__satBotAudioStickerPatched) return;
+    if (
+        typeof Message.fromObject !== "function" &&
+        String(Message.encode).includes("audioStickerMessage") &&
+        String(StickerMessage.encode).includes("audioMessage")
+    ) {
+        Object.defineProperty(Message, "__satBotAudioStickerPatched", { value: true });
+        return;
+    }
 
     const stickerEncode = StickerMessage.encode.bind(StickerMessage);
     StickerMessage.encode = function encode(message, writer) {

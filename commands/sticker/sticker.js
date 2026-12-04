@@ -130,14 +130,7 @@ Os comandos abaixo permitem escolher como a mídia será adaptada ao formato qua
         telegram: "full",
         discord: "none"
     },
-    usage: `{prefix}s | {prefix}fig | {prefix}figurinha | {prefix}sticker
-{prefix}r | {prefix}rfig | {prefix}rfigurinha | {prefix}rsticker
-{prefix}f | {prefix}ffig | {prefix}ffigurinha | {prefix}fsticker
-{prefix}sa | {prefix}saudio | {prefix}figa | {prefix}figaudio | {prefix}sfiga | {prefix}sfigurinhaa | {prefix}figurinhaaudio | {prefix}sasticker | {prefix}stickeraudio
-{prefix}ra | {prefix}raudio | {prefix}rfiga | {prefix}rfigaudio | {prefix}rfigurinhaa | {prefix}rfigurinhaaudio | {prefix}rasticker | {prefix}rastickeraudio | {prefix}rstickeraudio
-{prefix}fa | {prefix}faudio | {prefix}ffiga | {prefix}ffigaudio | {prefix}ffigurinhaa | {prefix}ffigurinhaaudio | {prefix}fasticker | {prefix}fastickeraudio | {prefix}fstickeraudio
-{prefix}delfig | {prefix}delsticker
-{prefix}delpack | {prefix}deletarpacote | {prefix}limparpacote`,
+    usage: `{prefix}sticker`,
     examples: [
         "{prefix}s (com foto/vídeo anexado ou respondendo à mídia)",
         "{prefix}r (recorta a mídia em quadrado pelo centro)",

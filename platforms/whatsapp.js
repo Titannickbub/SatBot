@@ -9,11 +9,18 @@ require("dotenv").config({
 const qrcode = require("qrcode-terminal");
 const QRCode = require("qrcode");
 const baileysPkg = require("@whiskeysockets/baileys");
+const { createZapoWhatsAppClient } = require("../functions/zapoWhatsAppAdapter");
+const zapoPkg = require("zapo-js");
 const { patchAudioStickerProto } = require("../functions/whatsappAudioSticker");
 try {
   patchAudioStickerProto(baileysPkg.proto);
 } catch (e) {
-  console.warn("[WHATSAPP] Falha ao aplicar patch proto de áudio sticker:", e.message || e);
+  console.warn("[WHATSAPP] Falha ao aplicar patch proto de áudio sticker do Baileys:", e.message || e);
+}
+try {
+  patchAudioStickerProto(zapoPkg.proto);
+} catch (e) {
+  console.warn("[WHATSAPP] Falha ao aplicar patch proto de áudio sticker do Zapo:", e.message || e);
 }
 const groupSettings = require("../functions/groupSettings");
 const welcomeHelper = require("../functions/welcomeHelper");
@@ -23,10 +30,8 @@ const { detectBufferFormat, convertGifToMp4 } = require("../functions/gifAdapter
 const { fetchBuffer } = require("../functions/api");
 const whatsappConnection = require("../functions/whatsappConnection");
 
-const makeWASocket = baileysPkg.default || baileysPkg.makeWASocket;
 const areJidsSameUser = baileysPkg.areJidsSameUser;
-const useMultiFileAuthState = baileysPkg.useMultiFileAuthState || baileysPkg.useSingleFileAuthState;
-const DisconnectReason = baileysPkg.DisconnectReason || baileysPkg.DisconnectReasons;
+let activeZapoClient = null;
 
 class MapTtlCache {
   constructor(ttlMs = 15 * 60 * 1000, maxSize = 3000) {
@@ -57,12 +62,11 @@ class MapTtlCache {
 
 const msgRetryCounterCache = new MapTtlCache(15 * 60 * 1000, 3000);
 
-const authFolder = path.join(__dirname, "..", "settings", "whatsapp-auth");
+const zapoAuthDatabase = path.join(__dirname, "..", "settings", "whatsapp-zapo.sqlite");
 const syncedGroups = new Set();
 const GROUP_METADATA_TTL_MS = 5 * 60 * 1000;
 const groupMetadataCache = new Map();
 const pendingGroupMetadataRequests = new Map();
-const FALLBACK_WA_VERSION = [2, 3000, 1044006379];
 
 async function getCachedGroupMetadata(chatId) {
   const cached = groupMetadataCache.get(chatId);
@@ -176,284 +180,210 @@ async function sendWhatsAppMedia(chatId, payload, options) {
   }
 }
 
-async function getWAVersionFromWPP() {
-  try {
-    const axios = require("axios");
-    const response = await axios.get("https://wppconnect.io/pt-BR/whatsapp-versions/", {
-      headers: {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-        "Accept-Language": "pt-BR,pt;q=0.9"
-      },
-      timeout: 10000
-    });
-
-    const match = String(response.data || "").match(/2\.3000\.(\d+)/);
-    if (!match?.[1]) {
-      console.warn("[VERSION] Não foi possível extrair a versão do WPPConnect.");
-      return null;
-    }
-
-    const version = [2, 3000, Number(match[1])];
-    console.log(`[VERSION] Versão WA Web obtida do WPPConnect: ${JSON.stringify(version)}`);
-    return version;
-  } catch (error) {
-    console.warn(`[VERSION] Erro ao buscar versão do WPPConnect: ${error.message}`);
-    return null;
-  }
-}
-
 async function start(onMessage) {
+  if (activeZapoClient) return;
   whatsappConnection.setConnectionState("connecting");
-  console.log('🔄[WHATSAPP] Inicializando...');
+  console.log("🔄[WHATSAPP] Inicializando conexão Zapo...");
+
+  const requestedLogin = authFlow.consumeWhatsAppLoginRequest();
+  const login = requestedLogin || global.__whatsappAuthMode || null;
+  global.__whatsappAuthMode = null;
+  const isInitialBootstrap = global.__pendingAuthBootstrapPlatform === "whatsapp";
+  if (!authFlow.isPlatformLoggedIn("whatsapp") && !login && !isInitialBootstrap) {
+    console.log("[WHATSAPP] Nenhuma sessão Zapo encontrada. Login aguardando !su whatsapp qr ou !su whatsapp codigo <número>.");
+    whatsappConnection.setConnectionState("disconnected", "[WHATSAPP] Nenhuma sessão Zapo está conectada.");
+    return;
+  }
+
   try {
-    const requestedLogin = authFlow.consumeWhatsAppLoginRequest();
-    const login = requestedLogin || global.__whatsappAuthMode || null;
-    global.__whatsappAuthMode = null;
-    const resolvedAuth = authFlow.ensureWhatsAppAuthFolder(authFolder);
-    const effectiveAuthFolder = resolvedAuth.authFolder;
-    const authStateInfo = authFlow.inspectWhatsAppAuthState(effectiveAuthFolder);
+    fs.mkdirSync(path.dirname(zapoAuthDatabase), { recursive: true });
+    const sessionId = authFlow.getWhatsAppZapoSessionId();
+    const { client, socket } = createZapoWhatsAppClient({
+      databasePath: zapoAuthDatabase,
+      sessionId,
+      fetchBuffer
+    });
+    activeZapoClient = client;
+    global.whatsappSock = socket;
 
-    console.log('[WHATSAPP] Carregando credenciais de authFolder:', effectiveAuthFolder);
-    if (resolvedAuth.archivePath) {
-      console.log(`[WHATSAPP] Arquivo de credenciais encontrado e preparado: ${resolvedAuth.archivePath}`);
-    }
+    let reconnectAttempts = 0;
+    let reconnectTimer = null;
+    let loggedOut = false;
+    let pairingRequested = false;
 
-    if (authStateInfo.hasAnyData) {
-      if (authStateInfo.likelyValid) {
-        console.log('[WHATSAPP] Credenciais existentes foram detectadas na pasta de auth.');
-      } else {
-        console.warn(`[WHATSAPP] Credenciais encontradas, mas parecem inválidas ou incompletas (${authStateInfo.reason}).`);
-      }
-    } else {
-      const isInitialBootstrap = global.__pendingAuthBootstrapPlatform === "whatsapp";
-      if (!login && !isInitialBootstrap) {
-        console.log('[WHATSAPP] Nenhuma sessão encontrada. Login aguardando !su whatsapp qr ou !su whatsapp codigo <número>.');
-        whatsappConnection.setConnectionState("disconnected", "[WHATSAPP] Nenhuma sessão do WhatsApp está conectada.");
-        return;
-      }
-      console.log('[WHATSAPP] Nenhuma credencial válida foi encontrada; aguardando o método de login selecionado.');
-    }
-
-    // Limpeza de socket e watchdog anteriores para evitar instâncias duplicadas/zumbis
-    if (global.__whatsappWatchdogInterval) {
-      clearInterval(global.__whatsappWatchdogInterval);
-      global.__whatsappWatchdogInterval = null;
-    }
-    if (global.whatsappSock) {
-      try {
-        global.whatsappSock.ev.removeAllListeners();
-        if (global.whatsappSock.ws) {
-          global.whatsappSock.ws.close();
-        }
-      } catch (_) { }
-    }
-
-    const { state, saveCreds } = await useMultiFileAuthState(effectiveAuthFolder);
-    console.log('[WHATSAPP] Credenciais carregadas.');
-
-    const version = await getWAVersionFromWPP() || FALLBACK_WA_VERSION;
-    console.log(`[WHATSAPP] Definindo versão do WhatsApp Web ${JSON.stringify(version)}...`);
-
-    const nullLogger = {
-      level: "silent",
-      child: () => nullLogger,
-      trace: () => { },
-      debug: () => { },
-      info: () => { },
-      warn: () => { },
-      error: () => { }
+    const scheduleReconnect = () => {
+      if (reconnectTimer || loggedOut) return;
+      const delay = Math.min(60000, 1000 * (2 ** Math.min(reconnectAttempts, 6)));
+      reconnectAttempts += 1;
+      whatsappConnection.setConnectionState("reconnecting");
+      console.log(`[WHATSAPP] Nova tentativa de conexão em ${Math.round(delay / 1000)}s.`);
+      reconnectTimer = setTimeout(() => {
+        reconnectTimer = null;
+        client.connect().catch((error) => {
+          console.error("[WHATSAPP] Falha ao reconectar pelo Zapo:", error);
+          scheduleReconnect();
+        });
+      }, delay);
     };
 
-    const sock = makeWASocket({
-      auth: state,
-      version,
-      browser: ['Ubuntu', 'Chrome', '20.0.04'],
-      printQRInTerminal: false,
-      logger: nullLogger,
-      syncFullHistory: false,
-      shouldSyncHistoryMessage: () => false,
-      markOnlineOnConnect: false,
-      keepAliveIntervalMs: 25000,
-      connectTimeoutMs: 60000,
-      defaultQueryTimeoutMs: 60000,
-      cachedGroupMetadata: async (jid) => getCachedGroupMetadata(jid),
-      msgRetryCounterCache
-    });
+    client.on("auth_qr", async ({ qr }) => {
+      console.log("[WHATSAPP] QR code gerado.");
+      if (login?.mode === "pairing") {
+        console.log("[WHATSAPP] QR intermediário omitido; aguardando o código de pareamento.");
+      } else {
+        console.log("[WHATSAPP] Escaneie o QR code com o app do WhatsApp:");
+        qrcode.generate(qr, { small: true });
+      }
 
-    let pairingRequested = false;
-    if (login?.mode === "pairing" && login.number && typeof sock.requestPairingCode === "function") {
-      setTimeout(async () => {
+      if (login?.mode === "qr" && login.target) {
         try {
-          const code = await sock.requestPairingCode(login.number);
-          pairingRequested = true;
-          console.log(`[WHATSAPP] Código de pareamento: ${code}`);
-          if (login.target) {
-            const adapter = getLoginTargetAdapter(login.target);
-            if (adapter?.sendText) {
-              await adapter.sendText(login.target.chatId, login.target.threadId, `🔐 Código de pareamento do WhatsApp: ${code}`);
-            }
+          const image = await QRCode.toBuffer(qr, { type: "png", width: 480, margin: 2 });
+          const adapter = getLoginTargetAdapter(login.target);
+          if (adapter?.sendImg) {
+            await adapter.sendImg(login.target.chatId, login.target.threadId, image, "📱 Escaneie este QR Code no WhatsApp.");
           }
         } catch (error) {
-          console.error("[WHATSAPP] Falha ao solicitar código de pareamento:", error);
+          console.error("[WHATSAPP] Falha ao enviar QR Code como imagem:", error);
         }
-      }, 3000);
-    }
+      }
+    });
 
-    global.whatsappSock = sock;
-
-    sock.ev.on("creds.update", saveCreds);
-
-    sock.ev.on("groups.update", async (updates) => {
-      for (const update of updates) {
-        if (update.id) {
-          syncedGroups.delete(update.id);
-          groupMetadataCache.delete(update.id);
-          try {
-            const metadata = await sock.groupMetadata(update.id);
-            groupMetadataCache.set(update.id, {
-              data: metadata,
-              expiresAt: Date.now() + GROUP_METADATA_TTL_MS
-            });
-            const communityId = metadata.linkedParent || null;
-            groupSettings.syncWhatsAppHierarchy(
-              String(update.id),
-              communityId ? String(communityId) : null,
-              metadata?.subject || null,
-              metadata?.subject || null
-            );
-          } catch (err) {
-            console.error("[WHATSAPP_SYNC] Erro ao sincronizar grupo em groups.update:", err);
+    client.on("auth_pairing_required", async () => {
+      if (login?.mode !== "pairing" || !login.number || pairingRequested) return;
+      pairingRequested = true;
+      try {
+        const code = await client.auth.requestPairingCode(login.number);
+        console.log(`[WHATSAPP] Código de pareamento: ${code}`);
+        if (login.target) {
+          const adapter = getLoginTargetAdapter(login.target);
+          if (adapter?.sendText) {
+            await adapter.sendText(login.target.chatId, login.target.threadId, `🔐 Código de pareamento do WhatsApp: ${code}`);
           }
         }
+      } catch (error) {
+        pairingRequested = false;
+        console.error("[WHATSAPP] Falha ao solicitar código de pareamento:", error);
       }
     });
 
-    sock.ev.on("group-participants.update", async (update) => {
-      try {
-        if (update.id) {
-          groupMetadataCache.delete(update.id);
-        }
-        if (update.action === "add") {
-          await welcomeHelper.handleWhatsAppMemberJoin(sock, update);
-        } else if (update.action === "remove" || update.action === "leave") {
-          await welcomeHelper.handleWhatsAppMemberLeave(sock, update);
-        }
-      } catch (err) {
-        console.error("[WHATSAPP] Erro ao processar group-participants.update:", err);
-      }
+    client.on("auth_paired", ({ credentials }) => {
+      authFlow.markWhatsAppZapoSessionPaired(sessionId);
+      console.log(`[WHATSAPP] Zapo pareado como ${credentials.meJid || "número não confirmado"}.`);
     });
 
-    sock.ev.on("group.join-request", async (request) => {
-      try {
-        await autoAccept.approveWhatsApp(sock, request);
-      } catch (err) {
-        console.error("[WHATSAPP] Erro ao processar solicitação de entrada:", err);
-      }
-    });
-
-    sock.ev.on("connection.update", async (update) => {
-      const { connection, lastDisconnect, qr } = update;
-
-      if (qr) {
-        const authStateInfo = authFlow.inspectWhatsAppAuthState(effectiveAuthFolder);
-        if (authStateInfo.hasAnyData && !authStateInfo.likelyValid) {
-          console.warn(`[WHATSAPP] QR gerado mesmo com credenciais existentes na pasta de auth (${authStateInfo.reason}). Isso normalmente indica uma sessão inválida ou expirada.`);
-        } else if (authStateInfo.hasAnyData) {
-          console.warn(`[WHATSAPP] QR gerado mesmo com credenciais existentes na pasta de auth. A sessão pode estar inválida ou ter sido descartada.`);
-        } else {
-          console.log("[WHATSAPP] QR code gerado.");
-        }
-
-        if (login?.mode === "pairing") {
-          console.log("[WHATSAPP] QR intermediário omitido; aguardando o código de pareamento.");
-        } else {
-          console.log("[WHATSAPP] Escaneie o QR code com o app do WhatsApp:");
-          qrcode.generate(qr, { small: true });
-        }
-
-        if (login?.mode === "qr" && login.target) {
-          try {
-            const image = await QRCode.toBuffer(qr, { type: "png", width: 480, margin: 2 });
-            const adapter = getLoginTargetAdapter(login.target);
-            if (adapter?.sendImg) {
-              await adapter.sendImg(login.target.chatId, login.target.threadId, image, "📱 Escaneie este QR Code no WhatsApp.");
-            }
-          } catch (error) {
-            console.error("[WHATSAPP] Falha ao enviar QR Code como imagem:", error);
-          }
-        }
-      }
-
-      if (connection === "close") {
-        if (global.__whatsappWatchdogInterval) {
-          clearInterval(global.__whatsappWatchdogInterval);
-          global.__whatsappWatchdogInterval = null;
-        }
-        const status = lastDisconnect?.error?.output?.statusCode;
-        if (status === DisconnectReason.loggedOut) {
-          whatsappConnection.setConnectionState("disconnected", "[WHATSAPP] Sessão desconectada; é necessário autenticar novamente.");
-          console.log("[WHATSAPP] Sessão desconectada. Limpando credenciais antigas...");
-          authFlow.cleanupWhatsAppAuthFolder(effectiveAuthFolder, { all: true });
-        } else {
-          whatsappConnection.setConnectionState("reconnecting");
-          console.log("[WHATSAPP] Conexão fechada, reconectando...");
-          start(onMessage).catch(console.error);
-        }
-      }
-
-      if (connection === "open") {
+    client.on("connection", (event) => {
+      if (event.status === "open") {
+        authFlow.markWhatsAppZapoSessionPaired(sessionId);
         whatsappConnection.setConnectionState("open");
-        const botId = String(sock.user?.id || "").split("@")[0].split(":")[0];
-        console.log(`🟩[WHATSAPP] Conectado como ${botId || "número não confirmado"}`);
+        reconnectAttempts = 0;
+        if (reconnectTimer) {
+          clearTimeout(reconnectTimer);
+          reconnectTimer = null;
+        }
+        const botId = String(client.getCredentials()?.meJid || "").split("@")[0].split(":")[0];
+        console.log(`🟩[WHATSAPP] Conectado via Zapo como ${botId || "número não confirmado"}`);
         if (global.__pendingAuthBootstrapPlatform === "whatsapp") {
           global.__pendingAuthBootstrapPlatform = null;
           setTimeout(() => process.exit(0), 1000);
         }
+        return;
+      }
 
-        // Inicia watchdog para monitorar socket vivo
-        if (global.__whatsappWatchdogInterval) {
-          clearInterval(global.__whatsappWatchdogInterval);
-        }
-        global.__whatsappWatchdogInterval = setInterval(() => {
-          try {
-            if (!global.whatsappSock) return;
-            const ws = global.whatsappSock.ws;
-            if (ws && ws.readyState !== 1 /* OPEN */) {
-              console.warn(`[WHATSAPP_WATCHDOG] WebSocket não está aberto (estado: ${ws.readyState}). Reconectando...`);
-              clearInterval(global.__whatsappWatchdogInterval);
-              global.__whatsappWatchdogInterval = null;
-              whatsappConnection.setConnectionState("reconnecting");
-              start(onMessage).catch(console.error);
-            }
-          } catch (watchdogErr) {
-            console.error("[WHATSAPP_WATCHDOG] Erro:", watchdogErr);
+      if (event.isLogout) {
+        loggedOut = true;
+        authFlow.markWhatsAppZapoSessionPaired(sessionId, false);
+        whatsappConnection.setConnectionState("disconnected", "[WHATSAPP] Sessão desconectada; é necessário autenticar novamente.");
+        global.whatsappSock = null;
+        console.log("[WHATSAPP] Sessão Zapo desconectada; um novo pareamento é necessário.");
+        return;
+      }
+
+      whatsappConnection.setConnectionState("reconnecting");
+      console.warn(`[WHATSAPP] Conexão Zapo encerrada (${event.reason || "sem motivo informado"}); reconectando pelo evento nativo.`);
+      scheduleReconnect();
+    });
+
+    client.on("group", async (event) => {
+      const groupId = event.groupJid || event.chatJid;
+      if (!groupId) return;
+      groupMetadataCache.delete(groupId);
+      syncedGroups.delete(groupId);
+
+      try {
+        const metadata = await getGroupMetadataWithTimeout(socket, groupId);
+        const communityId = metadata.linkedParent || null;
+        groupSettings.syncWhatsAppHierarchy(
+          String(groupId),
+          communityId ? String(communityId) : null,
+          metadata.subject || null,
+          metadata.subject || null
+        );
+      } catch (error) {
+        console.error("[WHATSAPP_SYNC] Erro ao atualizar metadados Zapo do grupo:", error);
+      }
+
+      const participants = (event.participants || [])
+        .map((participant) => participant.jid || participant.phoneJid || participant.lidJid)
+        .filter(Boolean);
+      const action = event.action === "add"
+        ? "add"
+        : event.action === "remove" || event.action === "delete"
+          ? "remove"
+          : null;
+      if (action && participants.length) {
+        const update = { id: String(groupId), action, participants };
+        try {
+          if (action === "add") {
+            await welcomeHelper.handleWhatsAppMemberJoin(socket, update);
+          } else {
+            await welcomeHelper.handleWhatsAppMemberLeave(socket, update);
           }
-        }, 45000);
+        } catch (error) {
+          console.error("[WHATSAPP] Erro ao processar atualização de participantes Zapo:", error);
+        }
+      }
+
+      if (event.action === "membership_approval_request" || event.action === "created_membership_requests") {
+        for (const request of event.membershipRequests || []) {
+          if (!request.jid) continue;
+          try {
+            await autoAccept.approveWhatsApp(socket, {
+              id: String(groupId),
+              participant: request.jid,
+              authorUsername: request.username
+            });
+          } catch (error) {
+            console.error("[WHATSAPP] Erro ao processar solicitação de entrada Zapo:", error);
+          }
+        }
       }
     });
 
-    sock.ev.on("messages.upsert", async (m) => {
-      // Processa apenas mensagens ao vivo (descarta sincronizações pesadas de histórico/append)
-      if (m.type !== "notify") return;
-
-      if (!Array.isArray(m.messages) || !m.messages.length) return;
-
-      for (const msg of m.messages) {
-        if (!msg || !msg.key || !msg.message || msg.key.fromMe) continue;
-        if (msg.key?.remoteJid?.endsWith("@broadcast")) continue;
-
-        // Despacha assincronamente para manter o event loop do Baileys 100% fluido
-        setImmediate(() => {
-          processIncomingMessage(sock, msg, onMessage).catch((err) => {
-            console.error("[WHATSAPP] Erro ao processar mensagem recebida:", err);
-          });
+    client.on("message", (event) => {
+      const msg = {
+        key: event.key,
+        message: event.message,
+        messageTimestamp: event.timestampSeconds,
+        pushName: event.pushName,
+        _zapoEvent: event
+      };
+      if (!msg.key || !msg.message || msg.key.fromMe || msg.key.remoteJid?.endsWith("@broadcast")) return;
+      setImmediate(() => {
+        processIncomingMessage(socket, msg, onMessage).catch((error) => {
+          console.error("[WHATSAPP] Erro ao processar mensagem recebida:", error);
         });
-      }
+      });
     });
-  } catch (err) {
-    whatsappConnection.setConnectionState("disconnected", "[WHATSAPP] Falha ao iniciar a conexão.");
-    console.error('[WHATSAPP] Erro ao inicializar o adapter:', err);
+
+    console.log("[WHATSAPP] Conexão Zapo inicializada.");
+    client.connect().catch((error) => {
+      console.error("[WHATSAPP] Falha ao iniciar a conexão Zapo:", error);
+      scheduleReconnect();
+    });
+  } catch (error) {
+    activeZapoClient = null;
+    whatsappConnection.setConnectionState("disconnected", "[WHATSAPP] Falha ao iniciar a conexão Zapo.");
+    console.error("[WHATSAPP] Erro ao inicializar o adapter Zapo:", error);
   }
 }
 
@@ -959,50 +889,47 @@ async function processIncomingMessage(sock, msg, onMessage) {
             if (!Buffer.isBuffer(data?.sticker) || !Buffer.isBuffer(data?.audio)) {
               throw new Error("[WHATSAPP] replyAudioSticker precisa dos buffers do sticker e do áudio.");
             }
-            const prepareWAMessageMedia = baileysPkg.prepareWAMessageMedia;
-            if (typeof prepareWAMessageMedia !== "function") {
-              throw new Error("[WHATSAPP] prepareWAMessageMedia não está disponível nesta versão do Baileys.");
-            }
             await whatsappConnection.sendWhenConnected(async (activeSock) => {
-              if (typeof activeSock.waUploadToServer !== "function" || typeof activeSock.relayMessage !== "function") {
-                throw new Error("[WHATSAPP] A conexão Baileys atual não permite enviar figurinhas com áudio.");
+              const zapoClient = activeSock.client;
+              if (!zapoClient?.message?.upload || !zapoClient?.message?.send) {
+                throw new Error("[WHATSAPP] A conexão Zapo atual não permite enviar figurinhas com áudio.");
               }
 
               const [stickerMedia, audioMedia] = await Promise.all([
-                prepareWAMessageMedia({ sticker: data.sticker }, { upload: activeSock.waUploadToServer }),
-                prepareWAMessageMedia({
-                  audio: data.audio,
-                  mimetype: "audio/ogg; codecs=opus",
-                  ptt: true
-                }, { upload: activeSock.waUploadToServer })
+                zapoClient.message.upload(data.sticker, { type: "sticker", mimetype: "image/webp" }),
+                zapoClient.message.upload(data.audio, {
+                  type: "ptt",
+                  mimetype: "audio/ogg; codecs=opus"
+                })
               ]);
-              const stickerMessage = stickerMedia.stickerMessage;
-              const audioMessage = audioMedia.audioMessage;
-              if (!stickerMessage || !audioMessage) {
-                throw new Error("[WHATSAPP] O Baileys não preparou o sticker ou o áudio.");
-              }
 
-              stickerMessage.width = data.width;
-              stickerMessage.height = data.height;
-              stickerMessage.isAnimated = data.isAnimated === true;
-              stickerMessage.isLottie = false;
-              stickerMessage.contextInfo = {
+              const stickerMessage = {
+                ...stickerMedia,
+                width: data.width,
+                height: data.height,
+                isAnimated: data.isAnimated === true,
+                isLottie: false,
+                contextInfo: {
                 stanzaId: msg.key.id,
                 ...(msg.key.participant ? { participant: msg.key.participant } : {}),
                 quotedMessage: msg.message
+                }
               };
-              audioMessage.mimetype = "audio/ogg; codecs=opus";
-              audioMessage.ptt = true;
-              audioMessage.seconds = data.durationSeconds;
-              audioMessage.waveform = data.waveform;
+              const audioMessage = {
+                ...audioMedia,
+                mimetype: "audio/ogg; codecs=opus",
+                ptt: true,
+                seconds: data.durationSeconds,
+                waveform: data.waveform
+              };
 
-              const { createAudioStickerMessage, relayAudioSticker } = require("../functions/whatsappAudioSticker");
+              const { createAudioStickerMessage } = require("../functions/whatsappAudioSticker");
               const payload = createAudioStickerMessage(
-                baileysPkg.proto,
+                zapoPkg.proto,
                 { sticker: data.sticker, audio: data.audio, stickerMessage, audioMessage },
                 crypto.randomBytes(32)
               );
-              await relayAudioSticker(activeSock, chatId, payload);
+              await zapoClient.message.send(chatId, payload);
             }, () => global.whatsappSock);
           }
 

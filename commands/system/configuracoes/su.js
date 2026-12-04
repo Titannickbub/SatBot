@@ -545,7 +545,6 @@ async function requestWhatsAppLogin(message, args) {
     }
 
     authFlow.requestWhatsAppLogin(mode === "qr" ? "qr" : "pairing", number, message);
-    authFlow.resetWhatsAppAuth();
     await message.reply({
         text: mode === "qr"
             ? "✅ Login por QR solicitado. Reiniciando; o QR será enviado aqui como imagem."
