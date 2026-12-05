@@ -121,6 +121,11 @@ async function start(onMessage, onComponentInteraction) {
         } catch (err) {
             console.error("❌[TELEGRAM] Erro ao processar left_chat_member para goodbye:", err);
         }
+        try {
+            await autoAccept.retryTelegramPending(ctx);
+        } catch (err) {
+            console.error("❌[TELEGRAM] Erro ao retomar solicitações de entrada pendentes:", err);
+        }
     });
 
     bot.on("callback_query", async (ctx) => {

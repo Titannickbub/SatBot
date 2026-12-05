@@ -286,6 +286,11 @@ async function start(onMessage) {
           global.__pendingAuthBootstrapPlatform = null;
           setTimeout(() => process.exit(0), 1000);
         }
+        setImmediate(() => {
+          autoAccept.processWhatsAppPendingGroups(socket).catch((error) => {
+            console.error("[WHATSAPP] Erro ao recuperar solicitações pendentes:", error);
+          });
+        });
         return;
       }
 
@@ -340,6 +345,14 @@ async function start(onMessage) {
           }
         } catch (error) {
           console.error("[WHATSAPP] Erro ao processar atualização de participantes Zapo:", error);
+        }
+      }
+
+      if (action === "remove") {
+        try {
+          await autoAccept.processWhatsAppPending(socket, String(groupId));
+        } catch (error) {
+          console.error("[WHATSAPP] Erro ao retomar solicitações pendentes:", error);
         }
       }
 

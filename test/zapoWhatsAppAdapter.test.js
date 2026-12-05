@@ -93,18 +93,21 @@ test("legacy socket facade translates send results and group metadata", async ()
         isParentGroup: false,
         generalSubgroup: false,
         participants: [{ jid: "member@s.whatsapp.net", isAdmin: true, isSuperAdmin: false }]
-      })
+      }),
+      queryMembershipApprovalRequests: async (groupJid) => [{ jid: `${groupJid}-requester` }]
     }
   };
   const socket = createSocketFacade(client);
   const result = await socket.sendMessage("group@g.us", { text: "hello" });
   const metadata = await socket.groupMetadata("group@g.us");
+  const pendingRequests = await socket.groupRequestParticipantsList("group@g.us");
 
   assert.deepEqual(result, { key: { id: "message-id" } });
   assert.deepEqual(sent, ["group@g.us", { type: "text", text: "hello" }, {}]);
   assert.equal(socket.user.id, "bot@s.whatsapp.net");
   assert.equal(metadata.linkedParent, "community@g.us");
   assert.equal(metadata.participants[0].id, "member@s.whatsapp.net");
+  assert.deepEqual(pendingRequests, [{ jid: "group@g.us-requester" }]);
   assert.equal(metadata.participants[0].admin, "admin");
   assert.equal(normalizeGroupMetadata({ participants: [] }).participants.length, 0);
 });

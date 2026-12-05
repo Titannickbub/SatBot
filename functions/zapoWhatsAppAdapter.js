@@ -142,6 +142,10 @@ function createSocketFacade(client, fetchBuffer) {
       throw new Error(`[WHATSAPP] Ação de solicitação não suportada pelo Zapo: ${action}`);
     },
 
+    groupRequestParticipantsList(chatId) {
+      return client.group.queryMembershipApprovalRequests(String(chatId));
+    },
+
     groupLeave(chatId) {
       return client.group.leaveGroup([String(chatId)]);
     },
