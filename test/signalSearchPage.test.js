@@ -1,0 +1,134 @@
+const assert = require("node:assert/strict");
+const http = require("node:http");
+const test = require("node:test");
+const { once } = require("node:events");
+const sharp = require("sharp");
+const economy = require("../functions/economy");
+const rpgMaker = require("../functions/rpgMaker");
+const signalSearchBanner = require("../functions/signalSearchBanner");
+const webServer = require("../functions/webServer");
+
+test("signal search page shows both highlights and RPG characters without Recruit", () => {
+    const character = rpgMaker.readCatalog().personagens[0];
+    const tiers = Object.fromEntries(economy.LOCAL_SIGNAL_RARITIES.map(rarity => [rarity, {
+        chance: rarity === character.raridade ? 100 : 0,
+        guaranteeAfter: null,
+        cashMin: null,
+        cashMax: null,
+        botItems: [],
+        marketItems: [],
+        backgrounds: [],
+        outlines: [],
+        characters: rarity === character.raridade ? [character.id] : []
+    }]));
+    const localSignalSearch = {
+        enabled: true,
+        specializedEnabled: false,
+        price: 10000,
+        tiers,
+        featured: [{ type: "character", id: character.id }],
+        marketItems: [],
+        botItems: [],
+        backgrounds: [],
+        outlines: [],
+        characters: [{ id: character.id, name: character.nome, rarity: character.raridade }],
+        pullsUntilGuarantee: {}
+    };
+
+    const html = webServer.renderSignalSearch({
+        platform: "discord",
+        groupId: "signal-search-test",
+        groupName: "Signal search test",
+        canManage: true,
+        economyEnabled: true,
+        account: { balance: 100000 },
+        signalSearch: { levels: { especializada: { pullsUntilEpic: 10 } } },
+        localSignalSearch,
+        specializedSignalSearchHighlight: {
+            type: "character",
+            id: character.id,
+            name: character.nome,
+            rarity: character.raridade
+        },
+        profileOutline: null
+    });
+
+    assert.doesNotMatch(html, /Busca Recruta|recruta/i);
+    assert.equal(html.match(/Destaque da Busca Especializada/g)?.length, 1);
+    assert.equal(html.match(/Destaque da Busca Local/g)?.length, 1);
+    assert.match(html, new RegExp(`local-character-${character.id}`));
+    assert.match(html, new RegExp(`/api/rpg/characters/${character.id}/image`));
+    assert.match(html, /1 ponto de Ascensão/);
+    assert.match(html, /Permitir Busca Especializada/);
+    const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+    assert.ok(scripts.length > 0);
+    for (const [, script] of scripts) assert.doesNotThrow(() => new Function(script));
+});
+
+test("RPG character image endpoint serves the catalog image", async t => {
+    const character = rpgMaker.readCatalog().personagens[0];
+    const server = webServer.start({ port: 0 });
+    assert.ok(server);
+    t.after(() => new Promise(resolve => server.close(resolve)));
+    await once(server, "listening");
+
+    const response = await new Promise((resolve, reject) => {
+        const request = http.get({
+            hostname: "127.0.0.1",
+            port: server.address().port,
+            path: `/api/rpg/characters/${character.id}/image`
+        }, result => {
+            const chunks = [];
+            result.on("data", chunk => chunks.push(chunk));
+            result.on("end", () => resolve({
+                status: result.statusCode,
+                contentType: result.headers["content-type"],
+                body: Buffer.concat(chunks)
+            }));
+        });
+        request.on("error", reject);
+    });
+
+    assert.equal(response.status, 200);
+    assert.match(response.contentType, /^image\/(?:jpeg|png|gif|webp)$/);
+    assert.ok(response.body.length > 0);
+});
+
+test("signal highlight and result banners render the selected character artwork", async () => {
+    const character = rpgMaker.readCatalog().personagens[0];
+    const highlights = await signalSearchBanner.renderHighlightsBanner({}, {
+        type: "character",
+        id: character.id,
+        name: character.nome,
+        rarity: character.raridade,
+        detail: "Personagem RPG"
+    }, {
+        type: "character",
+        characterId: character.id,
+        name: character.nome,
+        rarity: character.raridade,
+        detail: "Personagem RPG"
+    });
+    const result = await signalSearchBanner.renderResultBanner({
+        level: "especializada",
+        quantity: 1,
+        price: economy.SIGNAL_SEARCH_LEVELS.especializada.price,
+        balance: 0,
+        rewards: [{
+            type: "character",
+            characterId: character.id,
+            name: character.nome,
+            rarity: character.raridade,
+            isNew: true
+        }],
+        state: { levels: { especializada: { pullsUntilEpic: 10 } } }
+    }, {});
+
+    assert.deepEqual(
+        await Promise.all([highlights, result].map(async image => {
+            const metadata = await sharp(image).metadata();
+            return [metadata.width, metadata.height, metadata.format];
+        })),
+        [[1200, 760, "png"], [1200, 760, "png"]]
+    );
+});

@@ -4,6 +4,9 @@ const { loadSettings, saveSettings } = require("./groupSettings");
 const config = require("./config");
 const rentalHelper = require("./rentalHelper");
 const { detectBufferFormat, convertGifToMp4 } = require("./gifAdapter");
+const { resolvePlatformProfile } = require("./profiles");
+const { fetchBuffer } = require("./api");
+const { renderWelcomeBanner } = require("./welcomeBanner");
 
 const axios = require("axios");
 
@@ -521,6 +524,176 @@ async function _sendWhatsAppMsg(sock, groupId, config, text, participantJid) {
     }
 }
 
+async function _resolveWelcomeGroupLogo({ platform, raw, ctx, sock, chatId }) {
+    let logoUrl = null;
+    try {
+        if (platform === "discord") {
+            logoUrl = raw?.guild?.iconURL?.({ extension: "png", size: 128 }) || null;
+        } else if (platform === "telegram") {
+            const telegram = ctx?.telegram || global.telegramBot?.telegram;
+            if (telegram && chatId) {
+                let chat = ctx?.chat || raw?.chat;
+                if (!chat?.photo) chat = await telegram.getChat(chatId);
+                const fileId = chat?.photo?.big_file_id || chat?.photo?.small_file_id;
+                if (fileId) {
+                    const fileLink = await telegram.getFileLink(fileId);
+                    logoUrl = typeof fileLink === "string" ? fileLink : fileLink.href || String(fileLink);
+                }
+            }
+        } else if (platform === "whatsapp") {
+            const groupSocket = sock || global.whatsappSock;
+            if (groupSocket && typeof groupSocket.profilePictureUrl === "function" && chatId) {
+                try {
+                    logoUrl = await groupSocket.profilePictureUrl(chatId, "image");
+                } catch {
+                    logoUrl = await groupSocket.profilePictureUrl(chatId, "preview");
+                }
+            }
+        }
+    } catch (error) {
+        console.warn(`[welcomeHelper] Não foi possível localizar o logo do grupo (${platform}):`, error.message || error);
+    }
+
+    if (!logoUrl) return null;
+    try {
+        return await fetchBuffer(logoUrl, { timeout: 12000 });
+    } catch (error) {
+        console.warn(`[welcomeHelper] Não foi possível carregar o logo do grupo (${platform}):`, error.message || error);
+        return null;
+    }
+}
+
+async function createWelcomeBanner({
+    platform,
+    config,
+    memberId,
+    memberName,
+    groupName,
+    memberCount,
+    raw,
+    avatarUrl,
+    eventType = "welcome",
+    ctx,
+    sock,
+    chatId
+}) {
+    let background = null;
+    if (config.media?.type === "photo" && typeof config.media.url === "string") {
+        try {
+            background = fs.existsSync(config.media.url)
+                ? await fs.promises.readFile(config.media.url)
+                : /^https?:\/\//i.test(config.media.url)
+                    ? await fetchBuffer(config.media.url, { timeout: 12000 })
+                    : null;
+        } catch (error) {
+            console.warn("[welcomeHelper] Não foi possível usar a imagem como fundo do banner:", error.message || error);
+        }
+    }
+
+    let profile = null;
+    try {
+        profile = await resolvePlatformProfile(platform, memberId, {
+            raw,
+            username: memberName
+        });
+    } catch (error) {
+        console.warn(`[welcomeHelper] Não foi possível carregar o perfil do membro ${memberId}:`, error.message || error);
+    }
+
+    let avatar = null;
+    const profileAvatarUrl = avatarUrl || profile?.avatarUrl;
+    if (profileAvatarUrl) {
+        try {
+            avatar = await fetchBuffer(profileAvatarUrl, { timeout: 12000 });
+        } catch (error) {
+            console.warn(`[welcomeHelper] Não foi possível carregar o avatar do membro ${memberId}:`, error.message || error);
+        }
+    }
+
+    const groupLogo = await _resolveWelcomeGroupLogo({
+        platform,
+        raw,
+        ctx,
+        sock,
+        chatId
+    });
+
+    return renderWelcomeBanner({
+        name: platform === "whatsapp"
+            ? profile?.name || memberName
+            : memberName || profile?.name,
+        groupName,
+        memberCount,
+        background,
+        avatar,
+        groupLogo,
+        eventType
+    });
+}
+
+async function _sendMemberBanner(options) {
+    const {
+        platform,
+        eventType = "welcome",
+        text,
+        channel,
+        ctx,
+        sock,
+        chatId,
+        threadId,
+        participantJid
+    } = options;
+    const banner = await createWelcomeBanner(options);
+
+    if (platform === "discord") {
+        return channel.send({
+            content: text,
+            files: [{ attachment: banner, name: eventType === "goodbye" ? "despedida.png" : "boas-vindas.png" }]
+        });
+    }
+    if (platform === "telegram") {
+        const captionFits = text.length <= 1024;
+        const extra = {
+            ...(captionFits ? { caption: text } : {}),
+            parse_mode: "Markdown",
+            ...(threadId ? { message_thread_id: Number(threadId) } : {})
+        };
+        const sentPhoto = await _sendTelegramWithFallback(
+            ctx.telegram.sendPhoto.bind(ctx.telegram),
+            chatId,
+            { source: banner },
+            extra
+        );
+        if (!captionFits) {
+            await _sendTelegramWithFallback(
+                ctx.telegram.sendMessage.bind(ctx.telegram),
+                chatId,
+                text,
+                {
+                    parse_mode: "Markdown",
+                    ...(threadId ? { message_thread_id: Number(threadId) } : {})
+                }
+            );
+        }
+        return sentPhoto;
+    }
+    if (platform === "whatsapp") {
+        const captionFits = text.length <= 1024;
+        const sentImage = await sock.sendMessage(chatId, {
+            image: banner,
+            ...(captionFits ? { caption: text } : {})
+        });
+        if (!captionFits) {
+            await sock.sendMessage(chatId, {
+                text,
+                mentions: participantJid ? [participantJid] : []
+            });
+        }
+        return sentImage;
+    }
+    throw new Error(`Plataforma não suportada para banner de boas-vindas: ${platform}`);
+}
+
 // ─────────────────────────────────────────────────────────────
 //  DISCORD — JOIN / LEAVE
 // ─────────────────────────────────────────────────────────────
@@ -570,7 +743,22 @@ async function handleDiscordMemberJoin(member) {
             count: member.guild.memberCount
         });
 
-        await _sendDiscordMsg(channel, activeConfig, text);
+        if (activeConfig.mode === "banner") {
+            await _sendMemberBanner({
+                platform: "discord",
+                config: activeConfig,
+                text,
+                memberId: String(member.id),
+                memberName: member.displayName || member.user?.globalName || member.user?.username,
+                groupName: member.guild.name,
+                memberCount: member.guild.memberCount,
+                raw: member,
+                channel,
+                avatarUrl: member.user?.displayAvatarURL?.({ extension: "png", size: 256 })
+            });
+        } else {
+            await _sendDiscordMsg(channel, activeConfig, text);
+        }
     } catch (err) {
         console.error("[welcomeHelper] Erro ao enviar boas-vindas no Discord:", err);
     }
@@ -651,7 +839,23 @@ async function handleDiscordMemberLeave(member) {
             count: member.guild.memberCount
         });
 
-        await _sendDiscordMsg(channel, activeConfig, text);
+        if (activeConfig.mode === "banner") {
+            await _sendMemberBanner({
+                platform: "discord",
+                eventType: "goodbye",
+                config: activeConfig,
+                text,
+                memberId: String(member.id),
+                memberName: member.displayName || member.user?.globalName || member.user?.username,
+                groupName: member.guild.name,
+                memberCount: member.guild.memberCount,
+                raw: member,
+                channel,
+                avatarUrl: member.user?.displayAvatarURL?.({ extension: "png", size: 256 })
+            });
+        } else {
+            await _sendDiscordMsg(channel, activeConfig, text);
+        }
     } catch (err) {
         console.error("[welcomeHelper] Erro ao enviar despedida no Discord:", err);
     }
@@ -685,7 +889,23 @@ async function handleTelegramMemberJoin(ctx) {
             const mention = newMember.username ? `@${newMember.username}` : `[${name}](tg://user?id=${newMember.id})`;
             const text = formatWelcomeText(config.text, { user: mention, group: ctx.chat.title || "Grupo", count });
 
-            await _sendTelegramMsg(ctx, chatId, config, text, threadId);
+            if (config.mode === "banner") {
+                await _sendMemberBanner({
+                    platform: "telegram",
+                    config,
+                    text,
+                    memberId: String(newMember.id),
+                    memberName: name,
+                    groupName: ctx.chat.title || "Grupo",
+                    memberCount: count,
+                    raw: ctx,
+                    ctx,
+                    chatId,
+                    threadId
+                });
+            } else {
+                await _sendTelegramMsg(ctx, chatId, config, text, threadId);
+            }
         }
     } catch (err) {
         console.error("[welcomeHelper] Erro ao enviar boas-vindas no Telegram:", err);
@@ -713,7 +933,24 @@ async function handleTelegramMemberLeave(ctx) {
         const mention = leftMember.username ? `@${leftMember.username}` : `[${name}](tg://user?id=${leftMember.id})`;
         const text = formatWelcomeText(config.text, { user: mention, group: ctx.chat.title || "Grupo", count });
 
-        await _sendTelegramMsg(ctx, chatId, config, text, threadId);
+        if (config.mode === "banner") {
+            await _sendMemberBanner({
+                platform: "telegram",
+                eventType: "goodbye",
+                config,
+                text,
+                memberId: String(leftMember.id),
+                memberName: name,
+                groupName: ctx.chat.title || "Grupo",
+                memberCount: count,
+                raw: ctx,
+                ctx,
+                chatId,
+                threadId
+            });
+        } else {
+            await _sendTelegramMsg(ctx, chatId, config, text, threadId);
+        }
     } catch (err) {
         console.error("[welcomeHelper] Erro ao enviar despedida no Telegram:", err);
     }
@@ -756,7 +993,23 @@ async function handleWhatsAppMemberJoin(sock, update) {
             if (!config || !config.enabled) continue;
 
             const text = formatWelcomeText(config.text, { user: `@${userNum}`, group: groupName, count });
-            await _sendWhatsAppMsg(sock, groupId, config, text, participantJid);
+            if (config.mode === "banner") {
+                await _sendMemberBanner({
+                    platform: "whatsapp",
+                    config,
+                    text,
+                    memberId: participantJid,
+                    memberName: `@${userNum}`,
+                    groupName,
+                    memberCount: count,
+                    raw: update,
+                    sock,
+                    chatId: groupId,
+                    participantJid
+                });
+            } else {
+                await _sendWhatsAppMsg(sock, groupId, config, text, participantJid);
+            }
         }
     } catch (err) {
         console.error("[welcomeHelper] Erro ao enviar boas-vindas no WhatsApp:", err);
@@ -787,7 +1040,24 @@ async function handleWhatsAppMemberLeave(sock, update) {
             if (!config || !config.enabled) continue;
 
             const text = formatWelcomeText(config.text, { user: `@${userNum}`, group: groupName, count });
-            await _sendWhatsAppMsg(sock, groupId, config, text, participantJid);
+            if (config.mode === "banner") {
+                await _sendMemberBanner({
+                    platform: "whatsapp",
+                    eventType: "goodbye",
+                    config,
+                    text,
+                    memberId: participantJid,
+                    memberName: `@${userNum}`,
+                    groupName,
+                    memberCount: count,
+                    raw: update,
+                    sock,
+                    chatId: groupId,
+                    participantJid
+                });
+            } else {
+                await _sendWhatsAppMsg(sock, groupId, config, text, participantJid);
+            }
         }
     } catch (err) {
         console.error("[welcomeHelper] Erro ao enviar despedida no WhatsApp:", err);
@@ -804,6 +1074,7 @@ module.exports = {
     getGoodbyeConfig,
     saveWelcomeConfig,
     saveGoodbyeConfig,
+    createWelcomeBanner,
     handleDiscordMemberJoin,
     handleDiscordMemberLeave,
     handleTelegramMemberJoin,

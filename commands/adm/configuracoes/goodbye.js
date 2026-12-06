@@ -22,7 +22,7 @@ Regras e Limitações por Plataforma:
 Sub-comandos:
   !goodbye status
   !goodbye on | off
-  !goodbye mode texto | media
+  !goodbye mode texto | media | banner
   !goodbye text <texto...>
   !goodbye media [url]
   !goodbye reset
@@ -38,7 +38,8 @@ const {
     getDefaultGoodbyeConfig,
     downloadAndSaveMediaLocally,
     storeMedia,
-    formatWelcomeText
+    formatWelcomeText,
+    createWelcomeBanner
 } = require("../../../functions/welcomeHelper");
 const { isOwner } = require("../../../functions/owners");
 const path = require("path");
@@ -64,8 +65,9 @@ Você pode usar estas variáveis, que serão substituídas quando alguém sair:
 🎨 2. Escolha o formato da mensagem:
 {prefix}goodbye mode texto
 {prefix}goodbye mode media
+{prefix}goodbye mode banner
 
-O modo texto envia somente a mensagem. O modo media envia a mensagem junto com uma mídia configurada.
+O modo texto envia somente a mensagem. O modo media envia a mensagem junto com uma mídia configurada. O modo banner gera uma imagem de despedida com a foto do perfil e o logo do grupo quando disponível.
 
 🖼️ 3. Configure a mídia (opcional):
 {prefix}goodbye media <URL>
@@ -108,6 +110,7 @@ module.exports = {
         "{prefix}goodbye on",
         "{prefix}goodbye mode texto",
         "{prefix}goodbye mode media",
+        "{prefix}goodbye mode banner",
         "{prefix}goodbye text Até mais, {user}! Sentiremos sua falta no {group}.",
         "{prefix}goodbye media <URL>",
         "{prefix}goodbye media",
@@ -175,7 +178,7 @@ module.exports = {
 
                 if (enabling) {
                     let msg = `✅ *Sistema de Despedida ATIVADO neste chat!*\n\n`;
-                    msg += `🎨 *Modo atual:* ${currentConfig.mode === "media" ? "🖼️ Mídia + Texto" : "📝 Apenas Texto"}\n`;
+                    msg += `🎨 *Modo atual:* ${currentConfig.mode === "media" ? "🖼️ Mídia + Texto" : currentConfig.mode === "banner" ? "🎨 Banner de despedida" : "📝 Apenas Texto"}\n`;
                     msg += `💬 *Mensagem:* "${currentConfig.text}"\n`;
                     if (platform === "discord") {
                         msg += `\nℹ️ *Nota Discord:* Este é agora o **único canal ativo** de despedida do servidor.`;
@@ -192,20 +195,26 @@ module.exports = {
 
         // ── MODE ────────────────────────────────────────────────────────
         if (subCommand === "mode" || subCommand === "modo") {
-            const modeArg = (args[1] || "").toLowerCase();
-            if (modeArg !== "texto" && modeArg !== "media" && modeArg !== "text" && modeArg !== "midia") {
+            const modeArg = String(args[1] || "").trim().toLowerCase();
+            if (!["texto", "media", "text", "midia", "banner"].includes(modeArg)) {
                 let errText = `❌ *Modo inválido.*\n\n`;
                 errText += `Modos disponíveis:\n`;
                 errText += `  • \`${message.prefix}goodbye mode texto\` → Envia apenas a mensagem de texto\n`;
-                errText += `  • \`${message.prefix}goodbye mode media\` → Envia a imagem/vídeo/GIF com o texto`;
+                errText += `  • \`${message.prefix}goodbye mode media\` → Envia a imagem/vídeo/GIF com o texto\n`;
+                errText += `  • \`${message.prefix}goodbye mode banner\` → Gera uma imagem de despedida personalizada`;
                 return message.reply({ text: errText });
             }
 
-            const targetMode = (modeArg === "text" || modeArg === "texto") ? "texto" : "media";
+            const targetMode = (modeArg === "text" || modeArg === "texto")
+                ? "texto"
+                : modeArg === "banner" ? "banner" : "media";
             saveGoodbyeConfig(platform, serverId, chatId, threadId, { mode: targetMode });
 
             let modeMsg = `✅ *Modo de Despedida atualizado!*\n\n`;
-            if (targetMode === "media") {
+            if (targetMode === "banner") {
+                modeMsg += `🎨 *Novo Modo:* **Banner de despedida**\n`;
+                modeMsg += `O logo do grupo e uma imagem estática configurada serão usados quando disponíveis.`;
+            } else if (targetMode === "media") {
                 modeMsg += `🖼️ *Novo Modo:* **Mídia + Texto**\n`;
                 if (!currentConfig.media?.url) {
                     modeMsg += `⚠️ *Atenção:* Nenhuma mídia está configurada ainda. Use \`${message.prefix}goodbye media\`.`;
@@ -323,7 +332,9 @@ module.exports = {
         // ── TEST ────────────────────────────────────────────────────────
         if (subCommand === "test" || subCommand === "teste") {
             const sampleUser = message.username ? `@${message.username}` : `Usuário Teste`;
-            const sampleGroup = message.chatType === "group" ? "Grupo de Demonstração" : "Servidor de Demonstração";
+            const sampleGroup = platform === "discord"
+                ? (message.raw?.guild?.name || "Servidor de Demonstração")
+                : (message.chatType === "group" ? "Grupo de Demonstração" : "Servidor de Demonstração");
 
             const previewText = formatWelcomeText(currentConfig.text, {
                 user: sampleUser,
@@ -331,7 +342,44 @@ module.exports = {
                 count: 99
             });
 
-            let testHeader = `🧪 *[DEMONSTRAÇÃO / TESTE DE DESPEDIDA]*\n\n`;
+            const testHeader = `🧪 *[DEMONSTRAÇÃO / TESTE DE DESPEDIDA]*\n\n`;
+
+            if (currentConfig.mode === "banner") {
+                try {
+                    const banner = await createWelcomeBanner({
+                        platform,
+                        eventType: "goodbye",
+                        config: currentConfig,
+                        memberId: String(message.userId),
+                        memberName: message.displayName || message.username || String(message.userId),
+                        groupName: message.groupName || sampleGroup,
+                        memberCount: Number(message.raw?.guild?.memberCount) || 99,
+                        raw: message.raw,
+                        ctx: platform === "telegram" ? message.raw : null,
+                        sock: platform === "whatsapp" ? global.whatsappSock : null,
+                        chatId: message.chatId,
+                        avatarUrl: platform === "discord"
+                            ? message.raw?.author?.displayAvatarURL?.({ extension: "png", size: 256 })
+                            : null
+                    });
+                    const fullCaption = `${testHeader}${previewText}`;
+                    const captionLimit = platform === "discord" ? 4096 : 1024;
+                    const caption = fullCaption.length <= captionLimit ? fullCaption : testHeader.trim();
+                    await message.replyImg({
+                        image: banner,
+                        caption,
+                        ...(platform === "telegram" ? { parse_mode: "Markdown" } : {}),
+                        ...(platform === "whatsapp" ? { mentions: [String(message.userId)] } : {})
+                    });
+                    if (caption !== fullCaption) {
+                        return message.reply({ text: fullCaption });
+                    }
+                    return;
+                } catch (err) {
+                    console.error("[goodbye test] Erro ao gerar preview do banner:", err);
+                    return message.reply({ text: "❌ Não foi possível gerar a prévia do banner de despedida." });
+                }
+            }
 
             if (currentConfig.mode === "media" && currentConfig.media?.url) {
                 const isVideo = currentConfig.media.type === "video";
@@ -368,7 +416,9 @@ function _status(message, cfg) {
     else if (plat === "telegram") header = `✈️ *SISTEMA DE DESPEDIDA (Telegram) — STATUS*`;
 
     const statusIcon = cfg.enabled ? "✅ ATIVADO" : "🔕 DESATIVADO";
-    const modeTxt = cfg.mode === "media" ? "🖼️ Mídia + Texto" : "📝 Apenas Texto";
+    const modeTxt = cfg.mode === "media"
+        ? "🖼️ Mídia + Texto"
+        : cfg.mode === "banner" ? "🎨 Banner de despedida" : "📝 Apenas Texto";
     const msgTxt = cfg.text ? `"${cfg.text}"` : "(mensagem padrão)";
 
     let mediaTxt = "Nenhuma mídia vinculada";

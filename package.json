@@ -1,7 +1,7 @@
 {
   "name": "SatBot",
-  "version": "1.3.39",
-  "description": "painel adm",
+  "version": "1.3.40",
+  "description": "rpg + sinais",
   "main": "index.js",
   "scripts": {
     "test": "node --test",

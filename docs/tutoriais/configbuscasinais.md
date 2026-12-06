@@ -6,10 +6,15 @@ O comando `!configbuscasinais` permite que administradores criem uma busca de
 recompensas exclusiva do grupo ou servidor. É possível definir o preço, as
 chances de cada raridade, as garantias e os prêmios disponíveis em cada faixa.
 
-A Busca Local é separada das buscas Recruta e Especializada. Ela pode sortear
-SatCoins, itens da Loja do Bot, itens do Mercado Local, fundos e outlines de
-perfil. O prefixo nos exemplos é `!`; troque-o pelo prefixo configurado no bot,
-se necessário.
+A Busca Local é separada da Busca Especializada. Ela pode sortear SatCoins,
+itens da Loja do Bot, itens do Mercado Local, fundos, outlines e personagens
+RPG da raridade configurada. Personagem repetido concede 1 ponto de Ascensão,
+que pode evoluir qualquer personagem do mesmo grupo. O prefixo nos exemplos é
+`!`; troque-o pelo prefixo configurado no bot, se necessário.
+
+Personagens RPG só são listados como prêmios e sorteados enquanto o RPG estiver
+ativado no grupo ou servidor (`!rpgconfig ativar`). Desativar o RPG mantém as
+configurações da Busca Local salvas.
 
 ---
 
@@ -22,9 +27,18 @@ se necessário.
   privada.
 - **Escopo:** cada grupo ou servidor mantém sua própria configuração e catálogo.
 
-Também é possível configurar a Busca Local pelo painel web: abra o painel
-administrativo do grupo, acesse **Economia, loja e busca** e selecione a seção
-**Busca de Sinais**.
+Também é possível configurar pelo painel web. No painel administrativo do
+grupo, abra o atalho **Busca de Sinais Local** para ir diretamente à seção
+correspondente. No painel SU, abra **Busca de Sinais** para configurar o
+destaque global da Busca Especializada.
+
+Administradores também podem permitir ou desativar a Busca Especializada no
+grupo sem alterar a Busca Local:
+
+```text
+!configbuscasinais especializada desativar
+!configbuscasinais especializada ativar
+```
 
 ---
 
@@ -51,9 +65,10 @@ aceitos ao configurar recompensas, consulte o catálogo:
 !configbuscasinais itens
 ```
 
-O catálogo lista as chaves dos itens da Loja do Bot, os IDs do Mercado Local e
-as chaves de fundos e outlines. Use esses identificadores nos comandos; para os
-itens do Mercado Local também é possível usar o nome sem espaços.
+O catálogo lista as chaves dos itens da Loja do Bot, IDs do Mercado Local,
+fundos, outlines e, com o RPG ativado, personagens RPG organizados por
+raridade. Use esses identificadores nos comandos; para itens do Mercado Local
+também é possível usar o nome sem espaços.
 
 Depois de cada alteração salva, o comando informa a próxima configuração
 recomendada. Quando uma alteração não pode ser salva, a resposta explica a
@@ -155,6 +170,7 @@ retirá-la. Tipos aceitos:
 | `mercado` | Itens cadastrados no Mercado Local |
 | `fundo` | Fundos de perfil |
 | `linha` | Outlines de perfil |
+| `personagem` | Personagens RPG da mesma raridade selecionada |
 
 Formato:
 
@@ -205,9 +221,9 @@ para receber uma garantia.
 
 ## 7. Escolha os destaques
 
-Até dois prêmios configurados podem aparecer em destaque na página web da Busca
-de Sinais Local. O prêmio precisa estar incluído em pelo menos uma raridade
-antes de ser destacado.
+Um prêmio configurado pode aparecer em destaque na página web da Busca de
+Sinais Local. O prêmio precisa estar incluído em pelo menos uma raridade antes
+de ser destacado.
 
 ```text
 !configbuscasinais destaque add <tipo> <item>
@@ -222,6 +238,15 @@ Exemplos:
 !configbuscasinais destaque add mercado 1001
 !configbuscasinais destaque remover fundo rgb
 !configbuscasinais destaque limpar
+```
+
+Somente superusuários podem alterar o destaque global da Busca Especializada.
+Escolha um personagem pelo ID do catálogo ou restaure o Pacote Congelado Azul
+como destaque padrão:
+
+```text
+!configbuscasinais destaque especializada <id-do-personagem>
+!configbuscasinais destaque especializada limpar
 ```
 
 ---
@@ -283,6 +308,7 @@ Depois de corrigir o problema, consulte `status` novamente antes de ativar.
 | `!configbuscasinais premio add\|remover ...` | Adiciona ou remove um prêmio |
 | `!configbuscasinais garantia <raridade> <número\|off>` | Define ou remove uma garantia |
 | `!configbuscasinais destaque add\|remover ...` | Gerencia os prêmios em destaque |
+| `!configbuscasinais destaque especializada <id\|limpar>` | Define o destaque global (superusuários) |
 | `!configbuscasinais ativar\|desativar` | Libera ou pausa as buscas |
 
 Se uma alteração for recusada, consulte o status e o catálogo. A Busca Local

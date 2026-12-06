@@ -92,12 +92,11 @@ transferências, roubos, loja, Busca de Sinais e imposto do cofre. Aliases:
 
 ### `!buscasinais` — buscar prêmios
 
-Há três modalidades. Consulte primeiro as regras, preços e prêmios possíveis:
+Há duas modalidades. Consulte primeiro as regras, preços e prêmios possíveis:
 
 ```text
 !buscasinais ajuda
 !buscasinais itens
-!buscasinais itens recruta
 !buscasinais itens especializada
 !buscasinais itens local
 ```
@@ -105,7 +104,6 @@ Há três modalidades. Consulte primeiro as regras, preços e prêmios possívei
 Faça uma busca por vez:
 
 ```text
-!buscasinais recruta
 !buscasinais especializada
 !buscasinais local
 ```
@@ -113,14 +111,13 @@ Faça uma busca por vez:
 Para executar dez buscas de uma vez, acrescente `x10`:
 
 ```text
-!buscasinais recruta x10
 !buscasinais especializada x10
+!buscasinais local x10
 ```
 
-- **Recruta:** no padrão atual custa `100,00💷` por busca e pode dar SatCoins
-  ou um reset da Loja do Bot.
 - **Especializada:** no padrão atual custa `500,00💷` por busca e pode dar
-  SatCoins, um reset ou um cosmético.
+  SatCoins, um reset, cosmético, pacote ou personagem RPG. Personagem repetido
+  concede 1 ponto de Ascensão.
 - **Local:** usa o preço e o catálogo definidos pelos administradores daquele
   grupo ou servidor. Se não estiver configurada e ativada, não será possível
   usá-la.

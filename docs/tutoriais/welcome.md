@@ -4,8 +4,8 @@
 
 O comando `!welcome` (também chamado `!boasvindas` ou `!welc`) configura
 mensagens automáticas que são enviadas quando um novo membro entra no grupo
-ou servidor. A mensagem pode ser apenas texto ou incluir uma imagem, vídeo
-ou GIF.
+ou servidor. A mensagem pode ser apenas texto, incluir uma imagem/vídeo/GIF
+ou ser enviada como um banner personalizado.
 
 O prefixo nos exemplos é `!`. Se o prefixo do bot foi alterado, substitua-o
 pelo prefixo configurado.
@@ -52,22 +52,27 @@ As variáveis abaixo são substituídas automaticamente quando alguém entra:
 
 ### 2. Escolher o modo de envio
 
-O bot pode enviar a mensagem de duas formas:
+O bot pode enviar a mensagem em três modos:
 
 ```text
 !welcome mode texto
 !welcome mode media
+!welcome mode banner
 ```
 
 | Modo | Comportamento |
 | --- | --- |
 | `texto` | Envia apenas a mensagem de texto |
 | `media` | Envia a mensagem junto com uma imagem, vídeo ou GIF configurado |
+| `banner` | Gera uma imagem com nome e foto de perfil do membro, incluindo o logo do grupo quando disponível. Uma imagem estática configurada vira um fundo atmosférico com cores de destaque combinando; sem ela, o banner recebe um fundo estilizado. |
 
 ### 3. Configurar a mídia (opcional)
 
-Se escolher o modo `media`, é necessário configurar qual mídia será enviada.
-Existem três formas de fazer isso:
+No modo `media`, a mídia configurada é enviada junto com o texto. No modo
+`banner`, somente uma imagem estática é usada como fundo; vídeos e GIFs não
+são aplicados ao banner. O logo do grupo é buscado automaticamente quando a
+plataforma o disponibiliza; se não houver logo, o banner mostra as iniciais
+do grupo. Existem três formas de configurar a mídia:
 
 #### a) Enviar a mídia diretamente com o comando na legenda
 
@@ -108,8 +113,9 @@ Antes de ativar, confira como a mensagem ficará com:
 !welcome test
 ```
 
-O bot enviará uma demonstração usando o texto e modo configurados, com dados
-de exemplo.
+O bot enviará uma demonstração usando o texto e o modo configurados. No modo
+`banner`, a prévia inclui o nome e a foto de perfil de quem executou o comando,
+além do fundo configurado quando ele for uma imagem estática.
 
 ### 5. Ativar as boas-vindas
 
@@ -171,6 +177,7 @@ Para desativar o sistema e redefinir todas as configurações ao padrão:
 | `!welcome text <mensagem>` | Define o texto da mensagem de boas-vindas |
 | `!welcome mode texto` | Define o modo somente texto |
 | `!welcome mode media` | Define o modo com mídia + texto |
+| `!welcome mode banner` | Define o modo com banner personalizado |
 | `!welcome media` | Salva a mídia anexada ou respondida |
 | `!welcome media <URL>` | Baixa e salva mídia de uma URL |
 | `!welcome test` | Envia uma prévia da mensagem configurada |
