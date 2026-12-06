@@ -146,14 +146,19 @@ test("battle payload marks and mentions the player whose turn it is per platform
                 fighter: battle.players[0].team[0]
             },
             target: battle.players[1].team[0],
-            availableMoves: []
+            availableMoves: [{
+                id: 7,
+                nome: "Corte de vento",
+                dano: 18,
+                custo: { mana: 3, stamina: 2, hp: 1 }
+            }]
         })
     };
     const makePayload = platform => commands._internals.makeBattlePayload(
         { platform, prefix: "?" },
         battle,
         store,
-        [],
+        ["Fighter atingiu Target. Dano: 18."],
         { personagens: [] }
     );
 
@@ -161,6 +166,10 @@ test("battle payload marks and mentions the player whose turn it is per platform
     assert.match(discord.embed.description, /🔔 Vez de <@123456>/);
     assert.match(discord.embed.description, /Atacante: Fighter/);
     assert.match(discord.embed.description, /Alvo: Target/);
+    assert.match(discord.embed.description, /\*\*📜 Ações da rodada\*\*/);
+    assert.match(discord.embed.description, /\*\*⚔️ Golpes disponíveis\*\*/);
+    assert.match(discord.embed.description, /🔷 Mana: 3/);
+    assert.match(discord.embed.description, /✨ Fighter atingiu Target/);
     assert.doesNotMatch(discord.embed.description, /HP 80\/100/);
     assert.doesNotMatch(discord.embed.description, /Rodada 1/);
     assert.equal(discord.text, undefined);
@@ -178,11 +187,19 @@ test("battle payload marks and mentions the player whose turn it is per platform
     assert.match(telegram.caption, /<a href="tg:\/\/user\?id=123456">Player One<\/a>/);
     assert.match(telegram.caption, /Atacante: Fighter/);
     assert.match(telegram.caption, /Alvo: Target/);
+    assert.match(telegram.caption, /<b>📜 Ações da rodada<\/b>/);
+    assert.match(telegram.caption, /<b>⚔️ Golpes disponíveis<\/b>/);
+    assert.match(telegram.caption, /🔷 Mana: 3/);
+    assert.match(telegram.caption, /✨ Fighter atingiu Target/);
 
     battle.players[0].platformId = "123456@s.whatsapp.net";
     const whatsapp = await makePayload("whatsapp");
     assert.equal(Buffer.isBuffer(whatsapp.image), true);
     assert.match(whatsapp.caption, /Vez de @123456/);
+    assert.match(whatsapp.caption, /\*📜 Ações da rodada\*/);
+    assert.match(whatsapp.caption, /\*⚔️ Golpes disponíveis\*/);
+    assert.match(whatsapp.caption, /🔷 Mana: 3/);
+    assert.match(whatsapp.caption, /✨ Fighter atingiu Target/);
     assert.deepEqual(whatsapp.mentions, ["123456@s.whatsapp.net"]);
 
     battle.players[0].platformId = "123456";

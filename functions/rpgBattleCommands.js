@@ -179,16 +179,31 @@ function makeTurnMention(platform, player) {
     return { line };
 }
 
-function fitTelegramCaption(titleLine, lines, turnLineIndex, turnMention) {
-    const formatLine = (line, index) => (
-        index === turnLineIndex && turnMention?.telegramLine
+function formatBattleLine(line, index, platform, turnLineIndex, turnMention) {
+    let rendered;
+    if (platform === "discord") {
+        rendered = index === turnLineIndex && turnMention?.discordLine
+            ? turnMention.discordLine
+            : escapeMarkdown(line.text);
+        return line.kind === "heading" ? `**${rendered}**` : rendered;
+    }
+    if (platform === "telegram") {
+        rendered = index === turnLineIndex && turnMention?.telegramLine
             ? turnMention.telegramLine
-            : escapeHtml(line)
-    );
+            : escapeHtml(line.text);
+        return line.kind === "heading" ? `<b>${rendered}</b>` : rendered;
+    }
+    rendered = line.text;
+    return line.kind === "heading" ? `*${rendered}*` : rendered;
+}
+
+function fitTelegramCaption(titleLine, lines, turnLineIndex, turnMention) {
+    const formatLine = (line, index) =>
+        formatBattleLine(line, index, "telegram", turnLineIndex, turnMention);
     const full = `${titleLine}\n\n${lines.map(formatLine).join("\n")}`;
     if (full.length <= 1024) return full;
 
-    const compactLines = lines.filter(line => !/^\d+ · .* — dano /.test(line));
+    const compactLines = lines.filter(line => line.kind !== "moveDetails");
     const compact = `${titleLine}\n\n${compactLines.map(formatLine).join("\n")}`;
     if (compact.length <= 1024) return compact;
 
@@ -202,7 +217,13 @@ function fitTelegramCaption(titleLine, lines, turnLineIndex, turnMention) {
 }
 
 async function makeBattlePayload(message, battle, store, extraEvents = [], catalog = null) {
-    const lines = extraEvents.map(event => `• ${event}`);
+    const lines = [];
+    const addLine = (text, kind = "text") => lines.push({ text, kind });
+    const addBlank = () => addLine("");
+    if (extraEvents.length) {
+        addLine("📜 Ações da rodada", "heading");
+        for (const event of extraEvents) addLine(`✨ ${event}`);
+    }
     const choices = [];
     let turn = null;
     let turnMention = null;
@@ -210,18 +231,19 @@ async function makeBattlePayload(message, battle, store, extraEvents = [], catal
     if (battle.status === "active") {
         turn = store.getTurnState(battle);
         turnMention = makeTurnMention(message.platform, turn.actor.player);
-        if (lines.length) lines.push("");
+        if (lines.length) addBlank();
         turnLineIndex = lines.length;
-        lines.push(
-            turnMention.line,
-            `Atacante: ${turn.actor.fighter.name}`,
-            `Alvo: ${turn.target.name}`
-        );
+        addLine(turnMention.line);
+        addLine(`🧑‍🎤 Atacante: ${turn.actor.fighter.name}`);
+        addLine(`🎯 Alvo: ${turn.target.name}`);
         if (turn.availableMoves.length) {
-            lines.push(`Golpes disponíveis (${turn.actor.fighter.name}):`);
+            addBlank();
+            addLine("⚔️ Golpes disponíveis", "heading");
             for (const move of turn.availableMoves.slice(0, 24)) {
-                lines.push(
-                    `${move.id} · ${move.nome} — dano ${move.dano}; custo ${move.custo.mana} mana, ${move.custo.stamina} stamina, ${move.custo.hp} HP`
+                addLine(`🔹 ${move.id} · ${move.nome}`, "move");
+                addLine(
+                    `💥 Dano: ${move.dano}  |  🔷 Mana: ${move.custo.mana}  ·  🟡 Stamina: ${move.custo.stamina}  ·  ❤️ HP: ${move.custo.hp}`,
+                    "moveDetails"
                 );
                 choices.push({
                     id: `equipe:attack:${battle.id}:${move.id}`,
@@ -229,30 +251,31 @@ async function makeBattlePayload(message, battle, store, extraEvents = [], catal
                 });
             }
         } else {
-            lines.push(`Sem golpes que possa pagar. Use ${getCommandPrefix(message)}desistir_desafio para encerrar.`);
+            addBlank();
+            addLine(`🚫 Sem golpes disponíveis que possa pagar. Use ${getCommandPrefix(message)}desistir_desafio para encerrar.`);
         }
         choices.push({
             id: `equipe:surrender:${battle.id}`,
             label: "Desistir da batalha",
             style: ButtonStyle.Danger
         });
-        lines.push(
-            `Use ${getCommandPrefix(message)}ataque <nome ou id> em até 60s ou ${getCommandPrefix(message)}desistir_desafio.`
-        );
+        addBlank();
+        addLine("💡 Como agir", "heading");
+        addLine(`⌨️ Use ${getCommandPrefix(message)}ataque <nome ou id> em até 60s.`);
+        addLine(`🏳️ Para encerrar, use ${getCommandPrefix(message)}desistir_desafio.`);
     } else {
         const winner = battle.players[battle.winnerSide];
         const loser = battle.players[1 - battle.winnerSide];
         const winnerMention = makeTurnMention(message.platform, winner);
-        if (lines.length) lines.push("");
+        if (lines.length) addBlank();
         turnLineIndex = lines.length;
         turnMention = winnerMention;
-        lines.push(
-            `🏆 ${winner.name} venceu! ${loser.name} recebe ${battle.xpRewards[1 - battle.winnerSide].amount} XP; vencedor recebe ${battle.xpRewards[battle.winnerSide].amount} XP.`
-        );
+        addLine(`🏆 ${winner.name} venceu!`);
+        addLine(`🎁 XP: ${winner.name} recebe ${battle.xpRewards[battle.winnerSide].amount}; ${loser.name} recebe ${battle.xpRewards[1 - battle.winnerSide].amount}.`);
         if (message.platform === "discord" && /^\d+$/.test(String(winner.platformId || ""))) {
-            winnerMention.discordLine = `🏆 <@${winner.platformId}> venceu! ${escapeMarkdown(loser.name)} recebe ${battle.xpRewards[1 - battle.winnerSide].amount} XP; vencedor recebe ${battle.xpRewards[battle.winnerSide].amount} XP.`;
+            winnerMention.discordLine = `🏆 <@${winner.platformId}> venceu!`;
         } else if (message.platform === "telegram" && /^\d+$/.test(String(winner.platformId || ""))) {
-            winnerMention.telegramLine = `🏆 <a href="tg://user?id=${winner.platformId}">${escapeHtml(winner.name)}</a> venceu! ${escapeHtml(loser.name)} recebe ${battle.xpRewards[1 - battle.winnerSide].amount} XP; vencedor recebe ${battle.xpRewards[battle.winnerSide].amount} XP.`;
+            winnerMention.telegramLine = `🏆 <a href="tg://user?id=${winner.platformId}">${escapeHtml(winner.name)}</a> venceu!`;
         } else {
             delete winnerMention.discordLine;
             delete winnerMention.telegramLine;
@@ -270,9 +293,7 @@ async function makeBattlePayload(message, battle, store, extraEvents = [], catal
         : {};
     if (message.platform === "discord") {
         const description = lines.map((line, index) => (
-            index === turnLineIndex && turnMention?.discordLine
-                ? turnMention.discordLine
-                : escapeMarkdown(line)
+            formatBattleLine(line, index, "discord", turnLineIndex, turnMention)
         )).join("\n");
         return {
             embed: {
@@ -298,7 +319,7 @@ async function makeBattlePayload(message, battle, store, extraEvents = [], catal
             ...controls
         };
     }
-    const whatsappText = `*${battle.status === "active" ? "⚔️ BATALHA RPG" : "🏁 BATALHA ENCERRADA"}*\n\n${lines.join("\n")}`;
+    const whatsappText = `*${battle.status === "active" ? "⚔️ BATALHA RPG" : "🏁 BATALHA ENCERRADA"}*\n\n${lines.map(line => formatBattleLine(line, -1, "whatsapp", turnLineIndex, turnMention)).join("\n")}`;
     return {
         image: bannerBuffer,
         fileName,
