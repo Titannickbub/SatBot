@@ -225,6 +225,7 @@ async function start(onMessage, onComponentInteraction) {
             GatewayIntentBits.Guilds,
             GatewayIntentBits.GuildMembers,
             GatewayIntentBits.GuildMessages,
+            GatewayIntentBits.GuildMessageReactions,
             GatewayIntentBits.DirectMessages,
             GatewayIntentBits.DirectMessageReactions,
             GatewayIntentBits.MessageContent
@@ -417,6 +418,64 @@ async function start(onMessage, onComponentInteraction) {
         } catch (err) {
             console.error("❌[DISCORD] Erro ao processar guildMemberRemove para goodbye:", err);
         }
+    });
+
+    const handleDiscordReaction = async (reaction, removed) => {
+        try {
+            if (reaction.partial) await reaction.fetch();
+            const message = reaction.message;
+            if (message?.partial) await message.fetch();
+            const user = reaction.user?.partial ? await reaction.user.fetch() : reaction.user;
+            if (!user || user.bot) return;
+
+            await onMessage({
+                platform: "discord",
+                chatId: String(message?.channel?.id || ""),
+                threadId: message?.channel?.isThread?.() ? String(message.channel.id) : null,
+                target: {
+                    chatId: String(message?.channel?.id || ""),
+                    threadId: message?.channel?.isThread?.() ? String(message.channel.id) : null
+                },
+                userId: String(user.id),
+                username: user.username,
+                displayName: message?.guild
+                    ? (message.member?.displayName || user.username)
+                    : user.username,
+                text: "",
+                raw: reaction,
+                reaction: {
+                    emoji: reaction.emoji?.toString() || "",
+                    added: !removed,
+                    removed
+                },
+                messageId: String(message?.id || ""),
+                createdAt: Date.now(),
+                apiPing: client.ws.ping,
+                chatType: message?.guild ? "group" : "private",
+                isPrivate: !message?.guild,
+                botId: String(client.user?.id || ""),
+                botUsername: client.user?.username || null,
+                mentionedJids: [],
+                mentionedChannelIds: [],
+                sender: {
+                    isAdmin: false,
+                    canManageMessages: false,
+                    canManageRoles: false
+                },
+                quoted: null,
+                media: message ? extractDiscordMedia(message) : null
+            });
+        } catch (error) {
+            console.error("❌[DISCORD] Erro ao encaminhar reação:", error);
+        }
+    };
+
+    client.on("messageReactionAdd", async (reaction) => {
+        await handleDiscordReaction(reaction, false);
+    });
+
+    client.on("messageReactionRemove", async (reaction) => {
+        await handleDiscordReaction(reaction, true);
     });
 
     client.on("interactionCreate", async (interaction) => {

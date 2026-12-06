@@ -404,8 +404,30 @@ async function handleMessage(message) {
     const isSensitiveCommand = incomingCommand === `${configuredPrefix}redefinir_senha`.toLowerCase();
     message.isSensitiveCommand = isSensitiveCommand;
 
-console.log(
-        `${_ts()} 📩[${message.platform}] ${message.username || "desconhecido"} (${message.userId}): ${isSensitiveCommand ? `${configuredPrefix}redefinir_senha [credenciais ocultas]` : message.text}`
+    const reactionEmoji =
+        message.reaction?.emoji ||
+        message.reaction?.text ||
+        message.raw?.message?.reactionMessage?.text ||
+        null;
+    const mediaType = message.media?.type || null;
+    const hasReaction = Boolean(message.reaction || reactionEmoji);
+    let incomingDescription;
+    if (hasReaction && (message.reaction?.removed || !reactionEmoji)) {
+        incomingDescription = "reação removida";
+    } else if (hasReaction) {
+        incomingDescription = `reação: ${reactionEmoji}`;
+    } else if (isSensitiveCommand) {
+        incomingDescription = `${configuredPrefix}redefinir_senha [credenciais ocultas]`;
+    } else if (mediaType && incomingText) {
+        incomingDescription = `${incomingText} [mídia: ${mediaType}]`;
+    } else if (mediaType) {
+        incomingDescription = `[mídia: ${mediaType}]`;
+    } else {
+        incomingDescription = incomingText || "[sem conteúdo]";
+    }
+
+    console.log(
+        `${_ts()} 📩[${message.platform}] ${message.username || "desconhecido"} (${message.userId}): ${incomingDescription}`
     );
 
     const ignoreInitialSeconds = typeof config.ignoreInitialSeconds === "number" ? config.ignoreInitialSeconds : 30;

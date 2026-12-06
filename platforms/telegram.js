@@ -142,6 +142,65 @@ async function start(onMessage, onComponentInteraction) {
         }
     });
 
+    bot.on("message_reaction", async (ctx) => {
+        try {
+            const update = ctx.update?.message_reaction || ctx.messageReaction;
+            if (!update) return;
+
+            const actor = update.user || update.actor_chat || null;
+            const userId = String(actor?.id || actor?.chat_id || update.chat?.id || "desconhecido");
+            const username = actor?.username || actor?.title || null;
+            const displayName = username ||
+                [actor?.first_name, actor?.last_name].filter(Boolean).join(" ") ||
+                null;
+            const added = Array.isArray(update.new_reaction)
+                ? update.new_reaction.filter(reaction => !update.old_reaction?.some(old => old.type === reaction.type && (old.emoji === reaction.emoji || old.custom_emoji_id === reaction.custom_emoji_id)))
+                : [];
+            const removed = Array.isArray(update.old_reaction)
+                ? update.old_reaction.filter(reaction => !update.new_reaction?.some(next => next.type === reaction.type && (next.emoji === reaction.emoji || next.custom_emoji_id === reaction.custom_emoji_id)))
+                : [];
+            const current = added[0] || removed[0] || null;
+            const emoji = current?.emoji ||
+                (current?.custom_emoji_id ? `[custom:${current.custom_emoji_id}]` : "");
+
+            await onMessage({
+                platform: "telegram",
+                chatId: String(update.chat?.id || ""),
+                threadId: update.chat?.id ? String(update.chat.id) : null,
+                target: {
+                    chatId: String(update.chat?.id || ""),
+                    threadId: null
+                },
+                userId,
+                username,
+                displayName,
+                text: "",
+                raw: ctx,
+                reaction: {
+                    emoji,
+                    added: added.length > 0,
+                    removed: removed.length > 0
+                },
+                messageId: String(update.message_id || ""),
+                createdAt: Date.now(),
+                apiPing: null,
+                chatType: update.chat?.type || "private",
+                isPrivate: update.chat?.type === "private",
+                botId: String(ctx.botInfo?.id || ""),
+                botUsername: ctx.botInfo?.username || null,
+                mentionedJids: [],
+                sender: {
+                    isAdmin: false,
+                    canManageMessages: false
+                },
+                quoted: null,
+                media: null
+            });
+        } catch (error) {
+            console.error("❌[TELEGRAM] Erro ao encaminhar reação:", error);
+        }
+    });
+
     bot.on("message", async (ctx) => {
         // Sincroniza configurações do chat/grupo/tópico se aplicável
         if (ctx.chat && ctx.chat.type !== "private") {

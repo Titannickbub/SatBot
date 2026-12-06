@@ -89,6 +89,14 @@ const ADMIN_SYSTEM_SETTINGS = [
   { key: "soadm", label: "Somente administradores", description: "Restringe as respostas e comandos do bot a administradores e pessoas com permissão para gerenciar mensagens.", category: "Acesso", scopes: { whatsapp: ["chat"], discord: ["server"], telegram: ["server"] } }
 ];
 const ADMIN_SETTINGS_GEAR_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z"/><path d="m19.4 13.5 1.1.8-1.1 1.9-1.3-.5a7.8 7.8 0 0 1-1.5.9l-.2 1.4h-2.2l-.4-1.3a7.8 7.8 0 0 1-1.7 0l-.7 1.2-1.9-1.1.5-1.3a7.8 7.8 0 0 1-.9-1.5l-1.4-.2v-2.2l1.3-.4a7.8 7.8 0 0 1 0-1.7L6.7 8.8l1.1-1.9 1.3.5a7.8 7.8 0 0 1 1.5-.9l.2-1.4H13l.4 1.3a7.8 7.8 0 0 1 1.7 0l.7-1.2 1.9 1.1-.5 1.3a7.8 7.8 0 0 1 .9 1.5l1.4.2v2.2l-1.3.4a7.8 7.8 0 0 1 0 1.6Z"/></svg>';
+const ADMIN_SETTING_CARD_ICONS = {
+  antilink: "⌁", antimedia: "▧", antipalavras: "Aa", antiraid: "⚠",
+  blockcmd: "⊘", welcome: "👋", goodbye: "↗", autoApprove: "✓",
+  autofigu: "◈", autodownload: "↓", autoTranscribe: "♫", autoia: "✦",
+  autorepo: "↻", agendar: "◷", monitorStock: "↗", monitorCafe: "☕",
+  monitorWeather: "☁", monitorRandomWeather: "◌", activity: "▥",
+  xp: "LV", economy: "◎", soadm: "♙"
+};
 const ADMIN_SYSTEM_SETTING_KEYS = new Set(ADMIN_SYSTEM_SETTINGS.map(setting => setting.key));
 const webSessions = new Map();
 const webLoginAttempts = new Map();
@@ -5336,13 +5344,16 @@ function renderCommunityVipAdmin(data) {
   </script></body></html>`;
 }
 
-function renderGroupAdmin(data) {
+function renderGroupAdmin(data, pageMode = "overview") {
   const groupType = data.platform === "discord" ? "Servidor" : "Grupo";
   const warningRows = data.moderation.entries.map(item =>
     `<li><div class="warning-identity"><strong>${escapeHtml(item.name || item.userId)}</strong><small>ID: ${escapeHtml(item.userId)}</small></div><strong class="warning-count">${item.count}/${data.moderation.max}</strong><details class="warning-history"><summary>Motivos das advertências (${item.count})</summary><ul>${item.legacyCount ? `<li>${item.legacyCount} advertência(s) antiga(s) sem motivo registrado</li>` : ""}${(item.records || []).map(record => `<li>${escapeHtml(record.reason || "Motivo não informado")}<small>${escapeHtml(formatWarningDate(record.createdAt))}</small></li>`).join("")}</ul></details><button type="button" class="moderation-action danger" data-warning-user="${escapeHtml(item.userId)}">Remover advertências</button></li>`
   ).join("");
   const rootLevel = data.platform === "whatsapp" ? "chat" : "server";
+  const punishmentSettingKeys = new Set(["antilink", "antimedia", "antipalavras", "antiraid", "blockcmd"]);
   const settingDefinitions = ADMIN_SYSTEM_SETTINGS.filter(setting => setting.scopes[data.platform]);
+  const punishmentSettings = settingDefinitions.filter(setting => punishmentSettingKeys.has(setting.key));
+  const generalSettings = settingDefinitions.filter(setting => !punishmentSettingKeys.has(setting.key));
   const localSignalRarityLabels = {
     comum: "Comum",
     incomum: "Incomum",
@@ -5444,13 +5455,27 @@ function renderGroupAdmin(data) {
         ? `<span class="state ${enabled ? "on" : "off"}" data-state="${setting.key}">${enabled ? "Ativo" : "Sem agendamentos ativos"}</span>${configButton}`
         : `<span class="state ${enabled ? "on" : "off"}" data-state="${setting.key}">${enabled ? "Ativado" : "Desativado"}</span><button type="button" data-setting="${setting.key}" data-enabled="${enabled ? "true" : "false"}" data-scope="${escapeHtml(JSON.stringify(scope))}">${enabled ? "Desativar" : "Ativar"}</button>${configButton}`;
       const cardScopeLabel = supportedInScope ? scopeLabel : hasChatScopeOnly ? "Escopo específico" : "Não disponível";
-      return `${categoryHeading}<article class="setting-card"><div class="setting-info"><span class="setting-scope">${escapeHtml(cardScopeLabel)}</span><h2>${escapeHtml(setting.label)}</h2><p>${escapeHtml(setting.description)}</p></div><div class="setting-controls">${controls}</div></article>`;
+      const cardHref = dedicatedProtection
+        ? `/painel-${setting.key}?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}&scope=${encodeURIComponent(JSON.stringify(scope))}`
+        : dedicatedWelcome
+          ? welcomePageHref
+          : setting.key === "agendar" || dedicatedAutomation || isMonitor || ["xp", "activity"].includes(setting.key)
+            ? `/painel-${dedicatedPage}?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}&scope=${encodeURIComponent(JSON.stringify(scope))}`
+            : setting.key === "economy"
+              ? `/painel-economia?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}`
+              : null;
+      const icon = escapeHtml(ADMIN_SETTING_CARD_ICONS[setting.key] || "⚙");
+      if (cardHref && supportedInScope) {
+        return `${categoryHeading}<a class="setting-card setting-card-link" href="${cardHref}"><span class="setting-card-icon" aria-hidden="true">${icon}</span><div class="setting-info"><span class="setting-scope">${escapeHtml(cardScopeLabel)}</span><h2>${escapeHtml(setting.label)}</h2><p>${escapeHtml(setting.description)}</p></div><span class="setting-card-open">Abrir →</span></a>`;
+      }
+      return `${categoryHeading}<article class="setting-card"><span class="setting-card-icon" aria-hidden="true">${icon}</span><div class="setting-info"><span class="setting-scope">${escapeHtml(cardScopeLabel)}</span><h2>${escapeHtml(setting.label)}</h2><p>${escapeHtml(setting.description)}</p></div><div class="setting-controls">${controls}</div></article>`;
     }).join("");
   };
   const rootScope = { level: rootLevel };
-  const settingCards = renderSettingCards(settingDefinitions, data.settings, rootScope, getScopeLabel(rootScope));
+  const settingCards = renderSettingCards(generalSettings, data.settings, rootScope, getScopeLabel(rootScope));
+  const punishmentSettingCards = renderSettingCards(punishmentSettings, data.settings, rootScope, getScopeLabel(rootScope));
   const adminQuickLinks = [
-    ["⚖", "Moderação", "Gerencie advertências e ações para os membros.", "#moderation"],
+    ["⚖", "Moderação", "Gerencie membros, advertências e sistemas de punição.", `/painel-moderacao?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}`],
     ["⚙", "Sistemas do grupo", "Acesse proteção, mensagens, automações e recursos.", "#systemSettings"],
     ["◷", "Agendamentos", "Programe mensagens recorrentes ou futuras.", `/painel-agendamentos?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}`],
     ["◉", "Monitores", "Configure avisos de clima, café e cotações.", `/painel-monitores?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}`]
@@ -5481,6 +5506,9 @@ function renderGroupAdmin(data) {
     :root{color-scheme:dark;font-family:Inter,Segoe UI,Arial,sans-serif;background:#10131c;color:#f5f7fb;--line:#334366;--muted:#9da8bd}*{box-sizing:border-box}body{margin:0;min-height:100vh;padding:24px;background:radial-gradient(circle at top,#27365d 0,#10131c 48%,#090b10 100%)}button,a{font:inherit}.admin-page{width:min(1000px,100%);margin:0 auto}.topbar{display:flex;justify-content:space-between;gap:12px;padding:8px 0 20px;border-bottom:1px solid var(--line)}.topbar a{color:#b9c6ff;text-decoration:none;font-weight:700}.hero{display:flex;align-items:center;gap:18px;margin:28px 0 20px;padding:24px;border:1px solid var(--line);border-radius:18px;background:linear-gradient(145deg,#1c2438,#131925)}.avatar{width:68px;height:68px;flex:none;border-radius:18px;object-fit:cover}.eyebrow{color:#b9c6ff;font-size:11px;font-weight:800;letter-spacing:.16em;text-transform:uppercase}h1{margin:6px 0;font-size:clamp(24px,4vw,34px)}.hero p,.intro,.setting-card p{color:var(--muted);line-height:1.55}.hero p{margin:0}.intro{margin:0 0 16px}.overview-nav{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 24px}.overview-nav a{padding:9px 13px;border:1px solid var(--line);border-radius:10px;background:#ffffff08;color:#dce2f3;text-decoration:none;font-size:12px;font-weight:700}.overview-nav a:hover{border-color:#9b8cff;background:#8b7bff20}.overview-section{scroll-margin-top:18px;margin:24px 0}.section-title{margin:0 0 5px;font-size:20px}.section-intro{margin:0 0 14px;color:var(--muted);font-size:13px;line-height:1.5}.overview-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.overview-card{min-width:0;padding:18px;border:1px solid var(--line);border-radius:16px;background:linear-gradient(145deg,#171d2b,#131925)}.overview-card h2{margin:0;font-size:15px}.card-heading{display:flex;justify-content:space-between;align-items:center;gap:10px}.permission-count{color:#b9c6ff;font-size:11px;font-weight:800}.permission-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 14px;margin:14px 0 0;padding:0;list-style:none}.permission-list li{display:flex;align-items:center;gap:7px;color:#aab5cb;font-size:11px}.permission-list li span{display:grid;width:17px;height:17px;flex:none;place-items:center;border-radius:6px;font-size:11px;font-weight:800}.permission-list .allowed span{background:#58d6a320;color:#9cf0cf}.permission-list .restricted span{background:#f6c46a18;color:#ffd37f}.card-note{margin:12px 0 0;color:#8e9bb4;font-size:11px;line-height:1.5}.connection-card{display:flex;align-items:center;gap:12px;margin-bottom:12px;padding:14px 16px;border:1px solid #58d6a344;border-radius:14px;background:#58d6a30b}.connection-dot{width:9px;height:9px;flex:none;border-radius:50%;background:#58d6a3;box-shadow:0 0 12px #58d6a377}.connection-card strong,.connection-card small{display:block}.connection-card strong{font-size:13px}.connection-card small{margin-top:3px;color:var(--muted);font-size:11px}.resource-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.resource-card{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:6px 9px;padding:13px;border:1px solid var(--line);border-radius:13px;background:#ffffff05}.resource-card strong{grid-column:2;color:#ffd37f;font-size:11px}.resource-card:has(.resource-indicator.active) strong{color:#9cf0cf}.resource-indicator{width:8px;height:8px;border-radius:50%;background:#7c879d}.resource-indicator.active{background:#58d6a3;box-shadow:0 0 10px #58d6a377}.alert-list{display:grid;gap:9px}.alert-card,.info-card,.success-card{display:flex;align-items:flex-start;gap:11px;padding:13px 15px;border:1px solid;border-radius:13px}.alert-card{border-color:#f6c46a44;background:#f6c46a0b}.info-card{border-color:#6f9dff3d;background:#6f9dff0b}.success-card{border-color:#58d6a344;background:#58d6a30b}.alert-icon{display:grid;width:23px;height:23px;flex:none;place-items:center;border-radius:8px;background:#ffffff0a;font-weight:800}.alert-card .alert-icon{color:#ffd37f}.info-card .alert-icon{color:#9bbaff}.success-card .alert-icon{color:#9cf0cf}.alert-card strong,.info-card strong,.success-card strong{font-size:12px}.alert-card p,.info-card p,.success-card p{margin:4px 0 0;color:var(--muted);font-size:11px;line-height:1.5}.shortcut-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.shortcut-card{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px;border:1px solid var(--line);border-radius:12px;background:#ffffff05}.shortcut-card strong,.shortcut-card code{display:block}.shortcut-card strong{font-size:12px}.shortcut-card code{margin-top:5px;color:#b9c6ff;font-size:10px;overflow-wrap:anywhere}.copy-command{flex:none;padding:8px 10px;border:1px solid #7582a344;border-radius:9px;background:#ffffff08;color:#dce2f3;font-size:10px;font-weight:700;cursor:pointer}.copy-command:hover{border-color:#9b8cff;background:#8b7bff20}.overview-feedback{min-height:18px;margin:8px 0 0;color:#9cf0cf;font-size:11px}.settings{display:grid;gap:12px}.setting-card{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:20px;border:1px solid var(--line);border-radius:16px;background:linear-gradient(145deg,#171d2b,#131925)}.setting-card h2{margin:0;font-size:16px}.setting-card p{margin:6px 0 0;font-size:13px}.setting-controls{display:flex;align-items:center;gap:12px;flex:none}.state{min-width:92px;padding:7px 10px;border-radius:999px;text-align:center;font-size:11px;font-weight:800}.state.on{background:#58d6a320;color:#9cf0cf}.state.off{background:#f6c46a18;color:#ffd37f}.setting-controls button{min-width:102px;padding:10px 13px;border:1px solid #6f7fa5;border-radius:10px;background:#ffffff0b;color:#f5f7fb;font-weight:700;cursor:pointer}.setting-controls button:hover{border-color:#9b8cff;background:#8b7bff20}.setting-controls button:disabled{opacity:.55;cursor:wait}.feedback{min-height:22px;margin:12px 0;color:#9cf0cf;font-size:13px}.feedback.error{color:#ff9eaa}.notice{margin-top:20px;padding:14px 16px;border:1px solid #f6c46a33;border-radius:12px;background:#f6c46a0b;color:#d6c8a6;font-size:12px;line-height:1.55}@media(max-width:680px){body{padding:16px}.overview-grid,.shortcut-list{grid-template-columns:1fr}.resource-grid{grid-template-columns:1fr}.permission-list{grid-template-columns:1fr 1fr}.setting-card{align-items:flex-start;flex-direction:column}.setting-controls{width:100%;justify-content:space-between}}@media(max-width:440px){.hero{align-items:flex-start;padding:18px}.permission-list{grid-template-columns:1fr}.shortcut-card{align-items:flex-start;flex-direction:column}.copy-command{width:100%}}
   </style><style>
     .admin-page{width:min(1080px,100%)}
+    .overview-page #moderation{display:none}
+    .moderation-page #systemSettings,.moderation-page .admin-quick-grid{display:none}
+    .moderation-page #moderation{display:block}
     .hero{border-radius:22px;background:radial-gradient(circle at 92% 10%,#8479ff20,transparent 35%),linear-gradient(145deg,#171e2d,#111722)}
     .overview-nav{gap:8px;padding:14px 0 0}
     .overview-nav a{border-radius:999px;background:#ffffff06;color:#c6beff}
@@ -5491,7 +5519,21 @@ function renderGroupAdmin(data) {
     .admin-quick-card strong{font-size:15px}
     .admin-quick-card small{color:var(--muted);font-size:11px;line-height:1.55}
     .admin-quick-open{margin-top:auto;color:#c3baff;font-size:11px;font-weight:800}
-    .setting-category{margin:12px 0 0;color:#b9c6ff;font-size:14px}
+    .settings{grid-template-columns:repeat(3,minmax(0,1fr));align-items:stretch}
+    #rootSettings.settings{grid-template-columns:repeat(auto-fit,minmax(195px,1fr))}
+    #punishmentSettingsGrid.settings{grid-template-columns:repeat(auto-fit,minmax(195px,1fr))}
+    .settings .setting-card{height:100%;min-height:180px;align-items:flex-start;flex-direction:column;position:relative;gap:10px;padding:18px;border-color:#ffffff16;border-radius:18px;background:radial-gradient(circle at 88% 9%,#8479ff20,transparent 35%),linear-gradient(145deg,#181f30,#111722)}
+    .settings .setting-info{width:100%}
+    .settings .setting-card h2{font-size:15px}
+    .settings .setting-card p{margin-top:7px;font-size:12px}
+    .settings .setting-controls{width:100%;margin-top:auto;justify-content:space-between}
+    .setting-card-link{text-decoration:none;color:#f5f7fb;transition:transform .18s ease,border-color .18s ease,background .18s ease}
+    .setting-card-link:hover,.setting-card-link:focus-visible{transform:translateY(-3px);border-color:#a99dff88;outline:2px solid #a99dff44;outline-offset:2px}
+    .setting-card-icon{display:grid;width:42px;height:42px;flex:none;margin-bottom:2px;place-items:center;border:1px solid #a99dff55;border-radius:50%;background:#a99dff15;color:#ddd7ff;font-size:18px}
+    .setting-card-open{margin-top:auto;color:#c3baff;font-size:11px;font-weight:800}
+    @media(max-width:820px){.settings{grid-template-columns:repeat(2,minmax(0,1fr))}#rootSettings.settings,#punishmentSettingsGrid.settings{grid-template-columns:repeat(auto-fit,minmax(195px,1fr))}}
+    @media(max-width:520px){.settings{grid-template-columns:1fr}#rootSettings.settings,#punishmentSettingsGrid.settings{grid-template-columns:1fr}}
+    .setting-category{grid-column:1/-1;margin:12px 0 0;color:#b9c6ff;font-size:14px}
     .welcome-dialog{width:min(620px,calc(100vw - 32px));overflow-x:hidden}
     .welcome-dialog form,.welcome-dialog .antilink-form-grid,.welcome-dialog .welcome-media-section{min-width:0}
     .welcome-dialog .antilink-form-grid{grid-template-columns:minmax(0,1fr)}
@@ -5571,10 +5613,10 @@ function renderGroupAdmin(data) {
     .rp-user-actions .moderation-action:only-child{grid-column:1/-1}
     .rp-manager-dialog .antilink-dialog-actions button{min-width:108px}
     @media(max-width:480px){.rp-user-actions{grid-template-columns:1fr}}
-  </style></head><body><main class="admin-page">
-    <nav class="topbar"><a href="/painel-local?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">← Painel do membro</a><span>${escapeHtml(config.getBotName())} · Administração</span></nav>
-    <header class="hero"><img class="avatar" src="${escapeHtml(data.avatarUrl || "/semfoto.jpg")}" alt="Foto de ${escapeHtml(data.userName)}" onerror="this.onerror=null;this.src='/semfoto.jpg'"><div><div class="eyebrow">Painel de administração</div><h1>${escapeHtml(data.groupName)}</h1><p>${groupType} · ${escapeHtml(data.platform)} · Acesso verificado para ${escapeHtml(data.userName)}</p></div></header>
-    <nav class="overview-nav" aria-label="Navegação do painel"><a href="#moderation">Moderação</a><a href="#systemSettings">${data.platform === "whatsapp" ? "Sistemas do grupo" : "Sistemas do SatBot"}</a><a href="/painel-agendamentos?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">Agendamentos</a><a href="/painel-monitores?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">Monitores</a>${canManageLocalVip ? `<a href="/painel-vip-local?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}" style="border-color:#f6c46a66;background:#f6c46a18;color:#ffd37f">👑 VIP local</a>` : ""}</nav>
+  </style></head><body class="${pageMode === "moderation" ? "moderation-page" : "overview-page"}"><main class="admin-page">
+    <nav class="topbar"><a href="${pageMode === "moderation" ? `/painel-admin?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}` : `/painel-local?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}`}">${pageMode === "moderation" ? "← Visão geral da administração" : "← Painel do membro"}</a><span>${escapeHtml(config.getBotName())} · Administração</span></nav>
+    <header class="hero"><img class="avatar" src="${escapeHtml(data.avatarUrl || "/semfoto.jpg")}" alt="Foto de ${escapeHtml(data.userName)}" onerror="this.onerror=null;this.src='/semfoto.jpg'"><div><div class="eyebrow">${pageMode === "moderation" ? "Moderação e punições" : "Painel de administração"}</div><h1>${escapeHtml(data.groupName)}</h1><p>${groupType} · ${escapeHtml(data.platform)} · Acesso verificado para ${escapeHtml(data.userName)}</p></div></header>
+    <nav class="overview-nav" aria-label="Navegação do painel">${pageMode === "moderation" ? `<a href="/painel-admin?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">← Visão geral</a>` : `<a href="/painel-moderacao?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">Moderação</a><a href="#systemSettings">${data.platform === "whatsapp" ? "Sistemas do grupo" : "Sistemas do SatBot"}</a><a href="/painel-agendamentos?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">Agendamentos</a><a href="/painel-monitores?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">Monitores</a>${canManageLocalVip ? `<a href="/painel-vip-local?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}" style="border-color:#f6c46a66;background:#f6c46a18;color:#ffd37f">👑 VIP local</a>` : ""}`}</nav>
     <section class="admin-quick-grid" aria-label="Atalhos do painel">${adminQuickCards}</section>
     <section class="overview-section" id="moderation" aria-labelledby="moderationTitle">
       <h2 class="section-title" id="moderationTitle">Moderação</h2>
@@ -5584,6 +5626,11 @@ function renderGroupAdmin(data) {
         <article class="moderation-card"><h3>Configuração de advertências</h3><p class="moderation-help">Defina o limite e a punição automática. Ao atingir o limite, o histórico de advertências do membro é zerado.</p><form id="warningConfigForm" class="moderation-fields"><label for="warningMax">Limite de advertências</label><input id="warningMax" name="max" type="number" min="1" max="1000000" step="1" value="${data.moderation.max}" required><label for="warningAction">Ação ao atingir o limite</label><select id="warningAction" name="action" required><option value="ban" ${data.moderation.action === "ban" ? "selected" : ""}>Banir</option><option value="kick" ${data.moderation.action === "kick" ? "selected" : ""}>Expulsar</option></select><button type="submit">Salvar configuração de warns</button><p class="moderation-feedback" id="warningConfigFeedback" role="status" aria-live="polite"></p></form></article>
         <article class="moderation-card"><h3>Usuários com advertências</h3><p class="moderation-help">Abra “Ver motivos” para consultar o histórico. Advertências anteriores à atualização aparecem sem motivo registrado. Remover pela lista apaga todas as advertências da pessoa.</p><ul class="warning-list" id="warningList">${warningRows || ""}</ul><p class="warning-empty" id="warningEmpty" ${warningRows ? "hidden" : ""}>Nenhum usuário com advertências registradas.</p><p class="warning-empty" id="warningMore" ${data.moderation.total > data.moderation.entries.length ? "" : "hidden"}>Mostrando ${data.moderation.entries.length} de ${data.moderation.total}. Pesquise pelo ID para localizar outros registros.</p></article>
       </div>
+      <section class="overview-section" id="punishmentSettings" aria-labelledby="punishmentSettingsTitle">
+        <h2 class="section-title" id="punishmentSettingsTitle">Sistemas de punição</h2>
+        <p class="section-intro">Configure filtros, bloqueios e ações automáticas aplicadas aos membros.</p>
+        <section class="settings" id="punishmentSettingsGrid" aria-label="Sistemas de punição">${punishmentSettingCards}</section>
+      </section>
     </section>
     <section class="overview-section" id="systemSettings" aria-labelledby="systemSettingsTitle">
       <h2 class="section-title" id="systemSettingsTitle">Sistemas do grupo</h2>
@@ -12127,7 +12174,7 @@ function start(options = {}) {
       return;
     }
 
-    if (request.method === "GET" && requestUrl.pathname === "/painel-admin") {
+    if (request.method === "GET" && ["/painel-admin", "/painel-moderacao"].includes(requestUrl.pathname)) {
       const central = await getSessionCentral(request);
       if (!central) {
         response.writeHead(302, { Location: "/dashboard", "Cache-Control": "no-store" });
@@ -12136,7 +12183,8 @@ function start(options = {}) {
       }
       const platform = String(requestUrl.searchParams.get("plataforma") || "").toLowerCase();
       const groupId = String(requestUrl.searchParams.get("grupo") || "");
-      webLog.action = "page.painel_admin";
+      const pageMode = requestUrl.pathname === "/painel-moderacao" ? "moderation" : "overview";
+      webLog.action = pageMode === "moderation" ? "page.painel_moderacao" : "page.painel_admin";
       webLog.platform = platform;
       webLog.groupId = groupId;
       try {
@@ -12148,7 +12196,7 @@ function start(options = {}) {
           "Referrer-Policy": "no-referrer",
           "X-Content-Type-Options": "nosniff"
         });
-        response.end(renderGroupAdmin(data));
+        response.end(renderGroupAdmin(data, pageMode));
       } catch (error) {
         const reason = String(error?.message || "");
         const statusCode = /não participa|não está vinculada|permissão administrativa/i.test(reason) ? 403

@@ -420,10 +420,21 @@ async function processIncomingMessage(sock, msg, onMessage) {
           messageContent.audioMessage ||
           messageContent.documentMessage ||
           messageContent.stickerMessage ||
-          messageContent.audioStickerMessage
+          messageContent.audioStickerMessage ||
+          messageContent.documentWithCaptionMessage ||
+          messageContent.viewOnceMessage ||
+          messageContent.viewOnceMessageV2 ||
+          messageContent.viewOnceMessageV2Extension ||
+          messageContent.ephemeralMessage
         );
+        const reactionMessage =
+          messageContent.reactionMessage ||
+          messageContent.reaction?.reactionMessage ||
+          (messageContent.reaction && typeof messageContent.reaction === "object" ? messageContent.reaction : null) ||
+          null;
+        const hasReaction = !!reactionMessage;
 
-        if (!text && !hasMediaMessage) {
+        if (!text && !hasMediaMessage && !hasReaction) {
           console.log(`[WHATSAPP] Mensagem ignorada sem texto e sem mídia: ${msg.key?.id}`);
           return;
         }
@@ -518,6 +529,12 @@ async function processIncomingMessage(sock, msg, onMessage) {
 
         const unwrappedDirect = unwrapMessage(msg.message);
         const isDirectViewOnce = isViewOnceMessage(msg.message);
+        const directReactionMessage =
+          unwrappedDirect.reactionMessage ||
+          unwrappedDirect.reaction?.reactionMessage ||
+          (unwrappedDirect.reaction && typeof unwrappedDirect.reaction === "object" ? unwrappedDirect.reaction : null) ||
+          reactionMessage ||
+          null;
 
         if (unwrappedDirect.conversation) {
           text = unwrappedDirect.conversation;
@@ -634,6 +651,10 @@ async function processIncomingMessage(sock, msg, onMessage) {
           groupName,
           text,
           raw: msg,
+          reaction: directReactionMessage ? {
+            emoji: directReactionMessage.text || "",
+            key: directReactionMessage.key || null
+          } : null,
           messageId: String(msg.key.id),
           createdAt,
           apiPing: null,
