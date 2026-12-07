@@ -138,6 +138,7 @@ function getCurrentActor(battle) {
 function createBattleStore({
     filePath = DEFAULT_FILE,
     scheduleTimers = true,
+    challengeTimeoutMs = TURN_TIMEOUT_MS,
     now = () => Date.now()
 } = {}) {
     let data = emptyData();
@@ -170,10 +171,18 @@ function createBattleStore({
         return data.battles.find(entry => entry.id === battleId) || null;
     }
 
-    function clearTimer(battleId) {
-        const timer = timers.get(battleId);
+    function clearTimer(timerId) {
+        const timer = timers.get(timerId);
         if (timer) clearTimeout(timer);
-        timers.delete(battleId);
+        timers.delete(timerId);
+    }
+
+    function clearBattleTimer(battleId) {
+        clearTimer(`battle:${battleId}`);
+    }
+
+    function clearChallengeTimer(challengeId) {
+        clearTimer(`challenge:${challengeId}`);
     }
 
     function activeBattleForPlayer(centralId, platform, scopeId) {
@@ -209,7 +218,8 @@ function createBattleStore({
     }
 
     function scheduleTimeout(battle) {
-        clearTimer(battle.id);
+        const timerId = `battle:${battle.id}`;
+        clearTimer(timerId);
         if (!scheduleTimers || battle.status !== "active") return;
         const delay = Math.max(0, Date.parse(battle.turnDeadlineAt) - now());
         const timer = setTimeout(() => {
@@ -218,7 +228,21 @@ function createBattleStore({
             });
         }, delay);
         timer.unref?.();
-        timers.set(battle.id, timer);
+        timers.set(timerId, timer);
+    }
+
+    function scheduleChallengeTimeout(challenge) {
+        const timerId = `challenge:${challenge.id}`;
+        clearTimer(timerId);
+        if (!scheduleTimers) return;
+        const delay = Math.max(0, Date.parse(challenge.expiresAt) - now());
+        const timer = setTimeout(() => {
+            expireChallenge(challenge.id).catch(error => {
+                console.error("[rpgBattle] Falha ao cancelar desafio expirado:", error);
+            });
+        }, delay);
+        timer.unref?.();
+        timers.set(timerId, timer);
     }
 
     function rememberBattle(battle) {
@@ -302,7 +326,7 @@ function createBattleStore({
     }
 
     async function finishBattle(battle, winnerSide, reason) {
-        clearTimer(battle.id);
+        clearBattleTimer(battle.id);
         battle.status = "completed";
         battle.winnerSide = winnerSide;
         battle.reason = reason;
@@ -345,6 +369,17 @@ function createBattleStore({
         data.battles = data.battles.filter(battle => Boolean(battle.profileScopeId));
         initialized = true;
         let migratedTurns = false;
+        let migratedChallenges = false;
+        for (const challenge of data.challenges) {
+            if (!Number.isFinite(Date.parse(challenge.expiresAt))) {
+                const createdAt = Date.parse(challenge.createdAt);
+                challenge.expiresAt = new Date(
+                    (Number.isFinite(createdAt) ? createdAt : now()) + challengeTimeoutMs
+                ).toISOString();
+                migratedChallenges = true;
+            }
+            scheduleChallengeTimeout(challenge);
+        }
         for (const battle of data.battles) {
             if (battle.status === "active") {
                 if (!Array.isArray(battle.nextCharacterIndexes)) {
@@ -369,7 +404,8 @@ function createBattleStore({
                 await awardBattleXp(battle);
             }
         }
-        if (migratedTurns || originalChallengeCount !== data.challenges.length ||
+        if (migratedTurns || migratedChallenges ||
+            originalChallengeCount !== data.challenges.length ||
             originalBattleCount !== data.battles.length) save();
         return data;
     }
@@ -434,6 +470,7 @@ function createBattleStore({
         if (!challengerAccount) throw new Error("Conta Central do desafiante não encontrada.");
 
         const id = crypto.randomUUID().replace(/-/g, "").slice(0, 10);
+        const createdAt = now();
         const challenge = {
             id,
             platform: message.platform,
@@ -442,7 +479,8 @@ function createBattleStore({
             scopeId: scope.id,
             groupId: scope.groupId,
             profileScopeId: scope.groupKey,
-            createdAt: new Date(now()).toISOString(),
+            createdAt: new Date(createdAt).toISOString(),
+            expiresAt: new Date(createdAt + challengeTimeoutMs).toISOString(),
             challenger: {
                 centralId,
                 platformId: String(message.userId),
@@ -457,6 +495,29 @@ function createBattleStore({
         };
         data.challenges.push(challenge);
         save();
+        scheduleChallengeTimeout(challenge);
+        return clone(challenge);
+    }
+
+    async function expireChallenge(challengeId) {
+        ensureInitialized();
+        const challengeIndex = data.challenges.findIndex(entry => entry.id === challengeId);
+        const challenge = data.challenges[challengeIndex];
+        if (!challenge) return null;
+        if (Date.parse(challenge.expiresAt) > now()) {
+            scheduleChallengeTimeout(challenge);
+            return null;
+        }
+        data.challenges.splice(challengeIndex, 1);
+        clearChallengeTimer(challenge.id);
+        save();
+        const send = require("./send");
+        await send.text(
+            challenge.platform,
+            challenge.chatId,
+            challenge.threadId,
+            `⏰ O desafio de ${challenge.challenger.name} para ${challenge.opponent.name} foi cancelado porque não houve resposta em 1 minuto.`
+        );
         return clone(challenge);
     }
 
@@ -477,6 +538,10 @@ function createBattleStore({
         }
         if (challenge.opponent.centralId !== centralId) {
             throw new Error("Somente o usuário desafiado pode aceitar.");
+        }
+        if (Date.parse(challenge.expiresAt) <= now()) {
+            await expireChallenge(challenge.id);
+            throw new Error("Esse desafio expirou por falta de resposta.");
         }
         if (activeBattleForScope(message.platform, scope.id)) {
             throw new Error("Já existe uma batalha ativa neste chat.");
@@ -538,6 +603,7 @@ function createBattleStore({
             { side: fastest.side, characterIndex: fastest.characterIndex }
         );
         data.challenges.splice(challengeIndex, 1);
+        clearChallengeTimer(challenge.id);
         rememberBattle(battle);
         save();
         scheduleTimeout(battle);
@@ -557,8 +623,31 @@ function createBattleStore({
             throw new Error("Somente o usuário desafiado pode recusar.");
         }
         data.challenges.splice(index, 1);
+        clearChallengeTimer(challenge.id);
         save();
         return clone(challenge);
+    }
+
+    function cancelAllInGroup(message) {
+        ensureInitialized();
+        const scope = assertGroup(message);
+        const challenges = data.challenges.filter(challenge =>
+            challenge.platform === message.platform &&
+            challenge.groupId === scope.groupId
+        );
+        const battles = data.battles.filter(battle =>
+            battle.status === "active" &&
+            battle.platform === message.platform &&
+            battle.groupId === scope.groupId
+        );
+        const challengeIds = new Set(challenges.map(challenge => challenge.id));
+        const battleIds = new Set(battles.map(battle => battle.id));
+        data.challenges = data.challenges.filter(challenge => !challengeIds.has(challenge.id));
+        data.battles = data.battles.filter(battle => !battleIds.has(battle.id));
+        for (const challenge of challenges) clearChallengeTimer(challenge.id);
+        for (const battle of battles) clearBattleTimer(battle.id);
+        if (challenges.length || battles.length) save();
+        return { challenges: challenges.length, battles: battles.length };
     }
 
     function getBattleForPlayer(centralId, platform, scopeId) {
@@ -743,6 +832,8 @@ function createBattleStore({
         createChallenge,
         acceptChallenge,
         declineChallenge,
+        expireChallenge,
+        cancelAllInGroup,
         getBattleForPlayer,
         getTurnState,
         attack,

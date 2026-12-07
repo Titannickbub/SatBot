@@ -100,6 +100,7 @@ async function makeChallengePayload(message, challenge, catalog = null) {
         }
     ];
     const replyLine = `Para responder: ${getCommandPrefix(message)}aceitar_desafio ou ${getCommandPrefix(message)}recusar_desafio.`;
+    const expiryLine = "⏰ O desafio será cancelado automaticamente se não houver resposta em 1 minuto.";
     const bannerBuffer = await renderChallengeBanner(challenge, { catalog });
     const fileName = `desafio-${challenge.id}.png`;
     if (message.platform === "discord") {
@@ -110,7 +111,8 @@ async function makeChallengePayload(message, challenge, catalog = null) {
                 title: "⚔️ Desafio de batalha RPG",
                 description: [
                     `${mention}, ${escapeMarkdown(challenge.challenger.name)} desafiou você para uma batalha!`,
-                    escapeMarkdown(replyLine)
+                    escapeMarkdown(replyLine),
+                    expiryLine
                 ].join("\n"),
                 image: { url: `attachment://${fileName}` },
                 footer: { text: "O desafiado precisa ter uma equipe configurada." }
@@ -125,7 +127,8 @@ async function makeChallengePayload(message, challenge, catalog = null) {
             "<b>⚔️ DESAFIO DE BATALHA RPG</b>",
             "",
             `${targetMention.text} ${escapeHtml(challenge.challenger.name)} te desafiou para uma batalha RPG!`,
-            escapeHtml(replyLine)
+            escapeHtml(replyLine),
+            escapeHtml(expiryLine)
         ].join("\n");
         return {
             image: bannerBuffer,
@@ -140,7 +143,8 @@ async function makeChallengePayload(message, challenge, catalog = null) {
         "*⚔️ DESAFIO DE BATALHA RPG*",
         "",
         `${targetMention.text} ${challenge.challenger.name} te desafiou para uma batalha RPG!`,
-        replyLine
+        replyLine,
+        expiryLine
     ].join("\n");
     return {
         image: bannerBuffer,
@@ -238,9 +242,17 @@ async function makeBattlePayload(message, battle, store, extraEvents = [], catal
         addLine(`🎯 Alvo: ${turn.target.name}`);
         if (turn.availableMoves.length) {
             addBlank();
-            addLine("⚔️ Golpes disponíveis", "heading");
-            for (const move of turn.availableMoves.slice(0, 24)) {
-                addLine(`🔹 ${move.id} · ${move.nome}`, "move");
+            addLine(
+                message.platform === "whatsapp" ? "🔢 Ações disponíveis" : "⚔️ Golpes disponíveis",
+                "heading"
+            );
+            for (const [index, move] of turn.availableMoves.slice(0, 24).entries()) {
+                addLine(
+                    message.platform === "whatsapp"
+                        ? `${index + 1}. ⚔️ ${move.nome} (ID ${move.id})`
+                        : `🔹 ${move.id} · ${move.nome}`,
+                    "move"
+                );
                 addLine(
                     `💥 Dano: ${move.dano}  |  🔷 Mana: ${move.custo.mana}  ·  🟡 Stamina: ${move.custo.stamina}  ·  ❤️ HP: ${move.custo.hp}`,
                     "moveDetails"
@@ -252,7 +264,12 @@ async function makeBattlePayload(message, battle, store, extraEvents = [], catal
             }
         } else {
             addBlank();
-            addLine(`🚫 Sem golpes disponíveis que possa pagar. Use ${getCommandPrefix(message)}desistir_desafio para encerrar.`);
+            addLine(message.platform === "whatsapp"
+                ? `🚫 Sem golpes disponíveis que possa pagar. Envie 0 ou use ${getCommandPrefix(message)}desistir_desafio para encerrar.`
+                : `🚫 Sem golpes disponíveis que possa pagar. Use ${getCommandPrefix(message)}desistir_desafio para encerrar.`);
+        }
+        if (message.platform === "whatsapp") {
+            addLine("0. 🏳️ Desistir da batalha");
         }
         choices.push({
             id: `equipe:surrender:${battle.id}`,
@@ -261,8 +278,14 @@ async function makeBattlePayload(message, battle, store, extraEvents = [], catal
         });
         addBlank();
         addLine("💡 Como agir", "heading");
-        addLine(`⌨️ Use ${getCommandPrefix(message)}ataque <nome ou id> em até 60s.`);
-        addLine(`🏳️ Para encerrar, use ${getCommandPrefix(message)}desistir_desafio.`);
+        if (message.platform === "whatsapp") {
+            addLine("Envie somente o número da ação acima em até 60s; apenas quem está na vez pode agir.");
+            addLine(`Comandos de texto também funcionam: ${getCommandPrefix(message)}ataque <nome ou id> e ${getCommandPrefix(message)}desistir_desafio.`);
+            addLine(`Consulte as ações novamente com ${getCommandPrefix(message)}status_batalha.`);
+        } else {
+            addLine(`⌨️ Use ${getCommandPrefix(message)}ataque <nome ou id> em até 60s.`);
+            addLine(`🏳️ Para encerrar, use ${getCommandPrefix(message)}desistir_desafio.`);
+        }
     } else {
         const winner = battle.players[battle.winnerSide];
         const loser = battle.players[1 - battle.winnerSide];
@@ -754,6 +777,62 @@ async function execute(message, action) {
     }
 }
 
+async function handleWhatsAppTurnInput(message) {
+    const selection = String(message.text || "").trim();
+    if (message.platform !== "whatsapp" || !/^\d+$/.test(selection)) return false;
+    if (!message.functions?.rpgBattle && !global.rpgBattle) return false;
+
+    try {
+        const { central, rpgGroupStore, store } = getStores(message);
+        if (rpgGroupStore && !rpgGroupStore.isEnabled(message)) return false;
+        const scope = currentScope(message);
+        const battle = store.getBattleForPlayer(central.id, message.platform, scope.id);
+        if (!battle) return false;
+
+        const turn = store.getTurnState(battle);
+        if (turn.actor.player.centralId !== central.id) return false;
+
+        if (selection === "0") {
+            const completed = await store.surrender({
+                battleId: battle.id,
+                centralId: central.id
+            });
+            await sendPublicUpdate(message, completed, store, [
+                `${central.name || message.displayName || "Um jogador"} desistiu.`
+            ], catalogStore.readCatalog());
+            return true;
+        }
+
+        const moves = turn.availableMoves.slice(0, 24);
+        const selectedMove = moves[Number(selection) - 1];
+        if (!selectedMove) {
+            const validChoices = moves.length
+                ? `Informe um número de 1 a ${moves.length} ou 0 para desistir.`
+                : "Não há golpes disponíveis; informe 0 para desistir.";
+            await message.reply(makeNoticePayload(message, "❌ Ação inválida", [validChoices]));
+            return true;
+        }
+
+        const outcome = await store.attack({
+            battleId: battle.id,
+            centralId: central.id,
+            moveId: selectedMove.id
+        });
+        if (outcome.expired) {
+            await message.reply(makeNoticePayload(message, "⏰ Turno expirado", [
+                "Seu turno expirou e a batalha foi encerrada."
+            ]));
+            return true;
+        }
+        await sendPublicUpdate(message, outcome.battle, store, outcome.events, catalogStore.readCatalog());
+        return true;
+    } catch (error) {
+        console.error("[rpgBattle] Falha ao processar seleção numérica do WhatsApp:", error);
+        await message.reply(makeRpgErrorPayload(message, error, "battle"));
+        return true;
+    }
+}
+
 async function handleInteraction(interaction) {
     const componentId = String(interaction.customId || interaction.callbackQuery?.data || "");
     const [prefix, action, battleId, value, pageValue] = componentId.split(":");
@@ -953,6 +1032,7 @@ async function handleInteraction(interaction) {
 module.exports = {
     execute,
     executeAction,
+    handleWhatsAppTurnInput,
     handleInteraction,
     _internals: {
         makeChallengePayload,

@@ -1,18 +1,18 @@
 const economy = require("../../functions/economy");
 
 const LABELS = {
-    resgate: "Resgate diário",
-    trabalho: "Trabalho",
-    pesca: "Pesca",
-    mineracao: "Mineração",
-    cassino: "Cassino",
-    transferenciaEnviada: "Transferências enviadas",
-    transferenciaRecebida: "Transferências recebidas",
-    roubo: "Roubos realizados",
-    rouboSofrido: "Roubos sofridos",
-    loja: "Gastos na loja",
-    busca: "Busca de Sinais",
-    impostoCofre: "Impostos pagos no cofre"
+    resgate: "🎁 Resgate diário",
+    trabalho: "💼 Trabalho",
+    pesca: "🎣 Pesca",
+    mineracao: "⛏️ Mineração",
+    cassino: "🎰 Cassino",
+    transferenciaEnviada: "📤 Transferências enviadas",
+    transferenciaRecebida: "📥 Transferências recebidas",
+    roubo: "🥷 Roubos realizados",
+    rouboSofrido: "🚨 Roubos sofridos",
+    loja: "🛒 Gastos na loja",
+    busca: "🔎 Busca de Sinais",
+    impostoCofre: "🏦 Impostos pagos no cofre"
 };
 
 module.exports = {
@@ -36,7 +36,7 @@ O bot detalha os lucros e despesas de hoje em cada atividade (trabalho, pesca, m
         const lines = Object.entries(result.profits).map(([key, amount]) =>
             `${LABELS[key]}: ${formatSigned(amount)}`
         );
-        lines.push("", `Lucro diário total: ${formatSigned(result.total)}`);
+        lines.push("", `📈 Lucro diário total: ${formatSigned(result.total)}`);
 
         if (message.platform === "discord") {
             return message.reply({

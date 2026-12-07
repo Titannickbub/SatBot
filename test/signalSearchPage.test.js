@@ -41,8 +41,8 @@ test("signal search page shows both highlights and RPG characters without Recrui
         groupName: "Signal search test",
         canManage: true,
         economyEnabled: true,
-        account: { balance: 100000 },
-        signalSearch: { levels: { especializada: { pullsUntilEpic: 10 } } },
+        account: { balance: 100000, monochromes: 3 },
+        signalSearch: { levels: { especializada: { pullsUntilEpic: 10 } }, monochromes: 3 },
         localSignalSearch,
         specializedSignalSearchHighlight: {
             type: "character",
@@ -59,7 +59,16 @@ test("signal search page shows both highlights and RPG characters without Recrui
     assert.match(html, new RegExp(`local-character-${character.id}`));
     assert.match(html, new RegExp(`/api/rpg/characters/${character.id}/image`));
     assert.match(html, /1 ponto de Ascensão/);
-    assert.match(html, /Permitir Busca Especializada/);
+    assert.doesNotMatch(html, /Permitir Busca Especializada|specializedSignalEnabled/);
+    const adminHtml = webServer.renderEconomyAdmin({
+        platform: "discord",
+        groupId: "signal-search-admin-test",
+        groupName: "Signal search admin test"
+    });
+    assert.match(adminHtml, /Permitir Busca Especializada/);
+    assert.match(html, /Monocromos: <strong id="signalMonochromes">3<\/strong>/);
+    assert.match(html, /o restante é descontado da carteira/i);
+    assert.match(html, /usar "\+monochromesUsed\+" Monocromo\(s\) e pagar /);
     const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
     assert.ok(scripts.length > 0);
     for (const [, script] of scripts) assert.doesNotThrow(() => new Function(script));

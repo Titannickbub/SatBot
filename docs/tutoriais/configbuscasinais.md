@@ -11,6 +11,8 @@ itens da Loja do Bot, itens do Mercado Local, fundos, outlines e personagens
 RPG da raridade configurada. Personagem repetido concede 1 ponto de Ascensão,
 que pode evoluir qualquer personagem do mesmo grupo. O prefixo nos exemplos é
 `!`; troque-o pelo prefixo configurado no bot, se necessário.
+Monocromos também podem ser selecionados como prêmio da Loja do Bot; cada
+unidade recebida pode pagar uma busca da modalidade Especializada.
 
 Personagens RPG só são listados como prêmios e sorteados enquanto o RPG estiver
 ativado no grupo ou servidor (`!rpgconfig ativar`). Desativar o RPG mantém as

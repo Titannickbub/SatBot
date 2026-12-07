@@ -237,9 +237,11 @@ deve revalidar jogador, turno, batalha e prazo no servidor.
 - `!aceitar_desafio` / `!recusar_desafio` respondem ao convite pendente.
 - `!ataque <nome ou id do golpe>` usa um golpe no personagem vivo da frente.
 - `!desistir_desafio` concede a vitória ao oponente; `!status_batalha` consulta
-  o combate e convites pendentes.
+  o combate e convites pendentes, exibindo também as ações numéricas do turno
+  atual.
 - Discord usa embeds e botões; Telegram usa HTML e botões inline; WhatsApp usa
-  formatação de texto e comandos.
+  uma lista numerada de ações: envie o número do golpe ou `0` para desistir.
+  Os comandos de texto continuam funcionando.
 
 ## Segurança, equilíbrio e recuperação
 

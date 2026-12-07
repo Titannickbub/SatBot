@@ -27,10 +27,8 @@ const welcomeHelper = require("../functions/welcomeHelper");
 const autoAccept = require("../functions/autoAccept");
 const authFlow = require("../functions/authFlow");
 const { detectBufferFormat, convertGifToMp4 } = require("../functions/gifAdapter");
-const { fetchBuffer, getFileBuffer } = require("../functions/api");
+const { fetchBuffer } = require("../functions/api");
 const whatsappConnection = require("../functions/whatsappConnection");
-const owners = require("../functions/owners");
-const { saveAudioStickerSample } = require("../functions/audioStickerCapture");
 
 const areJidsSameUser = baileysPkg.areJidsSameUser;
 let activeZapoClient = null;
@@ -980,28 +978,6 @@ async function processIncomingMessage(sock, msg, onMessage) {
           }
 
         };
-
-    if (chatType === "private" && owners.isOwner(message)) {
-        try {
-            const sample = await saveAudioStickerSample({
-                message: msg,
-                getFileBuffer
-            });
-            if (sample) {
-                const status = sample.complete
-                    ? "Figurinha com áudio capturada com sucesso."
-                    : `Metadados salvos, mas a captura ficou incompleta: ${Object.entries(sample.errors).map(([name, error]) => `${name}: ${error}`).join("; ")}`;
-                await message.reply(`${status}\nArquivo: ${sample.filePath}`);
-            }
-        } catch (error) {
-            console.error("[AUDIO_STICKER_CAPTURE] Falha ao salvar amostra recebida:", error);
-            try {
-                await message.reply(`Não foi possível salvar a amostra da figurinha: ${error.message || error}`);
-            } catch (replyError) {
-                console.error("[AUDIO_STICKER_CAPTURE] Falha ao informar o superusuário:", replyError);
-            }
-        }
-    }
 
     // Marcar mensagem como lida apenas se for PV ou comando (evita flood no WebSocket em grupos movimentados)
     const isCmd = Boolean(text && (text.startsWith("!") || text.startsWith("/") || text.startsWith("+")));

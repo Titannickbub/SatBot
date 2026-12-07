@@ -2753,6 +2753,7 @@ async function getLocalAccountData(central, platform, groupId) {
     account: account ? {
       balance: Number(account.balance) || 0,
       vaultBalance: Number(account.vaultBalance) || 0,
+      monochromes: Number(account.monochromes) || 0,
       dailyClaimed: account.lastClaimDate === today,
       workCount: account.workDate === today ? Number(account.workCount) || 0 : 0,
       lastJob: account.workDate === today ? account.lastJob || null : null,
@@ -2765,6 +2766,7 @@ async function getLocalAccountData(central, platform, groupId) {
     } : {
       balance: 0,
       vaultBalance: 0,
+      monochromes: 0,
       dailyClaimed: false,
       workCount: 0,
       lastJob: null,
@@ -2871,6 +2873,7 @@ function renderLocalAccount(data) {
   const accountStats = `<div class="local-stats">
         <article class="local-stat balance-stat"><small>Carteira</small><strong>${currency(data.account.balance)}</strong></article>
         <article class="local-stat balance-stat"><small>Saldo no cofre</small><strong id="localVaultBalance">${currency(data.account.vaultBalance)}</strong><span>Regras compartilhadas; saldo e imposto individuais.</span></article>
+        <article class="local-stat balance-stat"><small>Monocromos</small><strong>${Number(data.account.monochromes) || 0}</strong><span>Para a Busca Especializada</span></article>
       </div>`;
   const rankLinks = [
     ["Riqueza", "/rankrico", data.ranks.balance],
@@ -3199,6 +3202,7 @@ function renderLocalBank(data) {
       <article class="local-stat"><small>Carteira</small><strong id="bankWalletBalance">${currency(data.account.balance)}</strong><span>Disponível para usar</span></article>
       <article class="local-stat"><small>Cofre</small><strong id="bankVaultBalance">${currency(data.account.vaultBalance)}</strong><span>Saldo guardado</span></article>
       <article class="local-stat bank-balance-total"><small>Patrimônio total</small><strong id="bankTotalBalance">${currency(data.account.balance + data.account.vaultBalance)}</strong><span>Carteira + cofre</span></article>
+      <article class="local-stat"><small>Monocromos</small><strong>${Number(data.account.monochromes) || 0}</strong><span>Usados na Busca Especializada</span></article>
     </section>
     <div class="bank-tabs" role="tablist" aria-label="Seções do banco">
       <button type="button" role="tab" id="bankTabWork" aria-controls="bankPanelWork" aria-selected="true" data-bank-tab="work">Trabalhos</button>
@@ -3351,7 +3355,7 @@ function renderSignalSearch(data) {
     if (reward.type === "bundle") {
       return `<span class="signal-reward-art icon-art" style="border-color:#91dcff;background:radial-gradient(circle,#285b78,#111827 72%);color:#c6f4ff;text-shadow:0 0 16px #75dfff" aria-hidden="true">❄</span>`;
     }
-    return `<span class="signal-reward-art icon-art" aria-hidden="true">${reward.type === "money" ? "💷" : reward.type === "market" ? "📦" : "↻"}</span>`;
+    return `<span class="signal-reward-art icon-art" aria-hidden="true">${reward.type === "money" ? "💷" : reward.type === "market" ? "📦" : reward.itemKey === "monocromo" ? "🎟️" : "↻"}</span>`;
   };
   const rewardButton = reward => `<button class="signal-prize-card${reward.rarity === economy.ITEM_RARITY.EPIC ? " epic" : ""}${reward.rainbow ? " rainbow-prize" : ""}" type="button" data-signal-reward="${escapeHtml(reward.id)}" aria-label="Ver prêmio: ${escapeHtml(reward.name)}">
     ${rewardArt(reward)}<span class="signal-prize-info"><strong>${escapeHtml(reward.name)}</strong><small>${escapeHtml(rarityLabels[reward.rarity] || reward.rarity)} · ${escapeHtml(reward.details)}</small></span><span class="signal-prize-open">Ver</span>
@@ -3502,16 +3506,12 @@ function renderSignalSearch(data) {
   const context = {
     platform: data.platform,
     groupId: data.groupId,
-    canManage: data.canManage,
     levels: {
       ...Object.fromEntries(Object.entries(economy.SIGNAL_SEARCH_LEVELS).map(([key, level]) => [key, level.price])),
       local: localSignalSearch.price
     },
     rewards: rewardCatalog
   };
-  const searchSettingsMarkup = data.canManage
-    ? `<section class="signal-admin-settings"><strong>Configuração da comunidade</strong><label><input id="specializedSignalEnabled" type="checkbox"${localSignalSearch.specializedEnabled ? " checked" : ""}> Permitir Busca Especializada</label><button id="saveSpecializedSignalEnabled" type="button">Salvar</button><span id="specializedSignalSettingFeedback" role="status"></span></section>`
-    : "";
   const profileLink = `/painel-local?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}`;
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Busca de Sinais · ${escapeHtml(data.groupName)}</title><style>
     :root{color-scheme:dark;font-family:Inter,Segoe UI,Arial,sans-serif;background:#090c15;color:#f5f7fb}*{box-sizing:border-box}body{margin:0;min-height:100vh;padding:24px;background:radial-gradient(ellipse at 50% -15%,#4b3176 0,#151a31 34%,#090c15 74%)}button,a{font:inherit}.signal-page{width:min(1040px,100%);margin:0 auto}.signal-topbar{display:flex;justify-content:space-between;gap:12px;padding:8px 0 18px;border-bottom:1px solid #ffffff18}.signal-topbar a{color:#d5c9ff;text-decoration:none;font-weight:700}.signal-topbar span{color:#aab3c8;font-size:12px}.signal-hero{position:relative;overflow:hidden;margin:22px 0;padding:clamp(22px,5vw,38px);border:1px solid #b996ff44;border-radius:22px;background:linear-gradient(120deg,#171c35eF,#32204be8 65%,#102b3beF);box-shadow:0 22px 70px #0005}.signal-hero:after{position:absolute;inset:auto -12% -90% 45%;height:100%;border-radius:50%;background:#c085ff22;filter:blur(35px);content:""}.signal-hero h1{position:relative;z-index:1;margin:7px 0;font-size:clamp(29px,5vw,44px)}.signal-hero p{position:relative;z-index:1;max-width:680px;margin:0;color:#d0d5e5;line-height:1.6}.signal-eyebrow,.signal-level-kicker{color:#d1b3ff;font-size:10px;font-weight:850;letter-spacing:.18em}.signal-balance{position:relative;z-index:1;display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}.signal-balance span{padding:9px 12px;border:1px solid #ffffff1a;border-radius:10px;background:#05091466;color:#bbc4d7;font-size:12px}.signal-balance strong{color:#fff}.signal-featured{position:relative;z-index:1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:22px}.signal-featured-card{display:flex;min-width:0;align-items:center;gap:14px;padding:14px;border:1px solid #d6a5ff77;border-radius:15px;background:#100d1caa;color:#fff;text-align:left;cursor:pointer;transition:transform .18s ease,border-color .18s ease}.signal-featured-card:hover,.signal-featured-card:focus-visible{transform:translateY(-3px);border-color:#fff;outline:2px solid #d6a5ff66;outline-offset:2px}.signal-featured-card strong,.signal-featured-card small{display:block}.signal-featured-card small{margin-top:5px;color:#c5b9d8;font-size:11px}.signal-featured-card .signal-reward-art{width:72px;height:58px;flex:none}.signal-section-title{margin:28px 0 12px}.signal-section-title h2{margin:0;font-size:20px}.signal-section-title p{margin:5px 0 0;color:#aab3c8;font-size:12px}.signal-wallet{margin:14px 0;padding:13px 15px;border:1px solid #ffffff16;border-radius:13px;background:#ffffff06;color:#adb7ca;font-size:13px}.signal-wallet strong{color:#fff}.signal-level-picker{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:12px}.signal-level-tab{min-height:48px;padding:10px 14px;border:1px solid #ffffff24;border-radius:12px;background:#ffffff08;color:#cbd2e2;text-align:left;font-weight:750;cursor:pointer}.signal-level-tab span{float:right;color:#9da7bb;font-size:11px;font-weight:500}.signal-level-tab[aria-selected=true]{border-color:#b997ff;background:linear-gradient(120deg,#8c68dc3b,#557cff22);color:#fff;box-shadow:0 0 22px #8f68ff1c}.signal-level-card{padding:clamp(17px,4vw,25px);border:1px solid #ffffff1c;border-radius:18px;background:linear-gradient(145deg,#191e30,#111724);box-shadow:0 16px 42px #0003}.signal-level-card[hidden]{display:none}.signal-level-card>header{display:flex;justify-content:space-between;align-items:center}.signal-level-card h2{margin:4px 0 0;font-size:24px}.signal-level-emblem{display:grid;width:44px;height:44px;place-items:center;border:1px solid #c59dff66;border-radius:14px;background:#a775ff1a;color:#ddc8ff;font-size:25px}.signal-level-card>p{max-width:700px;color:#aab3c8;font-size:13px;line-height:1.6}.signal-level-cost{display:grid;grid-template-columns:1fr auto;gap:8px;margin:17px 0;padding:12px 14px;border:1px solid #ffffff12;border-radius:12px;background:#ffffff05;color:#aab3c8;font-size:12px}.signal-level-cost strong{color:#fff;text-align:right}.signal-search-buttons{display:flex;flex-wrap:wrap;gap:9px}.signal-search-buttons button,.signal-modal-next{min-height:44px;padding:10px 17px;border:0;border-radius:11px;background:linear-gradient(120deg,#9876ff,#5a7bff);color:#fff;font-weight:800;cursor:pointer;box-shadow:0 8px 22px #625cff2b}.signal-search-buttons button:hover,.signal-modal-next:hover{filter:brightness(1.12)}.signal-search-buttons button:disabled{opacity:.5;cursor:not-allowed}.signal-prizes-details{margin-top:20px;border-top:1px solid #ffffff12}.signal-prizes-details summary{padding:15px 0 4px;color:#d8c6ff;font-size:13px;font-weight:750;cursor:pointer}.signal-prize-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:14px}.signal-prize-card{display:flex;min-width:0;align-items:center;gap:10px;padding:10px;border:1px solid #ffffff19;border-radius:12px;background:#ffffff05;color:#f5f7fb;text-align:left;cursor:pointer;transition:transform .16s ease,border-color .16s ease}.signal-prize-card:hover,.signal-prize-card:focus-visible{transform:translateY(-2px);border-color:#8ecfff;outline:2px solid #8ecfff33;outline-offset:1px}.signal-prize-card.epic{border-color:#d4a0ff66;background:linear-gradient(130deg,#a45adb14,#ffffff05)}.signal-prize-card.rainbow-prize{border-color:#ff92e988;box-shadow:inset 0 0 18px #f0a8c611}.signal-reward-art{display:grid;width:56px;height:44px;flex:none;place-items:center;overflow:hidden;border:1px solid #ffffff24;border-radius:9px;background:linear-gradient(145deg,#263858,#111827);font-size:23px}.signal-reward-art.rainbow-background{background-size:300% 300%;animation:signal-rainbow 5s linear infinite}    .outline-art{padding:8px;background:#111827}.outline-art i{display:block;width:100%;height:100%;border-radius:7px}.outline-art.rainbow-outline-art i{animation:signal-rainbow 5s linear infinite}.signal-prize-info{display:block;min-width:0;flex:1}.signal-prize-info strong,.signal-prize-info small{display:block;overflow:hidden;text-overflow:ellipsis}.signal-prize-info strong{font-size:12px}.signal-prize-info small{margin-top:4px;color:#9da9c0;font-size:10px;line-height:1.4}.signal-prize-open{color:#d1b3ff;font-size:11px;font-weight:800}.signal-featured .outline-art{width:72px;height:58px}.signal-feedback{min-height:22px;margin-top:12px;color:#9cf0cf;font-size:13px;line-height:1.5}.signal-feedback.error{color:#ff9caa}.signal-results{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-top:14px}.signal-results[hidden]{display:none}.signal-result{padding:11px;border:1px solid #73c9ec44;border-radius:11px;background:linear-gradient(145deg,#14324a,#0c1423);font-size:11px;line-height:1.5;overflow-wrap:anywhere}.signal-result.epic{border-color:#d8a4ff88;background:linear-gradient(145deg,#42244f,#161326)}.signal-return{display:inline-block;margin-top:18px;color:#cbbaff;text-decoration:none;font-size:12px}.signal-dialog{width:min(720px,calc(100% - 24px));max-width:none;max-height:min(850px,calc(100% - 24px));padding:0;overflow:auto;border:1px solid #d2a2ff77;border-radius:22px;background:#0b0d17;color:#f5f7fb;box-shadow:0 30px 110px #000d}.signal-dialog::backdrop{background:#03040bcc;backdrop-filter:blur(7px)}.signal-dialog-inner{position:relative;min-height:440px;padding:clamp(18px,5vw,32px);background:radial-gradient(ellipse at 50% 15%,#7251a055,transparent 58%),radial-gradient(circle at 15% 80%,#3b81a52b,transparent 35%),linear-gradient(145deg,#101525,#090b13 70%)}.signal-dialog-inner:before{position:absolute;inset:12% 18%;border:1px solid #d8b7ff26;border-radius:50%;box-shadow:0 0 60px #a883ff1c,0 0 140px #748aff12;content:"";pointer-events:none}.signal-dialog-top{position:relative;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:12px}.signal-dialog-top small{color:#d6bbff;font-size:10px;font-weight:850;letter-spacing:.2em}.signal-dialog-close{display:grid;width:38px;height:38px;place-items:center;border:1px solid #ffffff2a;border-radius:11px;background:#ffffff0b;color:#fff;font-size:22px;cursor:pointer}.signal-presentation-wrap{position:relative;z-index:1;display:grid;min-height:330px;place-items:center;perspective:1200px;overflow:hidden}.signal-3d-card{position:relative;display:flex;width:min(380px,100%);min-height:270px;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;border:1px solid #8fd7ff88;border-radius:20px;background:linear-gradient(145deg,#173752,#111727 68%);text-align:center;transform-style:preserve-3d;box-shadow:0 24px 70px #0009,0 0 38px #54c9ff24;animation:signal-card-camera 4.8s ease-in-out infinite}.signal-3d-card.epic{border-color:#dba7ff;background:linear-gradient(145deg,#4f2b68,#171326 72%);box-shadow:0 24px 70px #0009,0 0 50px #d8a4ff44}.signal-3d-card.rainbow-bg{background:linear-gradient(130deg,#ff1744,#ff9100,#ffea00,#00e676,#00b0ff,#651fff,#ff1744);background-size:350% 350%;animation:signal-card-camera 4.8s ease-in-out infinite,signal-rainbow 6s linear infinite}.signal-3d-card.rainbow-outline{border:3px solid transparent;background:linear-gradient(145deg,#161b2b,#10131e) padding-box,linear-gradient(90deg,#ff1744,#ff9100,#ffea00,#00e676,#00b0ff,#651fff,#ff1744) border-box;background-size:100% 100%,300% 100%;animation:signal-card-camera 4.8s ease-in-out infinite,signal-rainbow 5s linear infinite}.signal-card-icon{display:grid;width:78px;height:78px;place-items:center;border:1px solid #ffffff38;border-radius:22px;background:#ffffff14;font-size:38px;box-shadow:0 12px 30px #0004;transform:translateZ(38px)}.signal-3d-card h2{max-width:100%;margin:0;font-size:clamp(22px,5vw,30px);text-shadow:0 3px 20px #0008;transform:translateZ(30px)}.signal-3d-card p{max-width:320px;margin:0;color:#e0e4ef;font-size:13px;line-height:1.5;transform:translateZ(22px)}.signal-card-rarity{padding:6px 10px;border:1px solid #ffffff44;border-radius:20px;background:#090b1688;color:#fff;font-size:10px;font-weight:850;letter-spacing:.14em;text-transform:uppercase;transform:translateZ(44px)}.signal-modal-footer{position:relative;z-index:2;display:flex;justify-content:center;gap:10px}.signal-modal-next[hidden]{display:none}.signal-modal-footer .signal-feedback{margin:0;text-align:center}.signal-dialog-results{position:relative;z-index:2;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}.signal-dialog-results[hidden]{display:none}.signal-dialog-results .signal-result{text-align:left}@keyframes signal-card-camera{0%,100%{transform:rotateY(-15deg) rotateX(7deg) translateY(0)}35%{transform:rotateY(12deg) rotateX(-3deg) translateY(-7px)}68%{transform:rotateY(20deg) rotateX(5deg) translateY(2px)}}@keyframes signal-rainbow{to{background-position:100% 50%}}@media(prefers-reduced-motion:reduce){.signal-reward-art.rainbow-background,.signal-3d-card{animation:none}}@media(max-width:700px){body{padding:15px}.signal-featured,.signal-level-picker{grid-template-columns:1fr}.signal-prize-grid{grid-template-columns:1fr}.signal-results,.signal-dialog-results{grid-template-columns:repeat(2,minmax(0,1fr))}.signal-dialog-inner{min-height:400px}.signal-presentation-wrap{min-height:285px}.signal-3d-card{min-height:240px}}@media(max-width:420px){.signal-level-cost{font-size:11px}.signal-search-buttons button{flex:1}.signal-results,.signal-dialog-results{grid-template-columns:1fr 1fr}.signal-dialog-results .signal-result{padding:8px;font-size:10px}}
@@ -3524,20 +3524,15 @@ function renderSignalSearch(data) {
     .signal-featured-empty{grid-column:1/-1;margin:0;padding:14px;border:1px dashed #ffffff2b;border-radius:12px;color:#aab3c8;font-size:12px}
     .signal-prize-rarity{margin-top:16px}
     .signal-prize-rarity h3{margin:0;color:#d8c6ff;font-size:13px}
-    .signal-admin-settings{position:relative;z-index:1;display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:18px;padding:13px;border:1px solid #ffffff24;border-radius:12px;background:#05091466;color:#d0d5e5;font-size:12px}
-    .signal-admin-settings label{display:flex;align-items:center;gap:7px}
-    .signal-admin-settings button{padding:8px 12px;border:0;border-radius:8px;background:#7258bd;color:#fff;font-weight:750;cursor:pointer}
-    .signal-admin-settings span{color:#9cf0cf}
   </style></head><body><main class="signal-page">
     <nav class="signal-topbar"><a href="${profileLink}">← Painel local</a><span>${escapeHtml(data.groupName)} · ${escapeHtml(data.platform)}</span></nav>
     <header class="signal-hero"><span class="signal-eyebrow">TRANSMISSÃO DE SINAIS</span><h1>Busca de Sinais</h1><p>Escolha um nível, faça uma busca x1 ou x10 e revele os prêmios disponíveis.</p>
-      <div class="signal-balance"><span>Carteira: <strong id="signalWalletBalance">${currency(data.account.balance)}</strong></span><span>Garantias independentes por nível</span></div>
+      <div class="signal-balance"><span>Carteira: <strong id="signalWalletBalance">${currency(data.account.balance)}</strong></span><span>Monocromos: <strong id="signalMonochromes">${Number(data.signalSearch?.monochromes) || Number(data.account.monochromes) || 0}</strong></span><span>Garantias independentes por nível</span></div>
       <div class="signal-featured" aria-label="Prêmios em destaque">
         ${specializedFeaturedMarkup}${localFeaturedMarkup}
       </div>
-      ${searchSettingsMarkup}
     </header>
-    <header class="signal-section-title"><h2>Escolha sua busca</h2><p>O pagamento é descontado da carteira; o saldo do cofre não é utilizado.</p></header>
+    <header class="signal-section-title"><h2>Escolha sua busca</h2><p>Na Busca Especializada, Monocromos disponíveis pagam uma busca cada; o restante é descontado da carteira. A Busca Local continua sendo paga em SatCoins. O saldo do cofre não é utilizado.</p></header>
     <div class="signal-wallet">Saldo disponível para esta busca: <strong id="signalAvailableBalance">${currency(data.account.balance)}</strong></div>
     <div class="signal-level-picker" role="tablist" aria-label="Nível da busca">
       <button class="signal-level-tab" type="button" role="tab" aria-selected="true" data-signal-level-tab="especializada">Busca Especializada <span>${currency(economy.SIGNAL_SEARCH_LEVELS.especializada.price)}</span></button>
@@ -3686,6 +3681,8 @@ function renderSignalSearch(data) {
       const response=await fetch("/api/account/local/signal-search",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({platform:localContext.platform,groupId:localContext.groupId,level,quantity})});
       const result=await response.json();
       if(!response.ok)throw new Error(result.error||"Não foi possível fazer esta busca.");
+      if(result.monochromes!==undefined)document.getElementById("signalMonochromes").textContent=String(result.monochromes);
+      if(result.balance!==undefined){document.getElementById("signalWalletBalance").textContent=result.balance;document.getElementById("signalAvailableBalance").textContent=result.balance}
       return result;
     }
     function showSignalError(message){
@@ -3715,7 +3712,7 @@ function renderSignalSearch(data) {
       characterImage.hidden=reward.type!=="character";
       icon.hidden=reward.type==="character";
       art.classList.toggle("has-character",reward.type==="character");
-      icon.textContent=reward.type==="bundle"?"❄":reward.type==="background"?"▧":reward.type==="outline"?"◫":reward.type==="money"?"💷":reward.type==="market"?"📦":"↻";
+      icon.textContent=reward.type==="bundle"?"❄":reward.type==="background"?"▧":reward.type==="outline"?"◫":reward.type==="money"?"💷":reward.type==="market"?"📦":reward.itemKey==="monocromo"?"🎟️":"↻";
       if(reward.type==="character"){
         characterImage.src="/api/rpg/characters/"+reward.characterId+"/image";
         characterImage.onerror=()=>{characterImage.hidden=true;icon.hidden=false;art.classList.remove("has-character");icon.textContent="🧙"};
@@ -3769,24 +3766,6 @@ function renderSignalSearch(data) {
       document.querySelectorAll("[data-signal-level-tab]").forEach(tab=>tab.setAttribute("aria-selected",String(tab===button)));
       document.querySelectorAll("[data-signal-level-card]").forEach(card=>card.hidden=card.dataset.signalLevelCard!==button.dataset.signalLevelTab);
     }));
-    const specializedSignalEnabled=document.getElementById("specializedSignalEnabled");
-    const saveSpecializedSignalEnabled=document.getElementById("saveSpecializedSignalEnabled");
-    if(specializedSignalEnabled&&saveSpecializedSignalEnabled){
-      saveSpecializedSignalEnabled.addEventListener("click",async()=>{
-        const feedback=document.getElementById("specializedSignalSettingFeedback");
-        saveSpecializedSignalEnabled.disabled=true;
-        feedback.textContent="Salvando...";
-        try{
-          const response=await fetch("/api/account/local/signal-search",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({platform:localContext.platform,groupId:localContext.groupId,action:"set-specialized-enabled",enabled:specializedSignalEnabled.checked})});
-          const result=await response.json();
-          if(!response.ok)throw new Error(result.error||"Não foi possível salvar a configuração.");
-          window.location.reload();
-        }catch(error){
-          feedback.textContent=error.message||"Não foi possível salvar a configuração.";
-          saveSpecializedSignalEnabled.disabled=false;
-        }
-      });
-    }
     async function playSignalAudio(type){
       const audio=document.getElementById(type==="epic"?"epicSignalAudio":"normalSignalAudio");
       try{
@@ -3896,7 +3875,13 @@ function renderSignalSearch(data) {
     document.querySelectorAll("[data-signal-level]").forEach(button=>button.addEventListener("click",async()=>{
       const level=button.dataset.signalLevel,quantity=Number(button.dataset.signalQuantity),price=localContext.levels[level];
       const levelName=level==="local"?"Local":"Especializada";
-      if(!window.confirm("Fazer "+(quantity===10?"dez buscas":"uma busca")+" "+levelName+" por "+((price*quantity)/100).toFixed(2)+" SatCoins? O pagamento sai da carteira, não do cofre."))return;
+      const availableMonochromes=Number(document.getElementById("signalMonochromes").textContent)||0;
+      const monochromesUsed=level==="especializada"?Math.min(availableMonochromes,quantity):0;
+      const satCoinsCost=price*(quantity-monochromesUsed);
+      const paymentSummary=monochromesUsed
+        ? "usar "+monochromesUsed+" Monocromo(s) e pagar "+(satCoinsCost/100).toFixed(2)+" SatCoins"
+        : "pagar "+(satCoinsCost/100).toFixed(2)+" SatCoins";
+      if(!window.confirm("Fazer "+(quantity===10?"dez buscas":"uma busca")+" "+levelName+", "+paymentSummary+"? O pagamento sai da carteira, não do cofre."))return;
       const buttons=[...document.querySelectorAll("[data-signal-level]")];
       buttons.forEach(item=>item.disabled=true);
       const feedback=document.getElementById("signalSearchFeedback");
@@ -3958,7 +3943,10 @@ function renderSignalSearch(data) {
           progress="Busca concluída. Épico garantido em até "+state.pullsUntilEpic+" busca(s).";
           if(state.pullsUntilWorkReset!==null)progress+=" Reset de trabalho em até "+state.pullsUntilWorkReset+" busca(s).";
         }
-        feedback.textContent=progress+audioNotice;
+        const paymentNotice=result.monochromesUsed
+          ? " · "+result.monochromesUsed+" Monocromo(s) usados · Pago em SatCoins: "+result.price
+          : " · Pago em SatCoins: "+result.price;
+        feedback.textContent=progress+paymentNotice+audioNotice;
         if(audioNotice)feedback.classList.add("error");
       }catch(error){feedback.textContent="";feedback.classList.remove("error");showSignalError(error.message||"Não foi possível fazer esta busca.")}
       finally{buttons.forEach(item=>item.disabled=false)}
@@ -4364,13 +4352,13 @@ function renderShopCatalog(data, shopType) {
   const groups = new Map();
   for (const item of items) {
     const category = botShop
-      ? item.product ? "Proteção" : "Resets"
+      ? item.key === "monocromo" ? "Busca" : item.product ? "Proteção" : "Resets"
       : String(item.category || "Geral").trim() || "Geral";
     if (!groups.has(category)) groups.set(category, []);
     groups.get(category).push(item);
   }
   const notice = botShop
-    ? "Compre resets e itens de proteção diretamente pelo painel. Resets só podem ser comprados quando o limite diário da atividade acabar."
+    ? "Compre resets, itens de proteção e Monocromos diretamente pelo painel. Resets só podem ser comprados quando o limite diário da atividade acabar."
     : data.store.notice;
   const rarityLabels = {
     [economy.ITEM_RARITY.COMMON]: "Comum",
@@ -4391,7 +4379,7 @@ function renderShopCatalog(data, shopType) {
   </style></head><body><main class="catalog-page">
     <nav class="catalog-topbar"><a href="/painel-local?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">← Voltar ao perfil</a></nav>
     <header class="catalog-hero"><h1>${botShop ? "🛒 " : "🏪 "}${escapeHtml(title)}</h1><p>${escapeHtml(notice)}</p></header>
-    <div class="catalog-balance"><span>Seu saldo local</span><strong id="shopBalance">${escapeHtml(economy.formatMoney(data.balance))}</strong></div>
+    <div class="catalog-balance"><span>Seu saldo local</span><strong id="shopBalance">${escapeHtml(economy.formatMoney(data.balance))}</strong>${botShop ? `<span>Monocromos: <strong id="shopMonochromes">${Number(data.account?.monochromes) || 0}</strong></span>` : ""}</div>
     ${items.length ? [...groups].map(([category, entries]) => `
       <section class="catalog-category"><h2>${escapeHtml(category)}</h2>
         <div class="catalog-items">${entries.map(item => {
@@ -4476,15 +4464,16 @@ function renderShopCatalog(data, shopType) {
           const message="Pedido #"+result.orderId+" criado para "+result.itemName+". A equipe fará a entrega manualmente. Saldo atual: "+result.balance;
           showShopFeedback(message,false);showPurchaseResult("Compra concluída",message,false);
         }else{
+          if(result.monochromes!==undefined&&document.getElementById("shopMonochromes"))document.getElementById("shopMonochromes").textContent=String(result.monochromes);
           if(result.itemKey==="shield")replacePurchaseButton(button,"Escudo ativo ("+result.shieldCharges+")");
-          else {
+          else if(result.itemKey!=="monocromo") {
             replacePurchaseButton(button,"Comprado hoje");
             document.querySelectorAll("[data-shop-purchase]").forEach(availableButton=>{
               const key=availableButton.dataset.shopPurchase;
               if(key==="all"||result.itemKey==="all")replacePurchaseButton(availableButton,"Indisponível hoje");
             });
           }
-          const message=result.itemName+" comprado por "+result.price+". Saldo atual: "+result.balance;
+          const message=result.itemName+" comprado por "+result.price+". Saldo atual: "+result.balance+(result.monochromes!==undefined?" · Monocromos: "+result.monochromes:"");
           showShopFeedback(message,false);showPurchaseResult("Compra concluída",message,false);
         }
       }catch(error){showShopFeedback(error.message,true);showPurchaseResult("Compra recusada",error.message,true)}
@@ -10534,7 +10523,8 @@ function start(options = {}) {
               itemName: result.item.name,
               itemKey: result.item.key,
               price: economy.formatMoney(result.item.price),
-              shieldCharges: result.shieldCharges || 0
+              shieldCharges: result.shieldCharges || 0,
+              monochromes: Number(result.monochromes) || 0
             });
             return;
           }
@@ -10601,31 +10591,6 @@ function start(options = {}) {
 
           if (requestUrl.pathname === "/api/account/local/signal-search") {
             const message = getLocalGroupMessage(platform, groupId, String(platformAccount.platformId));
-            if (payload?.action === "set-specialized-enabled") {
-              if (typeof payload.enabled !== "boolean") {
-                sendJson(response, 400, { error: "O estado da Busca Especializada informado é inválido." });
-                return;
-              }
-              const permissionSnapshot = await getPlatformAdminSnapshot(platform, groupId, String(platformAccount.platformId));
-              if (!permissionSnapshot.canManage) {
-                sendJson(response, 403, { error: "Somente administradores deste grupo ou servidor podem alterar esta configuração." });
-                return;
-              }
-              const current = economy.getLocalSignalSearch(message);
-              const updated = economy.updateLocalSignalSearchDraft(message, {
-                enabled: current.enabled,
-                specializedEnabled: payload.enabled,
-                price: current.price,
-                tiers: current.tiers,
-                featured: current.featured
-              });
-              if (!updated) {
-                sendJson(response, 400, { error: "Não foi possível salvar a configuração atual da Busca de Sinais." });
-                return;
-              }
-              sendJson(response, 200, { success: true, specializedEnabled: updated.specializedEnabled });
-              return;
-            }
             const level = typeof payload?.level === "string" ? payload.level : "";
             const quantity = payload?.quantity;
             const isLocalSearch = level === "local";
@@ -10643,7 +10608,7 @@ function start(options = {}) {
               : await economy.searchSignals(message, level, quantity);
             if (!result.searched) {
               const errors = {
-                "insufficient-balance": `Saldo insuficiente. Esta busca custa ${economy.formatMoney(result.price)} e sua carteira tem ${economy.formatMoney(result.balance)}. O saldo do cofre não pode ser usado.`,
+                "insufficient-balance": `Saldo insuficiente. Após usar ${Number(result.monochromesUsed) || 0} Monocromo(s), faltam ${economy.formatMoney(result.price)} e sua carteira tem ${economy.formatMoney(result.balance)}. O saldo do cofre não pode ser usado.`,
                 "invalid-level": "Nível de busca inválido.",
                 "invalid-quantity": "Quantidade de buscas inválida.",
                 disabled: isLocalSearch
@@ -10660,6 +10625,9 @@ function start(options = {}) {
               success: true,
               balance: economy.formatMoney(result.balance),
               totalBalance: economy.formatMoney(totalBalance),
+              monochromes: economy.getSignalSearchState(message).monochromes,
+              monochromesUsed: Number(result.monochromesUsed) || 0,
+              price: economy.formatMoney(result.price),
               rewards: result.rewards.map(reward => ({
                 ...reward,
                 amountFormatted: reward.type === "money" ? economy.formatMoney(reward.amount) : undefined

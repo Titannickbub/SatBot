@@ -191,7 +191,7 @@ async function addMessageXp(message) {
     const after = levelForXp(user.xp);
     save(message, data);
     const reward = after.level > before.level
-        ? require("./economy").rewardLevelUp(message, after.level)
+        ? require("./economy").rewardLevelUp(message, after.level, after.level - before.level)
         : null;
     await grantRpgAscension(message, before.level, after.level);
     return {
@@ -223,7 +223,7 @@ async function addActivityXp(message, activity, result) {
         levelUp: after.level > before.level,
         level: after.level,
         reward: after.level > before.level
-            ? economy.rewardLevelUp(message, after.level)
+            ? economy.rewardLevelUp(message, after.level, after.level - before.level)
             : null
     };
     if (outcome.levelUp) await notifyLevelUp(message, outcome.level, data.levelUp, outcome.reward);
@@ -272,7 +272,7 @@ async function addRewardXp(message, amount, rewardId) {
 
     const levelUps = Math.max(0, progress.level - previousLevel);
     const reward = levelUps
-        ? require("./economy").rewardLevelUp(message, progress.level)
+        ? require("./economy").rewardLevelUp(message, progress.level, levelUps)
         : null;
     await grantRpgAscension(message, previousLevel, progress.level);
     return {
@@ -294,7 +294,14 @@ async function notifyLevelUp(message, level, config, reward = null) {
     const chatId = config.chatId || message.chatId;
     const threadId = config.chatId ? config.threadId : message.threadId;
     const name = message.displayName || message.username || message.name || message.userId;
-    const rewardText = reward ? `\n💷 Recompensa: ${economy.formatMoney(reward.amount)}` : "";
+    const rewardLines = [];
+    if (reward) {
+        rewardLines.push(`💷 Recompensa: ${economy.formatMoney(reward.amount)}`);
+        if (reward.monochromesGranted > 0) {
+            rewardLines.push(`🎟️ Monocromos de Busca Especializada: +${reward.monochromesGranted} (total: ${reward.monochromes})`);
+        }
+    }
+    const rewardText = rewardLines.length ? `\n${rewardLines.join("\n")}` : "";
     let text;
     let options;
     if (message.platform === "discord") {

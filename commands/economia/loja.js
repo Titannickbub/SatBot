@@ -12,7 +12,8 @@ const ITEM_EMOJIS = {
     transfer: "💸",
     robbery: "🥷",
     all: "🔄",
-    shield: "🛡️"
+    shield: "🛡️",
+    monocromo: "🎟️"
 };
 
 const RARITY_LABELS = {
@@ -27,7 +28,7 @@ module.exports = {
     name: "loja",
     aliases: ["shop", "store"],
     category: "economia/loja",
-    description: `🛒 Exibe o catálogo de itens e resets disponíveis para compra com satcoins na economia local.
+    description: `🛒 Exibe o catálogo de itens, resets e Monocromos disponíveis para compra com SatCoins na economia local.
 
 📝 1. Consulte os itens disponíveis e seus preços:
 {prefix}loja
@@ -51,6 +52,7 @@ O bot lista todos os resets (trabalho, pesca, mineração, roubo, cassino) e ite
             "⏳ Resets só podem ser comprados quando o limite correspondente acabar.",
             "🔄 O reset todos exige que trabalho, pesca, mineração e roubo estejam no limite.",
             "🛡️ O escudo exige saldo mínimo de 500,00💷 e só pode ser comprado sem outro escudo ativo.",
+            "🎟️ Cada Monocromo custa o mesmo que uma Busca Especializada e paga uma busca.",
             `🎨 Cosméticos de perfil: consulte fundos, outlines, círculos e efeitos com ${prefix}cosmeticos.`
         ];
 

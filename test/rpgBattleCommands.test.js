@@ -39,6 +39,31 @@ test("battle commands are registered separately and challenge targets support me
     }), "@target");
 });
 
+test("admin RPG command cancels all current group battles and requires admin access", async () => {
+    const command = require("../commands/adm/rpg/cancelar_batalhas");
+    let cancellations = 0;
+    const message = {
+        sender: { isAdmin: true },
+        functions: {
+            rpgBattle: {
+                cancelAllInGroup() {
+                    cancellations += 1;
+                    return { challenges: 2, battles: 1 };
+                }
+            }
+        },
+        reply: async payload => payload
+    };
+
+    const result = await command.execute(message);
+    assert.match(result.text, /2 desafio\(s\) e 1 batalha\(s\) encerrados/);
+    assert.equal(cancellations, 1);
+
+    message.sender.isAdmin = false;
+    assert.match((await command.execute(message)).text, /Apenas administradores/);
+    assert.equal(cancellations, 1);
+});
+
 test("challenge payloads include the challenge banner and platform-specific formatting and controls", async () => {
     const challenge = {
         id: "challenge-1",
@@ -197,7 +222,11 @@ test("battle payload marks and mentions the player whose turn it is per platform
     assert.equal(Buffer.isBuffer(whatsapp.image), true);
     assert.match(whatsapp.caption, /Vez de @123456/);
     assert.match(whatsapp.caption, /\*📜 Ações da rodada\*/);
-    assert.match(whatsapp.caption, /\*⚔️ Golpes disponíveis\*/);
+    assert.match(whatsapp.caption, /\*🔢 Ações disponíveis\*/);
+    assert.match(whatsapp.caption, /1\. ⚔️ Corte de vento \(ID 7\)/);
+    assert.match(whatsapp.caption, /0\. 🏳️ Desistir da batalha/);
+    assert.match(whatsapp.caption, /apenas quem está na vez pode agir/);
+    assert.match(whatsapp.caption, /ataque <nome ou id>/);
     assert.match(whatsapp.caption, /🔷 Mana: 3/);
     assert.match(whatsapp.caption, /✨ Fighter atingiu Target/);
     assert.deepEqual(whatsapp.mentions, ["123456@s.whatsapp.net"]);
@@ -228,6 +257,97 @@ test("battle payload marks and mentions the player whose turn it is per platform
         assert.equal(sent[3].embed.image.url, "attachment://batalha-battle-1.png");
     } finally {
         global.platformRegistry = previousRegistry;
+    }
+});
+
+test("WhatsApp numeric battle input uses the selected action and ignores messages outside the player's turn", async () => {
+    let attack;
+    const battle = {
+        id: "battle-numeric",
+        players: [{ name: "Player One", platformId: "123@s.whatsapp.net" }]
+    };
+    const message = {
+        platform: "whatsapp",
+        chatId: "group-1@g.us",
+        chatType: "group",
+        isPrivate: false,
+        userId: "123@s.whatsapp.net",
+        text: "1",
+        raw: { groupId: "group-1@g.us" },
+        functions: {
+            centralAccounts: {
+                findByPlatform: (_platform, id) => ({ id: `central-${id}`, name: "Player One" })
+            },
+            rpgBattle: {
+                getBattleForPlayer: () => battle,
+                getTurnState: () => ({
+                    actor: { player: { centralId: "central-123@s.whatsapp.net" } },
+                    availableMoves: [{ id: 17 }]
+                }),
+                async attack(input) {
+                    attack = input;
+                    return { expired: true };
+                }
+            }
+        },
+        reply: async payload => payload
+    };
+
+    assert.equal(await commands.handleWhatsAppTurnInput(message), true);
+    assert.deepEqual(attack, {
+        battleId: "battle-numeric",
+        centralId: "central-123@s.whatsapp.net",
+        moveId: 17
+    });
+
+    attack = null;
+    message.userId = "456@s.whatsapp.net";
+    assert.equal(await commands.handleWhatsAppTurnInput(message), false);
+    assert.equal(attack, null);
+});
+
+test("core routes plain WhatsApp numeric messages to the battle handler", async () => {
+    const core = require("../core");
+    const functions = core.getFunctions();
+    const previousHandler = functions.rpgBattleCommands;
+    const previousCentralAccounts = functions.centralAccounts;
+    const previousStartedAt = core.status.startedAt;
+    const previousInitialSetup = core.status.initialSetup;
+    const inputs = [];
+    functions.rpgBattleCommands = {
+        async handleWhatsAppTurnInput(message) {
+            inputs.push(message.text);
+            return true;
+        }
+    };
+    functions.centralAccounts = {
+        async getOrCreateByPlatform() {
+            return { id: "central-player" };
+        }
+    };
+    core.status.startedAt = Date.now();
+    core.status.initialSetup = true;
+
+    try {
+        await core.handleMessage({
+            platform: "whatsapp",
+            chatId: "group-1@g.us",
+            chatType: "group",
+            isPrivate: false,
+            userId: "player@s.whatsapp.net",
+            text: "2",
+            raw: {},
+            reply: async () => {}
+        });
+
+        assert.deepEqual(inputs, ["2"]);
+    } finally {
+        if (previousHandler) functions.rpgBattleCommands = previousHandler;
+        else delete functions.rpgBattleCommands;
+        if (previousCentralAccounts) functions.centralAccounts = previousCentralAccounts;
+        else delete functions.centralAccounts;
+        core.status.startedAt = previousStartedAt;
+        core.status.initialSetup = previousInitialSetup;
     }
 });
 

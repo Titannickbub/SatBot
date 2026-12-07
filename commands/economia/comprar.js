@@ -624,7 +624,9 @@ function getStorePurchaseResultText(result, message) {
         `✅ ${result.item.name} comprado com sucesso!`,
         result.item.key === "shield"
             ? `🛡️ Escudo ativo com ${result.shieldCharges} cargas de proteção.`
-            : "O reset já está ativo.",
+            : result.item.key === "monocromo"
+                ? `🎟️ Monocromos disponíveis: ${result.monochromes}.`
+                : "O reset já está ativo.",
         `Valor pago: ${economy.formatMoney(result.item.price)}`,
         `Saldo atual: ${economy.formatMoney(result.balance)}`
     ].join("\n");
@@ -647,7 +649,8 @@ function getStorePurchaseErrorMessage(reason, message, item) {
         return "⏳ O reset todos só fica disponível quando trabalho, pesca e mineração chegarem ao limite.";
     }
     if (reason === "insufficient_balance") {
-        return `❌ Saldo insuficiente. Você precisa de ${economy.formatMoney(item.price)} para comprar esse reset.`;
+        const purchaseName = item?.key === "monocromo" ? "esse Monocromo" : "esse reset";
+        return `❌ Saldo insuficiente. Você precisa de ${economy.formatMoney(item.price)} para comprar ${purchaseName}.`;
     }
     return "❌ Não foi possível concluir a compra.";
 }
@@ -658,6 +661,7 @@ function getPurchaseConfirmation(item, message) {
         `👤 Comprador: ${getPurchaseBuyer(message)}`,
         `📦 Item: ${item.name}`,
         `💰 Valor: ${economy.formatMoney(item.price)}`,
+        ...(item.key === "monocromo" ? ["🎟️ Cada Monocromo paga uma busca especializada."] : []),
         "",
         "A compra só será concluída após confirmar."
     ].join("\n");

@@ -40,6 +40,20 @@ Administradores configuram o cofre pelos comandos `!configcofre status`, `!confi
 
 No perfil web local, a página inicial mostra a carteira e o cofre. Abra **Meu banco** para consultar as atividades do dia, o extrato de lucros por atividade e realizar transferências ou movimentações do cofre. A página do banco acompanha os cosméticos equipados no perfil. O saldo fica salvo junto à conta da economia do respectivo grupo ou servidor.
 
+### Monocromos
+
+Monocromos são usados na **Busca Especializada**: cada um paga uma busca. Em
+uma busca `x10`, o bot usa até 10 monocromos disponíveis e cobra em SatCoins
+somente as buscas restantes; se faltar saldo para essa parte, nenhum
+monocromo é consumido. A Busca Local continua sendo paga em SatCoins.
+
+Com a Busca Especializada ativada, `!resgatar` concede 1 Monocromo diário
+somente quando a conta ainda não tem nenhum. Cada nível conquistado concede
+mais 1 enquanto a busca estiver ativada, sem limite de saldo. Também é possível
+comprar Monocromos na `!loja` com `!comprar monocromo`; cada unidade custa o
+mesmo que uma busca especializada. O saldo aparece no painel de Busca de
+Sinais, no perfil local e na Loja do Bot.
+
 ---
 
 ## Subcomandos e modos de uso
@@ -105,9 +119,9 @@ Exibe as instruções de uso e opções disponíveis diretamente no chat:
 
 ## Busca de Sinais
 
-Faça buscas com `!buscasinais especializada` ou `!buscasinais local`. Os atalhos `!buscarsinais`, `!buscarsinal` e `!buscasinal` também são aceitos; as formas `!busca_sinais`, `!buscar_sinais`, `!buscar_sinal` e `!busca_sinal` funcionam da mesma maneira. Use o sufixo `x10` para fazer dez tentativas seguidas. Consulte os prêmios possíveis com `!buscasinais itens`; acrescente `especializada` ou `local` para ver somente uma modalidade. Para explicações das modalidades e regras, use `!buscasinais ajuda`. O comando sem argumentos exibe um destaque da Busca Especializada e um da Busca Local. O destaque especializado pode ser um personagem RPG escolhido por superusuário ou, como padrão, o Pacote Congelado Azul. O pacote é épico, não pode ser comprado como pacote e inclui o fundo Grafite, outline e círculo Congelado Azul e efeito Congelado; ao receber o pacote completo novamente, o usuário ganha **250,00 SatCoins**. A Busca Especializada mantém os prêmios e probabilidades atuais e também pode sortear todos os personagens RPG, apresentados por raridade no catálogo. Personagens duplicados concedem **1 ponto de Ascensão**, utilizável para evoluir qualquer personagem naquele grupo. Cada busca envia um banner com o resultado e o saldo atualizado. No painel local, abra **Busca de Sinais** para escolher a modalidade, fazer x1/x10 e consultar os prêmios; clicar em um prêmio abre a prévia animada. O custo da busca x10 é dez vezes o valor unitário, sem desconto.
+Faça buscas com `!buscasinais especializada` ou `!buscasinais local`. Os atalhos `!buscarsinais`, `!buscarsinal` e `!buscasinal` também são aceitos; as formas `!busca_sinais`, `!buscar_sinais`, `!buscar_sinal` e `!busca_sinal` funcionam da mesma maneira. Use o sufixo `x10` para fazer dez tentativas seguidas. Consulte os prêmios possíveis com `!buscasinais itens`; acrescente `especializada` ou `local` para ver somente uma modalidade. Para explicações das modalidades e regras, use `!buscasinais ajuda`. O comando sem argumentos exibe um destaque da Busca Especializada e um da Busca Local. O destaque especializado pode ser um personagem RPG escolhido por superusuário ou, como padrão, o Pacote Congelado Azul. O pacote é épico, não pode ser comprado como pacote e inclui o fundo Grafite, outline e círculo Congelado Azul e efeito Congelado; ao receber o pacote completo novamente, o usuário ganha **250,00 SatCoins**. A Busca Especializada mantém os prêmios e probabilidades atuais e também pode sortear todos os personagens RPG, apresentados por raridade no catálogo. Personagens duplicados concedem **1 ponto de Ascensão**, utilizável para evoluir qualquer personagem naquele grupo. Cada busca envia um banner com o resultado e o saldo atualizado. No painel local, abra **Busca de Sinais** para escolher a modalidade, fazer x1/x10 e consultar os prêmios; clicar em um prêmio abre a prévia animada. Monocromos pagam buscas especializadas antes de descontar da carteira; em `x10`, o bot usa os disponíveis (até 10) e cobra em SatCoins o restante.
 
-- **Especializada:** custa **500,00 satcoins** por tentativa; cada busca tem **55%** de chance de prêmio em dinheiro (20,00–100,00), **20%** de reset e **25%** de prêmio especial (cosmético, pacote ou personagem). Garante um Épico em até **10** buscas. Administradores podem desativá-la por grupo com `!configbuscasinais especializada desativar`; por padrão, ela fica permitida.
+- **Especializada:** custa **500,00 satcoins** por tentativa quando paga em dinheiro; cada busca tem **55%** de chance de prêmio em dinheiro (20,00–100,00), **20%** de reset e **25%** de prêmio especial (cosmético, pacote ou personagem). Garante um Épico em até **10** buscas. Administradores podem desativá-la por grupo com `!configbuscasinais especializada desativar`; por padrão, ela fica permitida. Um Monocromo cobre uma busca; `x10` combina o saldo de Monocromos com SatCoins.
 
 Personagens RPG só aparecem nas listas de prêmios e podem ser sorteados enquanto o RPG estiver ativado no grupo ou servidor (`!rpgconfig ativar`). Desativar o RPG não apaga as configurações de personagens da Busca Local.
 

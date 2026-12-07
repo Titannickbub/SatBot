@@ -379,7 +379,10 @@ async function renderResultBanner(result, cosmetics) {
     const state = result.level === "local"
         ? result.state
         : result.state.levels[result.level];
-    const subtitle = `${level.label} · ${isBatch ? "10 sinais" : "1 sinal"} · Custo ${formatBannerMoney(result.price)}`;
+    const payment = result.monochromesUsed
+        ? `${result.monochromesUsed} Monocromo(s) · ${formatBannerMoney(result.price)} em SatCoins`
+        : `Custo ${formatBannerMoney(result.price)}`;
+    const subtitle = `${level.label} · ${isBatch ? "10 sinais" : "1 sinal"} · ${payment}`;
     const characterIds = [...new Set(result.rewards
         .filter(reward => reward.type === "character")
         .map(reward => reward.characterId))];

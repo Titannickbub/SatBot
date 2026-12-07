@@ -87,6 +87,7 @@ Exibe um extrato com ganhos e gastos líquidos do dia e o total:
 O extrato pode incluir resgate diário, trabalho, pesca, mineração, cassino,
 transferências, roubos, loja, Busca de Sinais e imposto do cofre. Aliases:
 `!ganhos`, `!lucrodiario`, `!lucro-diario` e `!media`.
+Cada atividade aparece com um emoji para facilitar a leitura.
 
 ## 🎁 Busca de Sinais
 
@@ -117,13 +118,15 @@ Para executar dez buscas de uma vez, acrescente `x10`:
 
 - **Especializada:** no padrão atual custa `500,00💷` por busca e pode dar
   SatCoins, um reset, cosmético, pacote ou personagem RPG. Personagem repetido
-  concede 1 ponto de Ascensão.
+  concede 1 ponto de Ascensão. Cada Monocromo paga uma busca; em `x10`, os
+  disponíveis (até 10) são usados primeiro e o restante é cobrado em SatCoins.
 - **Local:** usa o preço e o catálogo definidos pelos administradores daquele
   grupo ou servidor. Se não estiver configurada e ativada, não será possível
   usá-la.
 
-O custo de `x10` é dez vezes o valor de uma busca, sem desconto. O pagamento
-sai da carteira, não do cofre. A ajuda e o catálogo informam os valores,
+Sem Monocromos, o custo de `x10` é dez vezes o valor de uma busca. O pagamento
+em SatCoins sai da carteira, não do cofre; a Busca Local continua usando apenas
+SatCoins. A ajuda e o catálogo informam os valores,
 prêmios e garantias em vigor. Aliases incluem `!busca`, `!sinais`,
 `!buscar` e `!buscarsinais`; `!buscasinais` sem argumentos mostra os destaques.
 
@@ -199,6 +202,19 @@ Resgata uma vez por dia a recompensa gratuita, creditada na sua carteira:
 ```
 
 O valor atual é `20,00💷`. Aliases: `!daily`, `!diario` e `!diária`.
+Com a Busca Especializada ativa, o resgate também concede 1 Monocromo se você
+ainda não tiver nenhum.
+
+### `!tarefas` — acompanhar limites diários
+
+Mostra quanto resta de cada atividade diária e o tempo até o próximo reset:
+
+```text
+!tarefas
+!trabalhos
+```
+
+O reset acontece à meia-noite no horário local do servidor.
 
 ### `!trabalhar` — salário por trabalho aleatório
 
@@ -281,12 +297,14 @@ Use a posição ou o nome do item com `!comprar`. Por exemplo:
 !comprar 1
 !comprar resetar trabalho
 !comprar escudo
+!comprar monocromo
 ```
 
 Os resets só podem ser comprados quando o limite da atividade correspondente
 acabou. O reset geral depende de as atividades exigidas estarem no limite. O
 escudo exige o saldo mínimo e não pode ser comprado enquanto outro estiver
-ativo.
+ativo. Um Monocromo custa o mesmo que uma Busca Especializada e aparece no
+painel web junto ao saldo da Loja do Bot e da Busca de Sinais.
 
 ### `!loja2` — mercado configurado pelos administradores
 
@@ -335,6 +353,7 @@ ao mercado local).
 | `!cofre` | Economia | Consulta o cofre e deposita ou saca |
 | `!transferir` | Economia | Envia SatCoins a outro membro |
 | `!lucro` | Economia | Consulta o extrato líquido do dia |
+| `!tarefas` | Economia/Trabalhos | Consulta os limites e resets diários |
 | `!buscasinais` | Economia | Busca prêmios em três modalidades |
 | `!cosmeticos` | Economia | Consulta, compra e equipa cosméticos |
 | `!escudo` | Economia | Consulta as cargas do escudo anti-roubo |

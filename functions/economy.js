@@ -42,6 +42,7 @@ const LEVEL_UP_REWARD_BASE = 1500;
 const COMMUNITY_STORE_DEFAULT_TITLE = "🛍️ LOJA LOCAL";
 const COMMUNITY_STORE_DEFAULT_NOTICE = "Itens especiais disponíveis neste grupo/servidor.";
 const COMMUNITY_STORE_FIRST_ITEM_ID = 1001;
+const MONOCHROME_STORE_KEY = "monocromo";
 const SIGNAL_SEARCH_LEVELS = Object.freeze({
     especializada: Object.freeze({
         label: "Especializada",
@@ -79,7 +80,8 @@ const STORE_ITEMS = [
     { key: "transfer", name: "resetar transferência", aliases: ["transferencia", "transferência", "transferir", "transfer"], price: 10000, rarity: itemRarity.COMMON, date: "transferDate", count: "transferCount", max: MAX_TRANSFERS_PER_DAY },
     { key: "robbery", name: "resetar roubo", aliases: ["roubo", "roubar", "robbery"], price: STORE_ROBBERY_PRICE, rarity: itemRarity.COMMON, date: "robberyDate", count: "robberyCount", max: MAX_ROBBERIES_PER_DAY },
     { key: "all", name: "resetar todos", aliases: ["todos", "all"], price: 62000, rarity: itemRarity.EPIC },
-    { key: "shield", name: "escudo anti-roubo", aliases: ["escudo", "shield"], price: STORE_SHIELD_PRICE, rarity: itemRarity.RARE, product: true }
+    { key: "shield", name: "escudo anti-roubo", aliases: ["escudo", "shield"], price: STORE_SHIELD_PRICE, rarity: itemRarity.RARE, product: true },
+    { key: MONOCHROME_STORE_KEY, name: "monocromo", aliases: ["monocromos", "mono", "ticket"], price: SIGNAL_SEARCH_LEVELS.especializada.price, rarity: itemRarity.COMMON, product: true }
 ];
 const DAILY_PROFIT_KEYS = [
     "resgate",
@@ -484,6 +486,13 @@ function isEnabled(message) {
     return loadScope(scope).enabled === true;
 }
 
+function isSpecializedSignalSearchEnabled(message) {
+    const scope = getScope(message);
+    if (!scope) return false;
+    const config = loadScope(scope).communityStore.localSignalSearch;
+    return normalizeLocalSignalSearch(config).specializedEnabled;
+}
+
 function setEnabled(message, enabled) {
     const scope = getScope(message);
     if (!scope) return null;
@@ -556,18 +565,26 @@ function updateVaultConfig(message, updates) {
     return { ...config };
 }
 
-function rewardLevelUp(message, level) {
+function rewardLevelUp(message, level, levelsGained = 1) {
     if (!isEnabled(message)) return null;
     const normalizedLevel = Number(level);
-    if (!Number.isSafeInteger(normalizedLevel) || normalizedLevel < 1) return null;
+    const normalizedLevelsGained = Number(levelsGained);
+    if (!Number.isSafeInteger(normalizedLevel) || normalizedLevel < 1 ||
+        !Number.isSafeInteger(normalizedLevelsGained) || normalizedLevelsGained < 1) return null;
 
     const { account, scope } = getAccount(message);
     const amount = LEVEL_UP_REWARD_BASE * normalizedLevel;
     account.balance += amount;
+    const monochromeGranted = isSpecializedSignalSearchEnabled(message);
+    const monochromesGranted = monochromeGranted ? normalizedLevelsGained : 0;
+    account.monochromes += monochromesGranted;
     saveScope(scope, loadScope(scope));
     return {
         amount,
         balance: account.balance,
+        monochromeGranted,
+        monochromesGranted,
+        monochromes: account.monochromes,
         scope
     };
 }
@@ -589,6 +606,7 @@ function getAccount(message) {
             username: message.username || null,
             balance: 0,
             vaultBalance: 0,
+            monochromes: 0,
             lastClaimDate: null,
             workDate: null,
             workCount: 0,
@@ -678,6 +696,14 @@ function getAccount(message) {
     if (!Object.prototype.hasOwnProperty.call(store.accounts[accountKey], "shieldCharges")) {
         store.accounts[accountKey].shieldCharges = 0;
         saveScope(scope, store);
+    }
+
+    if (!Object.prototype.hasOwnProperty.call(store.accounts[accountKey], "monochromes")) {
+        store.accounts[accountKey].monochromes = 0;
+        saveScope(scope, store);
+    } else if (!Number.isSafeInteger(store.accounts[accountKey].monochromes) ||
+        store.accounts[accountKey].monochromes < 0) {
+        throw new Error("O saldo de monocromos desta conta está inválido.");
     }
 
     if (!Object.prototype.hasOwnProperty.call(store.accounts[accountKey], "vaultBalance")) {
@@ -1377,6 +1403,42 @@ function getDailyProfits(message) {
     };
 }
 
+function getDailyTaskStatuses(message) {
+    const { account } = getAccount(message);
+    const today = getLocalDate();
+    const now = new Date();
+    const resetAt = new Date(now);
+    resetAt.setHours(24, 0, 0, 0);
+    const secondsUntilReset = Math.max(0, Math.ceil((resetAt.getTime() - now.getTime()) / 1000));
+    const tasks = [
+        { key: "resgate", name: "Resgate diário", emoji: "🎁", command: "resgatar", date: account.lastClaimDate, count: account.lastClaimDate === today ? 1 : 0, limit: 1 },
+        { key: "trabalho", name: "Trabalho", emoji: "💼", command: "trabalhar", date: account.workDate, count: account.workCount, limit: MAX_WORKS_PER_DAY },
+        { key: "pesca", name: "Pesca", emoji: "🎣", command: "pescar", date: account.fishingDate, count: account.fishingCount, limit: MAX_WORKS_PER_DAY },
+        { key: "mineracao", name: "Mineração", emoji: "⛏️", command: "minerar", date: account.miningDate, count: account.miningCount, limit: MAX_WORKS_PER_DAY },
+        { key: "cassino", name: "Cassino", emoji: "🎰", command: "cassino", date: account.casinoDate, count: account.casinoCount, limit: MAX_CASINO_PER_DAY },
+        { key: "transferencia", name: "Transferências", emoji: "📤", command: "transferir", date: account.transferDate, count: account.transferCount, limit: MAX_TRANSFERS_PER_DAY },
+        { key: "roubo", name: "Roubos", emoji: "🥷", command: "roubar", date: account.robberyDate, count: account.robberyCount, limit: MAX_ROBBERIES_PER_DAY }
+    ];
+
+    return tasks.map(task => {
+        const used = task.date === today
+            ? Math.min(task.limit, Math.max(0, Math.floor(Number(task.count) || 0)))
+            : 0;
+        const remaining = task.limit - used;
+        return {
+            key: task.key,
+            name: task.name,
+            emoji: task.emoji,
+            command: task.command,
+            used,
+            limit: task.limit,
+            remaining,
+            available: remaining > 0,
+            secondsUntilReset
+        };
+    });
+}
+
 function findAccount(message, identifier) {
     const scope = getScope(message);
     if (!scope || identifier === null || identifier === undefined) {
@@ -1458,6 +1520,8 @@ function claimDaily(message) {
             claimed: false,
             amount: 0,
             balance: account.balance,
+            monochromeGranted: false,
+            monochromes: account.monochromes,
             scope
         };
     }
@@ -1465,12 +1529,17 @@ function claimDaily(message) {
     account.balance += DAILY_REWARD;
     recordDailyProfit(account, "resgate", DAILY_REWARD);
     account.lastClaimDate = today;
+    const monochromeGranted = isSpecializedSignalSearchEnabled(message) &&
+        account.monochromes === 0;
+    if (monochromeGranted) account.monochromes += 1;
     saveScope(scope, loadScope(scope));
 
     return {
         claimed: true,
         amount: DAILY_REWARD,
         balance: account.balance,
+        monochromeGranted,
+        monochromes: account.monochromes,
         scope
     };
 }
@@ -2558,12 +2627,31 @@ function buyStoreItem(message, selection) {
         reason: null,
         item,
         balance: account.balance,
+        monochromes: account.monochromes,
         scope
     };
 
     if (!item) {
         result.reason = "invalid_item";
         return result;
+    }
+
+    if (item.key === MONOCHROME_STORE_KEY) {
+        if (account.balance < item.price) {
+            result.reason = "insufficient_balance";
+            return result;
+        }
+        account.balance -= item.price;
+        account.monochromes += 1;
+        recordDailyProfit(account, "loja", -item.price);
+        saveScope(scope, loadScope(scope));
+        return {
+            ...result,
+            purchased: true,
+            activatesReset: false,
+            balance: account.balance,
+            monochromes: account.monochromes
+        };
     }
 
     if (item.key === "shield") {
@@ -2682,7 +2770,11 @@ function getSignalSearchState(message, userId = message?.userId) {
             pullsUntilEpic: Math.max(0, 10 - progress.pullsSinceEpic)
         }];
     }));
-    return { levels, balance: Number(account?.balance) || 0 };
+    return {
+        levels,
+        balance: Number(account?.balance) || 0,
+        monochromes: Number(account?.monochromes) || 0
+    };
 }
 
 function getDefaultSpecializedSignalSearchHighlight() {
@@ -3006,20 +3098,27 @@ async function searchSignals(message, level, quantity = 1) {
     if (!normalizeLocalSignalSearch(loadScope(scope).communityStore.localSignalSearch).specializedEnabled) {
         return { searched: false, reason: "disabled" };
     }
-    const totalPrice = config.price * quantity;
+    const monochromesUsed = level === "especializada"
+        ? Math.min(account.monochromes, quantity)
+        : 0;
+    const paidSearches = quantity - monochromesUsed;
+    const totalPrice = config.price * paidSearches;
     if (!Number.isSafeInteger(totalPrice) || account.balance < totalPrice) {
         return {
             searched: false,
             reason: "insufficient-balance",
             price: totalPrice,
             balance: account.balance,
+            monochromesUsed,
+            monochromes: account.monochromes,
             scope
         };
     }
 
     const today = getLocalDate();
+    account.monochromes -= monochromesUsed;
     account.balance -= totalPrice;
-    recordDailyProfit(account, "busca", -totalPrice);
+    if (totalPrice > 0) recordDailyProfit(account, "busca", -totalPrice);
     const rewards = [];
     for (let index = 0; index < quantity; index++) {
         const progress = getSignalSearchProgress(account, level);
@@ -3043,8 +3142,11 @@ async function searchSignals(message, level, quantity = 1) {
         level,
         quantity,
         price: totalPrice,
+        fullPrice: config.price * quantity,
+        monochromesUsed,
         rewards,
         balance: account.balance,
+        monochromes: account.monochromes,
         state: getSignalSearchState(message),
         scope
     };
@@ -3114,6 +3216,17 @@ async function awardLocalSignalPrize(message, account, prize, rarity, guarantee,
         };
     }
     if (prize.type === "bot") {
+        if (prize.item.key === MONOCHROME_STORE_KEY) {
+            account.monochromes += 1;
+            return {
+                type: "reset",
+                name: prize.item.name,
+                itemKey: prize.item.key,
+                rarity,
+                isNew: true,
+                guarantee: guarantee || null
+            };
+        }
         const item = prize.item;
         if (item.key === "shield") {
             if (Number(account.shieldCharges) > 0) {
@@ -3446,6 +3559,7 @@ module.exports = {
     updateVaultConfig,
     adjustBalance,
     getDailyProfits,
+    getDailyTaskStatuses,
     findAccount,
     getRanking,
     getScope,

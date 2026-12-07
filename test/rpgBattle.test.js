@@ -430,6 +430,97 @@ test("only one challenge or active battle can occupy a chat at a time", async ()
     }
 });
 
+test("pending challenges expire after one minute and notify the group", async () => {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), "satbot-rpg-challenge-timeout-"));
+    const accounts = makeAccounts();
+    const catalog = makeCatalog();
+    const store = battleModule.createBattleStore({
+        filePath: path.join(directory, "batalhas.json"),
+        challengeTimeoutMs: 20
+    });
+    const previousRegistry = global.platformRegistry;
+    const sentMessages = [];
+    global.platformRegistry = {
+        discord: {
+            async sendText(...args) {
+                sentMessages.push(args);
+            }
+        }
+    };
+    await initializeStore(store, accounts);
+
+    try {
+        await store.setTeam("central-a", [0], catalog, "discord:guild-1");
+        const challenge = store.createChallenge({
+            message: makeMessage("user-a"),
+            centralId: "central-a",
+            centralName: "Alpha",
+            opponentCentralId: "central-b",
+            opponentPlatformId: "user-b",
+            opponentName: "Beta",
+            catalog
+        });
+
+        await new Promise(resolve => setTimeout(resolve, 60));
+
+        assert.equal(store.data.challenges.some(entry => entry.id === challenge.id), false);
+        assert.equal(sentMessages.length, 1);
+        assert.match(sentMessages[0][2], /cancelado porque não houve resposta em 1 minuto/);
+    } finally {
+        store.stop();
+        global.platformRegistry = previousRegistry;
+        await fs.rm(directory, { recursive: true, force: true });
+    }
+});
+
+test("admin cancellation removes every pending challenge and active battle in the group without XP", async () => {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), "satbot-rpg-admin-cancel-"));
+    const accounts = makeAccounts();
+    const catalog = makeCatalog();
+    const store = battleModule.createBattleStore({
+        filePath: path.join(directory, "batalhas.json"),
+        scheduleTimers: false
+    });
+    await initializeStore(store, accounts);
+
+    try {
+        await store.setTeam("central-a", [0], catalog, "discord:guild-1");
+        await store.setTeam("central-b", [1], catalog, "discord:guild-1");
+        await store.setTeam("central-c", [2], catalog, "discord:guild-1");
+        const firstChallenge = store.createChallenge({
+            message: makeMessage("user-a"),
+            centralId: "central-a",
+            opponentCentralId: "central-b",
+            opponentPlatformId: "user-b",
+            catalog
+        });
+        const battle = await store.acceptChallenge({
+            challengeId: firstChallenge.id,
+            message: makeMessage("user-b"),
+            centralId: "central-b",
+            catalog
+        });
+        store.createChallenge({
+            message: { ...makeMessage("user-c"), chatId: "channel-2" },
+            centralId: "central-c",
+            opponentCentralId: "central-a",
+            opponentPlatformId: "user-a",
+            catalog
+        });
+
+        const result = store.cancelAllInGroup(makeMessage("admin"));
+
+        assert.deepEqual(result, { challenges: 1, battles: 1 });
+        assert.equal(store.data.challenges.length, 0);
+        assert.equal(store.data.battles.some(entry => entry.id === battle.id), false);
+        assert.equal(accounts.accounts.get("central-a").profile.xp, 0);
+        assert.equal(accounts.accounts.get("central-b").profile.xp, 0);
+    } finally {
+        store.stop();
+        await fs.rm(directory, { recursive: true, force: true });
+    }
+});
+
 test("battle scope distinguishes Discord channels and Telegram topics", () => {
     const discordFirst = battleModule.getBattleScope(makeMessage("user-a"));
     const discordSecond = battleModule.getBattleScope({
