@@ -1,7 +1,7 @@
 {
   "name": "SatBot",
-  "version": "1.3.41",
-  "description": "rpg + sinais",
+  "version": "1.3.42",
+  "description": "ios audio sticker test",
   "main": "index.js",
   "scripts": {
     "test": "node --test",

@@ -35,8 +35,79 @@ function shorten(value, length) {
     return text.length > length ? `${text.slice(0, length - 1)}…` : text;
 }
 
+function estimateBannerTextWidth(value, fontSize) {
+    const units = Array.from(String(value || "")).reduce((width, character) => {
+        if (/\s/.test(character)) return width + 0.3;
+        if (/[ilI.,'`:;!|]/.test(character)) return width + 0.3;
+        if (/[MW@%&]/.test(character)) return width + 0.88;
+        if (/[A-ZÁÉÍÓÚÀÂÊÔÃÕÇ0-9]/.test(character)) return width + 0.65;
+        return width + (character.codePointAt(0) > 0xff ? 0.95 : 0.52);
+    }, 0);
+    return units * fontSize;
+}
+
+function fitBannerText(value, maxWidth, fontSize, forceEllipsis = false) {
+    const original = String(value || "").trim();
+    if (!forceEllipsis && estimateBannerTextWidth(original, fontSize) <= maxWidth) return original;
+    const suffix = "…";
+    const characters = Array.from(original);
+    while (characters.length && estimateBannerTextWidth(`${characters.join("")}${suffix}`, fontSize) > maxWidth) {
+        characters.pop();
+    }
+    return `${characters.join("").trimEnd()}${suffix}`;
+}
+
+function wrapBannerText(value, maxWidth, fontSize, maxLines = 2) {
+    let remaining = String(value || "").trim().replace(/\s+/g, " ");
+    const lines = [];
+    while (remaining && lines.length < maxLines) {
+        if (estimateBannerTextWidth(remaining, fontSize) <= maxWidth) {
+            lines.push(remaining);
+            remaining = "";
+            break;
+        }
+        let prefix = "";
+        let splitAt = 0;
+        let lastSpace = -1;
+        for (const character of Array.from(remaining)) {
+            if (estimateBannerTextWidth(prefix + character, fontSize) > maxWidth) break;
+            prefix += character;
+            splitAt += character.length;
+            if (character === " ") lastSpace = splitAt - 1;
+        }
+        if (!splitAt) splitAt = Array.from(remaining)[0].length;
+        if (remaining.length > splitAt && lastSpace > splitAt * 0.45) splitAt = lastSpace;
+        lines.push(remaining.slice(0, splitAt).trim());
+        remaining = remaining.slice(splitAt).trim();
+    }
+    if (remaining && lines.length) {
+        const lastIndex = lines.length - 1;
+        lines[lastIndex] = fitBannerText(lines[lastIndex], maxWidth, fontSize, true);
+    }
+    return lines.length ? lines : [""];
+}
+
+function renderTextLines(lines, x, y, lineHeight, fontSize, fill, fontWeight = "400") {
+    return `<text x="${x}" y="${y}" fill="${fill}" font-family="Arial,Segoe UI,sans-serif" font-size="${fontSize}px" font-weight="${fontWeight}">${lines.map((line, index) =>
+        `<tspan x="${x}"${index ? ` dy="${lineHeight}"` : ""}>${escapeXml(line)}</tspan>`
+    ).join("")}</text>`;
+}
+
 function formatBannerMoney(amount) {
     return economy.formatMoney(amount).replace(/💷/g, " SatCoins");
+}
+
+function formatHighlightDuplicateReward(value, fallback) {
+    if (Number.isSafeInteger(value) && value >= 0) {
+        return `${formatBannerMoney(value)} se repetido`;
+    }
+    const text = String(value ?? "").trim();
+    if (/^\d+$/.test(text)) return `${formatBannerMoney(Number(text))} se repetido`;
+    return text || fallback;
+}
+
+function formatRarity(value) {
+    return RARITY_LABELS[value] || String(value || "PRÊMIO").toUpperCase();
 }
 
 function resolveTheme(cosmetics = {}) {
@@ -111,25 +182,38 @@ async function getCharacterImageDataUri(characterId) {
 function renderCharacterImage(imageData, x, y, width, height, id, radius, stroke) {
     if (!imageData) return "";
     return `<defs><clipPath id="${id}"><rect x="${x}" y="${y}" width="${width}" height="${height}" rx="${radius}"/></clipPath></defs>
-<image href="${imageData}" x="${x}" y="${y}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid slice" clip-path="url(#${id})"/>
+<image href="${imageData}" x="${x}" y="${y}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" clip-path="url(#${id})"/>
 <rect x="${x}" y="${y}" width="${width}" height="${height}" rx="${radius}" fill="none" stroke="${stroke}" stroke-width="3"/>`;
 }
 
-function featuredCard({ x, name, kicker, detail, note, footer, accent, frozen, imageData }) {
+function featuredCard({ x, name, kicker, detail, note, footer, accent, frozen, imageData, icon }) {
     const frame = frozen
         ? `<rect x="${x + 25}" y="260" width="474" height="270" rx="22" fill="#101b2b" stroke="#91dcff" stroke-width="4"/><rect x="${x + 34}" y="269" width="456" height="252" rx="16" fill="none" stroke="#d9f6ff" stroke-opacity=".55" stroke-width="1"/>`
         : `<rect x="${x + 25}" y="260" width="474" height="270" rx="22" fill="#211b35" stroke="#d6b3ff" stroke-width="3"/><rect x="${x + 34}" y="269" width="456" height="252" rx="16" fill="none" stroke="#ffffff" stroke-opacity=".2" stroke-width="1"/>`;
     const portrait = renderCharacterImage(imageData, x + 43, 329, 125, 163, `highlight-character-${x}`, 14, accent);
+    const emblem = imageData ? "" : `<circle cx="${x + 456}" cy="306" r="20" fill="${accent}" fill-opacity=".14" stroke="${accent}" stroke-opacity=".65"/><text x="${x + 456}" y="314" fill="${accent}" font-family="Arial,Segoe UI,sans-serif" font-size="24px" text-anchor="middle" font-weight="800">${escapeXml(icon || "✦")}</text>`;
     const textX = imageData ? x + 188 : x + 58;
-    const displayName = imageData ? shorten(name, 16) : name;
-    const displayDetail = imageData ? shorten(detail, 28) : detail;
+    const textWidth = imageData ? 286 : 410;
+    const nameFontSize = imageData ? 22 : 27;
+    const detailFontSize = imageData ? 13 : 14;
+    const nameLines = wrapBannerText(name, textWidth, nameFontSize, 2);
+    const detailLines = wrapBannerText(detail, textWidth, detailFontSize, 2);
+    const nameY = imageData ? 366 : 370;
+    const nameLineHeight = imageData ? 25 : 30;
+    const detailY = nameY + nameLineHeight * nameLines.length + 12;
+    const detailLineHeight = imageData ? 17 : 19;
+    const noteY = detailY + detailLineHeight * detailLines.length + 14;
+    const footerFontSize = imageData ? 12 : 13;
+    const footerText = fitBannerText(footer, textWidth, footerFontSize);
+    const noteText = fitBannerText(note, textWidth, imageData ? 12 : 13);
     return `${frame}
 ${portrait}
+${emblem}
 <text x="${x + 58}" y="314" fill="${escapeXml(accent)}" font-family="Arial,Segoe UI,sans-serif" font-size="15px" font-weight="800" letter-spacing="2">${escapeXml(kicker)}</text>
-<text x="${textX}" y="390" fill="#ffffff" font-family="Arial,Segoe UI,sans-serif" font-size="${imageData ? 25 : 34}px" font-weight="800">${escapeXml(displayName)}</text>
-<text x="${textX}" y="433" fill="#e1e8f3" font-family="Arial,Segoe UI,sans-serif" font-size="17px" font-weight="700">${escapeXml(displayDetail)}</text>
-<text x="${textX}" y="463" fill="#c0cbdd" font-family="Arial,Segoe UI,sans-serif" font-size="15px">${escapeXml(note)}</text>
-<text x="${textX}" y="512" fill="#ffffff" font-family="Arial,Segoe UI,sans-serif" font-size="15px" font-weight="700">${escapeXml(footer)}</text>`;
+${renderTextLines(nameLines, textX, nameY, nameLineHeight, nameFontSize, "#ffffff", "800")}
+${renderTextLines(detailLines, textX, detailY, detailLineHeight, detailFontSize, "#e1e8f3", "700")}
+<text x="${textX}" y="${noteY}" fill="#c0cbdd" font-family="Arial,Segoe UI,sans-serif" font-size="${imageData ? 12 : 13}px">${escapeXml(noteText)}</text>
+<text x="${textX}" y="510" fill="#ffffff" font-family="Arial,Segoe UI,sans-serif" font-size="${footerFontSize}px" font-weight="700">${escapeXml(footerText)}</text>`;
 }
 
 async function renderHighlightsBanner(cosmetics, specializedHighlight, localHighlight) {
@@ -138,7 +222,7 @@ async function renderHighlightsBanner(cosmetics, specializedHighlight, localHigh
         name: "Pacote Congelado Azul-claro",
         rarity: economy.ITEM_RARITY.EPIC,
         detail: "Fundo Grafite + outline, círculo e efeito Congelado",
-        duplicateReward: `${formatBannerMoney(economy.SIGNAL_SEARCH_BUNDLES.congelado_azul.duplicateReward)} se repetido`
+        duplicateReward: economy.SIGNAL_SEARCH_BUNDLES.congelado_azul.duplicateReward
     };
     const local = localHighlight || {
         name: "Sem destaque configurado",
@@ -162,22 +246,24 @@ async function renderHighlightsBanner(cosmetics, specializedHighlight, localHigh
         featuredCard({
             x: 64,
             name: specialized.name,
-            kicker: `ESPECIALIZADA · ${String(specialized.rarity || "PRÊMIO").toUpperCase()}`,
+            kicker: `ESPECIALIZADA · ${formatRarity(specialized.rarity)}`,
             detail: specialized.detail,
             note: "Destaque da Busca Especializada",
-            footer: specialized.duplicateReward || "Prêmio da Busca Especializada",
+            footer: formatHighlightDuplicateReward(specialized.duplicateReward, "Prêmio da Busca Especializada"),
             accent: "#d6b3ff",
+            icon: specialized.type === "bundle" ? "❄" : "✦",
             imageData: specializedImage
         }),
         featuredCard({
             x: 576,
             name: local.name,
-            kicker: `LOCAL · ${String(local.rarity || "PRÊMIO").toUpperCase()}`,
+            kicker: `LOCAL · ${formatRarity(local.rarity)}`,
             detail: local.detail,
             note: "Destaque da Busca Local",
-            footer: local.duplicateReward || "Prêmio definido pelos administradores",
+            footer: formatHighlightDuplicateReward(local.duplicateReward, "Prêmio definido pelos administradores"),
             accent: "#91dcff",
             frozen: true,
+            icon: "✦",
             imageData: localImage
         })
     ].join("");

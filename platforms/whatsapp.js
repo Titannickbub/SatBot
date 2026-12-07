@@ -27,8 +27,10 @@ const welcomeHelper = require("../functions/welcomeHelper");
 const autoAccept = require("../functions/autoAccept");
 const authFlow = require("../functions/authFlow");
 const { detectBufferFormat, convertGifToMp4 } = require("../functions/gifAdapter");
-const { fetchBuffer } = require("../functions/api");
+const { fetchBuffer, getFileBuffer } = require("../functions/api");
 const whatsappConnection = require("../functions/whatsappConnection");
+const owners = require("../functions/owners");
+const { saveAudioStickerSample } = require("../functions/audioStickerCapture");
 
 const areJidsSameUser = baileysPkg.areJidsSameUser;
 let activeZapoClient = null;
@@ -929,11 +931,22 @@ async function processIncomingMessage(sock, msg, onMessage) {
                 throw new Error("[WHATSAPP] A conexão Zapo atual não permite enviar figurinhas com áudio.");
               }
 
+              const { getStickerFirstFrameLength } = require("../functions/whatsappAudioSticker");
+              const firstFrameLength = getStickerFirstFrameLength(data.sticker, data.firstFrameLength);
+              if (data.isAnimated && firstFrameLength === null) {
+                throw new Error("[WHATSAPP] Não foi possível identificar o primeiro frame do WebP animado.");
+              }
+
               const [stickerMedia, audioMedia] = await Promise.all([
-                zapoClient.message.upload(data.sticker, { type: "sticker", mimetype: "image/webp" }),
+                zapoClient.message.upload(data.sticker, {
+                  type: "sticker",
+                  mimetype: "image/webp",
+                  ...(firstFrameLength !== null ? { firstFrameLength } : {})
+                }),
                 zapoClient.message.upload(data.audio, {
-                  type: "ptt",
-                  mimetype: "audio/ogg; codecs=opus"
+                  type: "audio",
+                  mimetype: "audio/ogg; codecs=opus",
+                  sidecar: false
                 })
               ]);
 
@@ -952,7 +965,6 @@ async function processIncomingMessage(sock, msg, onMessage) {
               const audioMessage = {
                 ...audioMedia,
                 mimetype: "audio/ogg; codecs=opus",
-                ptt: true,
                 seconds: data.durationSeconds,
                 waveform: data.waveform
               };
@@ -968,6 +980,28 @@ async function processIncomingMessage(sock, msg, onMessage) {
           }
 
         };
+
+    if (chatType === "private" && owners.isOwner(message)) {
+        try {
+            const sample = await saveAudioStickerSample({
+                message: msg,
+                getFileBuffer
+            });
+            if (sample) {
+                const status = sample.complete
+                    ? "Figurinha com áudio capturada com sucesso."
+                    : `Metadados salvos, mas a captura ficou incompleta: ${Object.entries(sample.errors).map(([name, error]) => `${name}: ${error}`).join("; ")}`;
+                await message.reply(`${status}\nArquivo: ${sample.filePath}`);
+            }
+        } catch (error) {
+            console.error("[AUDIO_STICKER_CAPTURE] Falha ao salvar amostra recebida:", error);
+            try {
+                await message.reply(`Não foi possível salvar a amostra da figurinha: ${error.message || error}`);
+            } catch (replyError) {
+                console.error("[AUDIO_STICKER_CAPTURE] Falha ao informar o superusuário:", replyError);
+            }
+        }
+    }
 
     // Marcar mensagem como lida apenas se for PV ou comando (evita flood no WebSocket em grupos movimentados)
     const isCmd = Boolean(text && (text.startsWith("!") || text.startsWith("/") || text.startsWith("+")));

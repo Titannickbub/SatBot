@@ -1,5 +1,39 @@
 const crypto = require("crypto");
 
+function getWebpFirstFrameLength(buffer) {
+    if (
+        !Buffer.isBuffer(buffer) ||
+        buffer.length < 20 ||
+        buffer.toString("ascii", 0, 4) !== "RIFF" ||
+        buffer.toString("ascii", 8, 12) !== "WEBP" ||
+        buffer.toString("ascii", 12, 16) !== "VP8X"
+    ) {
+        return null;
+    }
+
+    let offset = 12 + 8 + 10;
+    while (offset + 8 <= buffer.length) {
+        const chunkSize = buffer.readUInt32LE(offset + 4);
+        const paddedChunkSize = chunkSize + (chunkSize % 2);
+        const nextOffset = offset + 8 + paddedChunkSize;
+        if (nextOffset <= offset || nextOffset > buffer.length) return null;
+        if (buffer.toString("ascii", offset, offset + 4) === "ANMF") {
+            return nextOffset;
+        }
+        offset = nextOffset;
+    }
+
+    return null;
+}
+
+function getStickerFirstFrameLength(buffer, metadataLength) {
+    const storedLength = Number(metadataLength?.low ?? metadataLength);
+    if (Number.isSafeInteger(storedLength) && storedLength > 0 && storedLength <= buffer.length) {
+        return storedLength;
+    }
+    return getWebpFirstFrameLength(buffer);
+}
+
 function patchAudioStickerProto(proto) {
     const Message = proto?.Message;
     const StickerMessage = Message?.StickerMessage;
@@ -95,13 +129,16 @@ function createAudioStickerMessage(proto, data, messageSecret) {
         throw new TypeError("O sticker e o áudio devem ser buffers.");
     }
 
+    const audioMessage = { ...data.audioMessage };
+    delete audioMessage.ptt;
+
     return {
         messageContextInfo: { messageSecret },
         audioStickerMessage: {
             message: {
                 stickerMessage: {
                     ...data.stickerMessage,
-                    audioMessage: data.audioMessage
+                    audioMessage
                 }
             }
         }
@@ -119,6 +156,8 @@ function relayAudioSticker(sock, chatId, payload) {
 }
 
 module.exports = {
+    getWebpFirstFrameLength,
+    getStickerFirstFrameLength,
     patchAudioStickerProto,
     createAudioStickerMessage,
     relayAudioSticker

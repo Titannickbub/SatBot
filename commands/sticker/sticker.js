@@ -322,6 +322,7 @@ Os comandos abaixo permitem escolher como a mídia será adaptada ao formato qua
                     audio: audio.buffer,
                     durationSeconds: audio.durationSeconds,
                     waveform: audio.waveform,
+                    firstFrameLength: mediaObj.raw?.firstFrameLength,
                     width: metadata.width || 512,
                     height: metadata.pageHeight || metadata.height || 512,
                     isAnimated: (Number(metadata.pages) || 1) > 1

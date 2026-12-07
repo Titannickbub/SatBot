@@ -19,7 +19,7 @@ test("Zapo protobuf supports the current audio-sticker payload", () => {
 
   const encoded = zapo.proto.Message.encode(payload).finish();
   const decoded = zapo.proto.Message.decode(encoded);
-  assert.equal(decoded.audioStickerMessage.message.stickerMessage.audioMessage.ptt, true);
+  assert.ok(!decoded.audioStickerMessage.message.stickerMessage.audioMessage.ptt);
 });
 
 test("legacy text sends preserve mentions and quote events", async () => {

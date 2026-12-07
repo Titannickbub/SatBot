@@ -11,7 +11,12 @@ const stickerCommand = require("../commands/sticker/sticker");
 const renomearCommand = require("../commands/sticker/renomear");
 const { createAudioStickerAudio } = require("../functions/audioStickerHelper");
 const { createStickerBuffer, formatStickerPlaceholders } = require("../functions/stickerHelper");
-const { createAudioStickerMessage, relayAudioSticker } = require("../functions/whatsappAudioSticker");
+const {
+    createAudioStickerMessage,
+    getWebpFirstFrameLength,
+    getStickerFirstFrameLength,
+    relayAudioSticker
+} = require("../functions/whatsappAudioSticker");
 
 const execFileAsync = promisify(execFile);
 
@@ -80,7 +85,24 @@ test("Baileys audio-sticker protobuf preserves the nested audio message", () => 
 
     assert.ok(encoded.includes(Buffer.from([0xb2, 0x08])));
     assert.ok(encoded.includes(Buffer.from([0xd2, 0x01])));
-    assert.equal(parsed.audioStickerMessage.message.stickerMessage.audioMessage.ptt, true);
+    assert.ok(!parsed.audioStickerMessage.message.stickerMessage.audioMessage.ptt);
+    assert.equal(parsed.audioStickerMessage.message.stickerMessage.audioMessage.seconds, 1);
+});
+
+test("animated WebP first-frame metadata is found for the audio sticker upload", () => {
+    const webp = Buffer.alloc(54);
+    webp.write("RIFF", 0, "ascii");
+    webp.writeUInt32LE(webp.length - 8, 4);
+    webp.write("WEBP", 8, "ascii");
+    webp.write("VP8X", 12, "ascii");
+    webp.writeUInt32LE(10, 16);
+    webp.write("ANMF", 30, "ascii");
+    webp.writeUInt32LE(16, 34);
+
+    assert.equal(getWebpFirstFrameLength(webp), 54);
+    assert.equal(getWebpFirstFrameLength(Buffer.from("not-webp")), null);
+    assert.equal(getStickerFirstFrameLength(webp, { low: 48, high: 0 }), 48);
+    assert.equal(getStickerFirstFrameLength(webp, null), 54);
 });
 
 test("audio sticker relay supplies the required Baileys message id", async () => {

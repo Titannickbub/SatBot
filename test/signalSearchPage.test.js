@@ -94,8 +94,9 @@ test("RPG character image endpoint serves the catalog image", async t => {
     assert.ok(response.body.length > 0);
 });
 
-test("signal highlight and result banners render the selected character artwork", async () => {
+test("signal highlight fallback and result banners render as PNG", async () => {
     const character = rpgMaker.readCatalog().personagens[0];
+    const defaultHighlights = await signalSearchBanner.renderHighlightsBanner({}, null, null);
     const highlights = await signalSearchBanner.renderHighlightsBanner({}, {
         type: "character",
         id: character.id,
@@ -130,5 +131,10 @@ test("signal highlight and result banners render the selected character artwork"
             return [metadata.width, metadata.height, metadata.format];
         })),
         [[1200, 760, "png"], [1200, 760, "png"]]
+    );
+    const defaultMetadata = await sharp(defaultHighlights).metadata();
+    assert.deepEqual(
+        [defaultMetadata.width, defaultMetadata.height, defaultMetadata.format],
+        [1200, 760, "png"]
     );
 });

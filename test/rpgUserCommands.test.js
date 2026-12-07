@@ -316,7 +316,7 @@ test("catalog starts with base buttons and only lists characters after a base is
         assert.match(payload.embed.title, /BASES DO CATÁLOGO RPG/);
         assert.match(payload.embed.description, /Base 1 · ORIGINAL/);
         assert.match(payload.embed.description, /Base 2 · REZERO/);
-        assert.match(payload.embed.description, /Você ainda não possui personagens/);
+        assert.match(payload.embed.description, /Sem personagens ainda\? Escolha um comum como inicial/);
         assert.doesNotMatch(payload.embed.description, /Bruxa Gélida|Personagem Original/);
         assert.equal(payload.components[0].components[0].data.custom_id, "catalogo:base:1:1");
 
@@ -333,7 +333,9 @@ test("catalog starts with base buttons and only lists characters after a base is
 
         message.platform = "discord";
         await rpgCommands._internals.executeAction(message, "catalog", ["base", "2"]);
-        assert.match(payload.embed.description, /BASE: REZERO/);
+        assert.equal(payload.embed.title, "🎴 REZERO");
+        assert.match(payload.embed.description, /🎴 \*\*#0 Bruxa Gélida\*\* · ✨ Comum/);
+        assert.doesNotMatch(payload.embed.description, /HP \d|Mana \d|Stamina \d|Agilidade \d/);
         assert.match(payload.embed.description, /Bruxa Gélida/);
         assert.doesNotMatch(payload.embed.description, /Personagem Original/);
         assert.equal(payload.components[0].components[0].data.custom_id, "catalogo:view:0:1:2:1");
@@ -427,7 +429,9 @@ test("Discord and Telegram catalog buttons open a character card with return and
             }
         };
         await rpgCommands.handleInteraction(discordBase, ["catalogo"]);
-        assert.match(discordCharacterList.embeds[0].data.description, /BASE: REZERO/);
+        assert.equal(discordCharacterList.embeds[0].data.title, "🎴 REZERO");
+        assert.match(discordCharacterList.embeds[0].data.description, /🎴 \*\*#0 Bruxa Gélida\*\* · ✨ Comum/);
+        assert.doesNotMatch(discordCharacterList.embeds[0].data.description, /HP \d|Mana \d|Stamina \d|Agilidade \d/);
         assert.equal(
             discordCharacterList.components[0].components[0].data.custom_id,
             "catalogo:view:0:1:1:1"
@@ -469,7 +473,9 @@ test("Discord and Telegram catalog buttons open a character card with return and
             "catalogo:view:0:1:1:1"
         );
         assert.equal(telegramCharacterList.options.parse_mode, "HTML");
-        assert.match(telegramCharacterList.text, /<b>📚 PERSONAGENS DA BASE<\/b>/);
+        assert.match(telegramCharacterList.text, /<b>🎴 REZERO<\/b>/);
+        assert.match(telegramCharacterList.text, /🎴 <b>#0 Bruxa Gélida<\/b> · ✨ Comum/);
+        assert.doesNotMatch(telegramCharacterList.text, /HP \d|Mana \d|Stamina \d|Agilidade \d/);
 
         let telegramPhotoOptions;
         const telegramInteraction = {
@@ -501,7 +507,8 @@ test("Discord and Telegram catalog buttons open a character card with return and
             }
         };
         await rpgCommands.handleInteraction(discordBack, ["catalogo"]);
-        assert.match(discordList.embeds[0].data.description, /BASE: REZERO/);
+        assert.equal(discordList.embeds[0].data.title, "🎴 REZERO");
+        assert.match(discordList.embeds[0].data.description, /🎴 \*\*#0 Bruxa Gélida\*\* · ✨ Comum/);
         assert.equal(discordList.components[0].components[0].data.custom_id, "catalogo:view:0:1:1:1");
 
         let telegramList;
@@ -520,7 +527,8 @@ test("Discord and Telegram catalog buttons open a character card with return and
             }
         };
         await rpgCommands.handleInteraction(telegramBack, ["catalogo"]);
-        assert.match(telegramList.text, /<b>📂 BASE: REZERO<\/b>/);
+        assert.match(telegramList.text, /<b>🎴 REZERO<\/b>/);
+        assert.match(telegramList.text, /🎴 <b>#0 Bruxa Gélida<\/b> · ✨ Comum/);
         assert.equal(
             telegramList.options.reply_markup.inline_keyboard[0][0].callback_data,
             "catalogo:view:0:1:1:1"
@@ -595,15 +603,19 @@ test("WhatsApp catalog lists bases first and pages characters only within a sele
         ]);
 
         assert.match(baseList.text, /\*📚 BASES DO CATÁLOGO RPG\*/);
-        assert.match(baseList.text, /Você ainda não possui personagens/);
+        assert.match(baseList.text, /Sem personagens ainda\? Escolha um comum como inicial/);
         assert.match(baseList.text, /BASE 0/);
         assert.doesNotMatch(baseList.text, /Personagem 0/);
         assert.match(secondBasePage.text, /Página 2\/2/);
         assert.match(secondBasePage.text, /\*Base 12:\* REZERO/);
-        assert.match(selectedBase.text, /\*Página 1\/2\*/);
-        assert.match(selectedBase.text, /Personagem 9/);
+        assert.match(selectedBase.text, /\*📄 1\/2\*/);
+        assert.match(selectedBase.text, /\*🎴 REZERO\*/);
+        assert.match(selectedBase.text, /🎴 \*#9 Personagem 9\* · ✨ Comum/);
+        assert.match(selectedBase.text, /📄 Página: \?catalogo base 12 <n>/);
+        assert.match(selectedBase.text, /🎴 Card: \?catalogo personagem <id>/);
+        assert.doesNotMatch(selectedBase.text, /HP \d|Mana \d|Stamina \d|Agilidade \d/);
         assert.doesNotMatch(selectedBase.text, /Personagem 10|BASE 0/);
-        assert.match(secondCharacterPage.text, /\*Página 2\/2\*/);
+        assert.match(secondCharacterPage.text, /\*📄 2\/2\*/);
         assert.match(secondCharacterPage.text, /Personagem 10/);
         assert.match(characterCard.caption, /↩️ \*Voltar:\* `\?catalogo base 12 2`/);
         assert.match(characterCard.caption, /\?catalogo escolher 0/);

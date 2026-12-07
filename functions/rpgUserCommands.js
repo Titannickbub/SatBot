@@ -492,29 +492,42 @@ function makePagedResponse({
 }
 
 function getPageInstructions(platform, commandName, paged, prefix) {
-    const { mode = null, baseIndex = null, page = 1, basesPage = 1 } = paged;
+    const { mode = null, baseIndex = null } = paged;
     const catalogCommand = commandName;
     const userCommand = commandName === "rpgpersonagens" ? "meus_personagens" : commandName;
     if (platform === "whatsapp") {
         if (catalogCommand === "rpgcatalogo") {
             if (mode === "characters") {
-                return `Outra página: ${prefix}catalogo base ${baseIndex} <página>. Card: ${prefix}catalogo personagem <id>. Voltar às bases: ${prefix}catalogo.`;
+                return `📄 Página: ${prefix}catalogo base ${baseIndex} <n> · 🎴 Card: ${prefix}catalogo personagem <id> · 📂 Bases: ${prefix}catalogo.`;
             }
-            return `Escolher uma base: ${prefix}catalogo base <número>. Ver personagem: ${prefix}catalogo personagem <id>.`;
+            return `📂 Escolher base: ${prefix}catalogo base <número>.`;
         }
         return `Para abrir outra página: ${prefix}${userCommand} <página>. Card: ${prefix}rpgver <id>.`;
     }
     if (catalogCommand === "rpgcatalogo") {
         if (mode === "characters") {
-            return "Selecione um personagem para abrir o card. Use Voltar às bases para escolher outra base; personagens comuns podem ser escolhidos como inicial.";
+            return "Toque em um personagem para ver o card.";
         }
-        return "Selecione uma base para ver seus personagens.";
+        return "Toque em uma base para ver os personagens.";
     }
     return "Use os botões para abrir um card ou mudar de página.";
 }
 
 function formatPagedLine(line, platform, mode = null) {
     if (!line) return "";
+    if (mode === "characters") {
+        const character = line.match(/^🆔 (\d+) · (.+) · ✨ (.+)$/);
+        if (character) {
+            const [, id, name, rarity] = character;
+            if (platform === "discord") {
+                return `🎴 **#${id} ${escapeMarkdown(name)}** · ✨ ${escapeMarkdown(rarity)}`;
+            }
+            if (platform === "telegram") {
+                return `🎴 <b>#${id} ${escapeHtml(name)}</b> · ✨ ${escapeHtml(rarity)}`;
+            }
+            return `🎴 *#${id} ${escapeMarkdown(name)}* · ✨ ${escapeMarkdown(rarity)}`;
+        }
+    }
     if (mode === "bases") {
         const match = line.match(/^(\d+) · (.+)$/);
         if (match) {
@@ -536,11 +549,15 @@ function formatPagedLine(line, platform, mode = null) {
 
 function formatPagedPayload(message, paged, commandName, notice = "") {
     const platform = message.platform;
+    const compactCatalog = commandName === "rpgcatalogo" && paged.mode === "characters";
+    const pageLabel = compactCatalog
+        ? `📄 ${paged.page}/${paged.totalPages}`
+        : `📄 Página ${paged.page}/${paged.totalPages}`;
     const instructions = getPageInstructions(platform, commandName, paged, getCommandPrefix(message));
     const formattedLines = paged.lines.map(line => formatPagedLine(line, platform, paged.mode));
     if (platform === "discord") {
         const description = [
-            `*📄 Página ${paged.page}/${paged.totalPages}*`,
+            `*${pageLabel}*`,
             "",
             ...formattedLines,
             notice ? `\n${escapeMarkdown(notice)}` : "",
@@ -560,7 +577,7 @@ function formatPagedPayload(message, paged, commandName, notice = "") {
     if (platform === "telegram") {
         const text = [
             `<b>${escapeHtml(paged.title)}</b>`,
-            `<i>📄 Página ${paged.page}/${paged.totalPages}</i>`,
+            `<i>${pageLabel}</i>`,
             "",
             ...formattedLines,
             notice ? `\n<i>${escapeHtml(notice)}</i>` : "",
@@ -575,7 +592,7 @@ function formatPagedPayload(message, paged, commandName, notice = "") {
     return {
         text: [
             `*${paged.title}*`,
-            `📄 *Página ${paged.page}/${paged.totalPages}*`,
+            `*${pageLabel}*`,
             "",
             ...formattedLines,
             notice ? `\n_${notice}_` : "",
@@ -679,22 +696,10 @@ function findCatalogBase(catalog, baseQuery) {
 }
 
 function renderCatalogPage(characters, catalog) {
-    const lines = [];
-    let previousBase = null;
-    for (const character of characters) {
-        const base = String(character.base || "Sem base").trim();
-        const baseKey = normalizeSearch(base);
-        if (baseKey !== previousBase) {
-            if (lines.length) lines.push("");
-            lines.push(`📂 BASE: ${base}`);
-            previousBase = baseKey;
-        }
+    return characters.map(character => {
         const rarity = catalogStore.RARITY_LABELS[character.raridade] || character.raridade;
-        lines.push(
-            `${character.id} · ${character.nome} — ${rarity} · ${catalogStore.SEX_LABELS[character.sexo] || character.sexo} | HP ${character.hp} · Mana ${character.mana} · Stamina ${character.stamina} · Agilidade ${character.agilidade}`
-        );
-    }
-    return lines;
+        return `🆔 ${character.id} · ${character.nome} · ✨ ${rarity}`;
+    });
 }
 
 function getPagedAction(message, commandName, args = []) {
@@ -716,7 +721,7 @@ function getPagedAction(message, commandName, args = []) {
             return makePagedResponse({
                 platform: message.platform,
                 commandName: "catalogo",
-                title: "📚 PERSONAGENS DA BASE",
+                title: `🎴 ${base.name}`,
                 items,
                 page,
                 renderPage: pageItems => renderCatalogPage(pageItems, catalog),
@@ -737,7 +742,7 @@ function getPagedAction(message, commandName, args = []) {
             return makePagedResponse({
                 platform: message.platform,
                 commandName: "catalogo",
-                title: "📚 PERSONAGENS DA BASE",
+                title: `🎴 ${base.name}`,
                 items,
                 page,
                 renderPage: pageItems => renderCatalogPage(pageItems, catalog),
@@ -942,7 +947,7 @@ async function executeAction(message, action = "menu", args = []) {
         }
         const paged = getPagedAction(message, "rpgcatalogo", args);
         const initialNotice = profile.characters.length === 0
-            ? "Você ainda não possui personagens. Abra o card de um personagem comum para escolhê-lo como inicial."
+            ? "✨ Sem personagens ainda? Escolha um comum como inicial pelo card."
             : "";
         return message.reply(formatPagedPayload(message, paged, "rpgcatalogo", initialNotice));
     }
