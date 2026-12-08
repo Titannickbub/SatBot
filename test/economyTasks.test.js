@@ -67,6 +67,43 @@ test("daily task statuses use the same local-day caps and ignore stale counters"
     assert.ok(statuses.every(task => task.secondsUntilReset === statuses[0].secondsUntilReset));
 });
 
+test("RPG battle SatCoins are capped by daily stock and resets can be bought after exhaustion", t => {
+    const chatId = `rpg-battle-rewards-${process.pid}-${Date.now()}`;
+    registerCleanup(t, "whatsapp", chatId);
+    const message = createMessage("whatsapp", chatId, "rpg-battle-reward-user");
+    economy.getAccount(message).account.balance = 100000;
+    const item = economy.getStoreItems().find(entry => entry.key === "rpg_battle");
+    assert.equal(item.price, 30000);
+    assert.equal(economy.buyStoreItem(message, item.key).reason, "not_ready");
+
+    const rewards = [];
+    for (let index = 0; index < economy.RPG_BATTLE_REWARD_STOCK; index += 1) {
+        rewards.push(economy.claimRpgBattleReward(message, `battle-${index}`, index === 1 ? 0 : 5000));
+    }
+
+    assert.deepEqual(rewards.map(reward => reward.remaining), [4, 3, 2, 1, 0]);
+    assert.equal(rewards[1].awarded, true);
+    assert.equal(economy.getBalance(message), 120000);
+    assert.equal(economy.claimRpgBattleReward(message, "battle-over-limit", 10000).awarded, false);
+    assert.equal(economy.claimRpgBattleReward(message, "battle-0", 12000).amount, 5000);
+    assert.equal(economy.getBalance(message), 120000);
+
+    const firstReset = economy.buyStoreItem(message, item.key);
+    assert.equal(firstReset.purchased, true);
+    assert.equal(firstReset.remaining, economy.RPG_BATTLE_REWARD_STOCK);
+    assert.equal(firstReset.balance, 90000);
+    assert.equal(economy.getDailyProfits(message).profits.rpgBattle, -10000);
+    assert.equal(economy.buyStoreItem(message, item.key).reason, "not_ready");
+
+    for (let index = 0; index < economy.RPG_BATTLE_REWARD_STOCK; index += 1) {
+        economy.claimRpgBattleReward(message, `reset-battle-${index}`, 0);
+    }
+    assert.equal(economy.buyStoreItem(message, item.key).purchased, true);
+    assert.equal(economy.getBalance(message), 60000);
+    assert.equal(economy.getDailyProfits(message).profits.rpgBattle, -40000);
+    assert.throws(() => economy.claimRpgBattleReward(message, "invalid-reward", 15001), /inválida/);
+});
+
 test("task status command formats WhatsApp, Telegram, and Discord responses", async t => {
     assert.ok(tasksCommand.aliases.includes("trabalhos"));
 
@@ -193,7 +230,7 @@ test("daily profit report labels each activity with its matching emoji", async t
     const message = createMessage("whatsapp", chatId, "profit-user");
     const response = await profitCommand.execute(message);
 
-    for (const emoji of ["🎁", "💼", "🎣", "⛏️", "🎰", "📤", "📥", "🥷", "🚨", "🛒", "🔎", "🏦", "📈"]) {
+    for (const emoji of ["🎁", "💼", "🎣", "⛏️", "🎰", "📤", "📥", "🥷", "🚨", "⚔️", "🛒", "🔎", "🏦", "📈"]) {
         assert.ok(response.text.includes(emoji), `Expected profit output to include ${emoji}`);
     }
 });

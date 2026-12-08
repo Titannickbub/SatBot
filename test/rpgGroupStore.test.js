@@ -34,6 +34,8 @@ test("RPG progress and settings are isolated by group and survive restart", asyn
 
         const firstProfile = store.forScope(firstScope).getRpgProfile("player-1");
         assert.equal(firstProfile.initialCharacterId, 7);
+        assert.deepEqual(firstProfile.characters[0].forgottenMoveIds, []);
+        assert.deepEqual(firstProfile.characters[0].pendingMoveNoticeIds, []);
         assert.equal(firstProfile.rpgCurrency, undefined);
         assert.equal(firstProfile.globalCurrency, undefined);
         assert.equal(store.forScope(secondScope).getRpgProfile("player-1").initialCharacterId, null);

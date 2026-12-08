@@ -77,6 +77,77 @@ function getTeamSnapshot(profile, catalog, characterIds = profile.teamCharacterI
     });
 }
 
+function prepareBattleTeamSnapshot(profile, catalog, characterIds = null) {
+    const workingProfile = clone(profile);
+    const selectedIds = characterIds || workingProfile.teamCharacterIds;
+    if (!Array.isArray(selectedIds) || selectedIds.length < 1 || selectedIds.length > 3) {
+        throw new Error("Monte uma equipe com 1 a 3 personagens usando o comando equipe.");
+    }
+    const learnedMoveEvents = [];
+    const pendingMoveEvents = [];
+    let progressChanged = false;
+    for (const characterId of selectedIds) {
+        const save = rpgPlayer.getCharacterSave(workingProfile, characterId);
+        const definition = catalog.personagens.find(entry => entry.id === characterId);
+        if (!save || !definition) {
+            throw new Error(`Você não possui o personagem ${characterId} ou ele não existe mais no catálogo.`);
+        }
+        const progress = rpgPlayer.processAvailableMoves(save, definition, catalog);
+        if (progress.learnedMoves.length) {
+            learnedMoveEvents.push(
+                `Correção de golpes: ${definition.nome} aprendeu ${progress.learnedMoves.map(move => move.nome).join(", ")}.`
+            );
+            progressChanged = true;
+        }
+        if (progress.newlyPendingMoves.length) {
+            pendingMoveEvents.push({
+                characterId,
+                characterName: definition.nome,
+                moveNames: progress.newlyPendingMoves.map(move => move.nome)
+            });
+            progressChanged = true;
+        }
+    }
+
+    return {
+        profile: workingProfile,
+        team: getTeamSnapshot(workingProfile, catalog, selectedIds),
+        characterIds: selectedIds,
+        learnedMoveEvents,
+        pendingMoveEvents,
+        progressChanged
+    };
+}
+
+async function persistTeamMoveLearning(profiles, centralId, preparedTeam) {
+    if (!preparedTeam.progressChanged) return;
+    await profiles.updateRpgProfile(centralId, current => {
+        for (const characterId of preparedTeam.characterIds) {
+            const learnedSave = rpgPlayer.getCharacterSave(preparedTeam.profile, characterId);
+            const currentSave = rpgPlayer.getCharacterSave(current, characterId);
+            if (!learnedSave || !currentSave) {
+                throw new Error(`Você não possui o personagem ${characterId} ou ele não existe mais no catálogo.`);
+            }
+            const currentMoveIds = new Set(currentSave.learnedMoveIds);
+            for (const moveId of learnedSave.learnedMoveIds) {
+                if (!currentMoveIds.has(moveId)) {
+                    currentSave.learnedMoveIds.push(moveId);
+                    currentMoveIds.add(moveId);
+                }
+            }
+            currentSave.pendingMoveNoticeIds = currentSave.pendingMoveNoticeIds || [];
+            const currentNoticeIds = new Set(currentSave.pendingMoveNoticeIds);
+            for (const moveId of learnedSave.pendingMoveNoticeIds) {
+                if (!currentNoticeIds.has(moveId)) {
+                    currentSave.pendingMoveNoticeIds.push(moveId);
+                    currentNoticeIds.add(moveId);
+                }
+            }
+        }
+        return current;
+    });
+}
+
 function availableMoves(fighter) {
     return fighter.moves.filter(move =>
         fighter.hp >= move.custo.hp &&
@@ -146,6 +217,7 @@ function createBattleStore({
     let centralAccounts = null;
     let rpgGroupStore = null;
     let xpStore = localXp;
+    let economyStore = economy;
     const timers = new Map();
 
     function profilesForScope(scopeId) {
@@ -256,6 +328,50 @@ function createBattleStore({
         );
     }
 
+    function makeRewardMessage(battle, player) {
+        return {
+            platform: battle.platform,
+            chatId: battle.chatId,
+            threadId: battle.threadId,
+            chatType: "group",
+            isPrivate: false,
+            userId: player.platformId,
+            displayName: player.name,
+            centralAccountId: player.centralId,
+            guildId: battle.platform === "discord" ? battle.groupId : null,
+            raw: battle.platform === "discord" ? { guildId: battle.groupId } : {},
+            functions: { centralAccounts, rpgGroupStore }
+        };
+    }
+
+    async function awardBattleSatcoins(battle) {
+        if (!economyStore || typeof economyStore.claimRpgBattleReward !== "function") {
+            throw new Error("A economia não está disponível para conceder SatCoins de batalha.");
+        }
+        if (!Array.isArray(battle.satcoinRewards)) battle.satcoinRewards = [null, null];
+        for (let side = 0; side < battle.players.length; side += 1) {
+            if (battle.satcoinRewards[side]) continue;
+            const player = battle.players[side];
+            const amount = side === battle.winnerSide
+                ? crypto.randomInt(
+                    economyStore.RPG_BATTLE_REWARD_MIN,
+                    economyStore.RPG_BATTLE_REWARD_MAX + 1
+                )
+                : 0;
+            const reward = await economyStore.claimRpgBattleReward(
+                makeRewardMessage(battle, player),
+                `${battle.id}:${side}`,
+                amount
+            );
+            battle.satcoinRewards[side] = {
+                amount: reward.amount,
+                awarded: reward.awarded,
+                remaining: reward.remaining
+            };
+            save();
+        }
+    }
+
     async function awardBattleXp(battle) {
         if (battle.status !== "completed" || battle.rewardsApplied) return;
         if (!rpgGroupStore || !xpStore || typeof xpStore.addRewardXp !== "function") {
@@ -264,21 +380,9 @@ function createBattleStore({
         for (let side = 0; side < battle.players.length; side += 1) {
             const player = battle.players[side];
             const amount = side === battle.winnerSide ? WINNER_XP : LOSER_XP;
-            const rewardMessage = {
-                platform: battle.platform,
-                chatId: battle.chatId,
-                threadId: battle.threadId,
-                chatType: "group",
-                isPrivate: false,
-                userId: player.platformId,
-                displayName: player.name,
-                centralAccountId: player.centralId,
-                guildId: battle.platform === "discord" ? battle.groupId : null,
-                raw: battle.platform === "discord" ? { guildId: battle.groupId } : {},
-                functions: { centralAccounts, rpgGroupStore }
-            };
-            await xpStore.addRewardXp(rewardMessage, amount, `${battle.id}:${side}`);
+            await xpStore.addRewardXp(makeRewardMessage(battle, player), amount, `${battle.id}:${side}`);
         }
+        await awardBattleSatcoins(battle);
         battle.rewardsApplied = true;
         save();
     }
@@ -336,6 +440,7 @@ function createBattleStore({
             centralId: player.centralId,
             amount: side === winnerSide ? WINNER_XP : LOSER_XP
         }));
+        battle.satcoinRewards = [null, null];
         save();
         await awardBattleXp(battle);
     }
@@ -344,13 +449,15 @@ function createBattleStore({
         nextFilePath = filePath,
         accounts = centralAccounts,
         groupStore = rpgGroupStore,
-        nextXpStore = xpStore
+        nextXpStore = xpStore,
+        nextEconomyStore = economyStore
     ) {
         if (!nextFilePath) throw new Error("Caminho dos dados de batalha não configurado.");
         filePath = nextFilePath;
         centralAccounts = accounts;
         rpgGroupStore = groupStore;
         xpStore = nextXpStore;
+        economyStore = nextEconomyStore;
         try {
             const parsed = JSON.parse(fs.readFileSync(filePath, "utf8"));
             if (!parsed || typeof parsed !== "object" ||
@@ -561,20 +668,27 @@ function createBattleStore({
         }
         const profiles = profilesForScope(challenge.profileScopeId || scope.groupKey);
         if (!profiles) throw new Error("Armazenamento RPG indisponível.");
-        const opponentProfile = profiles.getRpgProfile(centralId);
-        const opponentTeam = getTeamSnapshot(opponentProfile, catalog);
+        const challengerTeamState = prepareBattleTeamSnapshot(
+            profiles.getRpgProfile(challenge.challenger.centralId),
+            catalog,
+            challenge.challenger.team.map(fighter => fighter.characterId)
+        );
+        const opponentTeamState = prepareBattleTeamSnapshot(
+            profiles.getRpgProfile(centralId),
+            catalog
+        );
         const players = [
             {
                 centralId: challenge.challenger.centralId,
                 platformId: challenge.challenger.platformId,
                 name: challenge.challenger.name,
-                team: challenge.challenger.team
+                team: challengerTeamState.team
             },
             {
                 centralId,
                 platformId: String(message.userId),
                 name: centralName || message.displayName || message.username || String(message.userId),
-                team: opponentTeam
+                team: opponentTeamState.team
             }
         ];
         let fastest = { side: 0, characterIndex: 0, agility: -1 };
@@ -610,12 +724,24 @@ function createBattleStore({
             fastest.side,
             { side: fastest.side, characterIndex: fastest.characterIndex }
         );
+        await persistTeamMoveLearning(profiles, challenge.challenger.centralId, challengerTeamState);
+        await persistTeamMoveLearning(profiles, centralId, opponentTeamState);
         data.challenges.splice(challengeIndex, 1);
         clearChallengeTimer(challenge.id);
         rememberBattle(battle);
         save();
         scheduleTimeout(battle);
-        return clone(battle);
+        return {
+            ...clone(battle),
+            learnedMoveEvents: [
+                ...challengerTeamState.learnedMoveEvents,
+                ...opponentTeamState.learnedMoveEvents
+            ],
+            pendingMoveEvents: [
+                ...challengerTeamState.pendingMoveEvents,
+                ...opponentTeamState.pendingMoveEvents
+            ]
+        };
     }
 
     function declineChallenge({ challengeId, message, centralId }) {

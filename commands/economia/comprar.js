@@ -675,6 +675,15 @@ function getStorePurchaseResultText(result, message) {
         ].join("\n");
     }
 
+    if (result.item.key === "rpg_battle") {
+        return [
+            "✅ Mais 5 recompensas de batalha liberadas.",
+            `Batalhas recompensadas restantes: ${result.remaining}.`,
+            `Valor pago: ${economy.formatMoney(result.item.price)}`,
+            `Saldo atual: ${economy.formatMoney(result.balance)}`
+        ].join("\n");
+    }
+
     return [
         `✅ ${result.item.name} comprado com sucesso!`,
         result.item.key === "shield"
@@ -690,6 +699,9 @@ function getStorePurchaseErrorMessage(reason, message, item, quantity = 1) {
         return `❌ Item inválido. Use ${message.prefix}loja para ver a lista e escolha uma posição ou nome.`;
     }
     if (reason === "not_ready") {
+        if (item?.key === "rpg_battle") {
+            return "⏳ Você ainda tem batalhas com recompensa disponíveis. Esgote a cota atual antes de comprar mais 5.";
+        }
         return "⏳ Esse limite ainda não acabou. Você só pode comprar o reset quando esgotar todas as tentativas do item.";
     }
     if (reason === "shield_active") {

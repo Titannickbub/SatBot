@@ -98,8 +98,45 @@ function makeXpStore(accounts) {
     };
 }
 
-async function initializeStore(store, accounts) {
-    await store.init(undefined, accounts, makeGroupStore(accounts), makeXpStore(accounts));
+function makeEconomyStore(initialRemaining = 5) {
+    const accounts = new Map();
+    return {
+        RPG_BATTLE_REWARD_MIN: 5000,
+        RPG_BATTLE_REWARD_MAX: 15000,
+        claimRpgBattleReward(message, rewardId, amount) {
+            const key = `${message.chatId}:${message.userId}`;
+            if (!accounts.has(key)) {
+                accounts.set(key, { remaining: initialRemaining, balance: 0, rewards: new Map() });
+            }
+            const account = accounts.get(key);
+            if (account.rewards.has(rewardId)) {
+                return { ...account.rewards.get(rewardId), alreadyApplied: true };
+            }
+            if (account.remaining === 0) {
+                return { awarded: false, alreadyApplied: false, amount: 0, remaining: 0 };
+            }
+            account.remaining -= 1;
+            account.balance += amount;
+            const reward = {
+                awarded: true,
+                alreadyApplied: false,
+                amount,
+                remaining: account.remaining
+            };
+            account.rewards.set(rewardId, reward);
+            return reward;
+        }
+    };
+}
+
+async function initializeStore(store, accounts, economyStore = makeEconomyStore()) {
+    await store.init(
+        undefined,
+        accounts,
+        makeGroupStore(accounts),
+        makeXpStore(accounts),
+        economyStore
+    );
 }
 
 function makeCatalog() {
@@ -155,6 +192,90 @@ function makeCatalog() {
         ]
     };
 }
+
+test("battle start learns overdue permanent moves only for the two selected teams and respects their cap", async () => {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), "satbot-rpg-late-moves-"));
+    const accounts = makeAccounts();
+    const catalog = makeCatalog();
+    catalog.golpes.push(
+        {
+            id: 2,
+            nome: "Golpe nível dois",
+            frases: ["{personagem} atinge {alvo}"],
+            dano: 12,
+            custo: { mana: 0, stamina: 0, hp: 0 },
+            tipoFraquezaId: null,
+            nivelDesbloqueio: 2,
+            efeitos: []
+        },
+        {
+            id: 3,
+            nome: "Golpe nível quatro",
+            frases: ["{personagem} atinge {alvo}"],
+            dano: 16,
+            custo: { mana: 0, stamina: 0, hp: 0 },
+            tipoFraquezaId: null,
+            nivelDesbloqueio: 4,
+            efeitos: []
+        }
+    );
+    catalog.personagens[0].golpesPermanentes = [0, 1, 2, 3];
+    catalog.personagens[0].limiteGolpesAprendidos = 3;
+    catalog.personagens[2].golpesPermanentes = [1, 2, 3];
+    accounts.accounts.get("central-a").profile.characters[0] = {
+        characterId: 0,
+        level: 6,
+        learnedMoveIds: [0]
+    };
+    accounts.accounts.get("central-c").profile.characters[0] = {
+        characterId: 2,
+        level: 6,
+        learnedMoveIds: [1]
+    };
+    const store = battleModule.createBattleStore({
+        filePath: path.join(directory, "batalhas.json"),
+        scheduleTimers: false
+    });
+    await initializeStore(store, accounts);
+
+    try {
+        const challenge = store.createChallenge({
+            message: makeMessage("user-a"),
+            centralId: "central-a",
+            centralName: "Alpha",
+            opponentCentralId: "central-b",
+            opponentPlatformId: "user-b",
+            opponentName: "Beta",
+            catalog
+        });
+        const battle = await store.acceptChallenge({
+            challengeId: challenge.id,
+            message: makeMessage("user-b"),
+            centralId: "central-b",
+            centralName: "Beta",
+            catalog
+        });
+
+        assert.deepEqual(accounts.accounts.get("central-a").profile.characters[0].learnedMoveIds, [0, 1, 2]);
+        assert.deepEqual(battle.players[0].team[0].moves.map(move => move.id), [0, 1, 2]);
+        assert.deepEqual(battle.learnedMoveEvents, [
+            "Correção de golpes: Alpha aprendeu Golpe neutro, Golpe nível dois."
+        ]);
+        assert.deepEqual(battle.pendingMoveEvents, [{
+            characterId: 0,
+            characterName: "Alpha",
+            moveNames: ["Golpe nível quatro"]
+        }]);
+        assert.deepEqual(accounts.accounts.get("central-c").profile.characters[0].learnedMoveIds, [1]);
+        assert.deepEqual(
+            accounts.accounts.get("central-a").profile.characters[0].pendingMoveNoticeIds,
+            [3]
+        );
+    } finally {
+        store.stop();
+        await fs.rm(directory, { recursive: true, force: true });
+    }
+});
 
 test("creating a challenge without a configured team explains the starter flow", async () => {
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), "satbot-rpg-no-team-"));
@@ -256,9 +377,56 @@ test("teams keep their selected order, apply damage and effects, and award battl
         assert.equal(completed.status, "completed");
         assert.equal(accounts.accounts.get("central-a").profile.xp, 10);
         assert.equal(accounts.accounts.get("central-b").profile.xp, 1);
+        assert.ok(completed.satcoinRewards[0].amount >= 5000);
+        assert.ok(completed.satcoinRewards[0].amount <= 15000);
+        assert.equal(completed.satcoinRewards[0].remaining, 4);
+        assert.equal(completed.satcoinRewards[1].amount, 0);
+        assert.equal(completed.satcoinRewards[1].remaining, 4);
         await store.recoverRewards();
         assert.equal(accounts.accounts.get("central-a").profile.xp, 10);
         assert.equal(accounts.accounts.get("central-b").profile.xp, 1);
+    } finally {
+        store.stop();
+        await fs.rm(directory, { recursive: true, force: true });
+    }
+});
+
+test("battles past the SatCoins stock still award XP to both players", async () => {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), "satbot-rpg-battle-friendly-"));
+    const accounts = makeAccounts();
+    const store = battleModule.createBattleStore({
+        filePath: path.join(directory, "batalhas.json"),
+        scheduleTimers: false
+    });
+    await initializeStore(store, accounts, makeEconomyStore(0));
+
+    try {
+        const catalog = makeCatalog();
+        const challenge = store.createChallenge({
+            message: makeMessage("user-a"),
+            centralId: "central-a",
+            centralName: "Alpha",
+            opponentCentralId: "central-b",
+            opponentPlatformId: "user-b",
+            opponentName: "Beta",
+            catalog
+        });
+        const battle = await store.acceptChallenge({
+            challengeId: challenge.id,
+            message: makeMessage("user-b"),
+            centralId: "central-b",
+            centralName: "Beta",
+            catalog
+        });
+        const completed = await store.surrender({
+            battleId: battle.id,
+            centralId: "central-b"
+        });
+
+        assert.equal(accounts.accounts.get("central-a").profile.xp, 10);
+        assert.equal(accounts.accounts.get("central-b").profile.xp, 1);
+        assert.deepEqual(completed.satcoinRewards.map(reward => reward.amount), [0, 0]);
+        assert.deepEqual(completed.satcoinRewards.map(reward => reward.remaining), [0, 0]);
     } finally {
         store.stop();
         await fs.rm(directory, { recursive: true, force: true });

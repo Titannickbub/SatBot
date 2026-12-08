@@ -56,7 +56,13 @@ acontecem no chat atual; no Telegram, cada tópico tem seu próprio espaço.
     ao tipo dobra o dano passivo.
 15. **Turnos e recompensas:** 60 segundos sem agir encerram a batalha por
     timeout. Vitória por derrota de equipe, desistência ou timeout concede
-    10 XP ao vencedor e 1 XP ao perdedor; a concessão é idempotente.
+    10 XP ao vencedor e 1 XP ao perdedor, sem limite diário. Cada jogador tem
+    cinco recompensas de batalha por dia e por grupo: vitórias concedem de
+    50 a 150 SatCoins; derrotas consomem uma tentativa, mas não dão SatCoins.
+    Após a cota, batalhas continuam concedendo XP, mas são amistosas. Quando
+    esgotar a cota, o jogador pode comprar um reset por 300 SatCoins para
+    liberar mais cinco tentativas; pode comprar novamente após esgotá-las.
+    Recompensas e pagamentos são idempotentes.
 
 ## Escopo local e contexto de grupo
 
@@ -81,6 +87,8 @@ acontecem no chat atual; no Telegram, cada tópico tem seu próprio espaço.
 | XP | XP próprio e local ao grupo; curva igual ao XP social; fontes adicionais pendentes |
 | Ascensão | 1 ponto por nível de XP local; gastar 1 ponto sobe 1 nível de personagem |
 | Moeda | SatCoins da carteira local existente; sem saldo separado para o RPG |
+| Recompensa diária | Cinco batalhas por jogador/grupo; vitória paga 50–150 SatCoins e derrota consome tentativa sem pagamento; bônus expiram na virada do dia |
+| Reset de recompensa | 300 SatCoins por mais cinco batalhas; compra repetível depois de esgotar a cota atual |
 | Personagem inicial | Uma escolha gratuita por jogador, em cada grupo, entre personagens comuns |
 | Níveis | Nível guardado por grupo e personagem possuído |
 | Loja local | Itens de cura e outros itens do RPG; catálogo e consumo pendentes |

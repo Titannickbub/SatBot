@@ -224,9 +224,25 @@ test("battle payload marks and mentions the player whose turn it is per platform
         { platform, prefix: "?" },
         battle,
         store,
-        ["Fighter atingiu Target. Dano: 18."],
+        [
+            "Correção de golpes: Fighter aprendeu Corte de vento.",
+            "Fighter atingiu Target. Dano: 18."
+        ],
         { personagens: [] }
     );
+    const pendingEvents = commands._internals.getMoveProgressEvents(
+        { prefix: "?" },
+        {
+            learnedMoveEvents: [],
+            pendingMoveEvents: [{
+                characterId: 8,
+                characterName: "Fighter",
+                moveNames: ["Golpe novo"]
+            }]
+        }
+    );
+    assert.match(pendingEvents[0], /Golpe novo/);
+    assert.match(pendingEvents[0], /\?golpes 8/);
 
     const discord = await makePayload("discord");
     assert.match(discord.embed.description, /🔔 Vez de <@123456>/);
@@ -235,6 +251,7 @@ test("battle payload marks and mentions the player whose turn it is per platform
     assert.match(discord.embed.description, /\*\*📜 Ações da rodada\*\*/);
     assert.match(discord.embed.description, /\*\*⚔️ Golpes disponíveis\*\*/);
     assert.match(discord.embed.description, /🔷 Mana: 3/);
+    assert.match(discord.embed.description, /Correção de golpes: Fighter aprendeu Corte de vento/);
     assert.match(discord.embed.description, /✨ Fighter atingiu Target/);
     assert.doesNotMatch(discord.embed.description, /HP 80\/100/);
     assert.doesNotMatch(discord.embed.description, /Rodada 1/);
@@ -256,6 +273,7 @@ test("battle payload marks and mentions the player whose turn it is per platform
     assert.match(telegram.caption, /<b>📜 Ações da rodada<\/b>/);
     assert.match(telegram.caption, /<b>⚔️ Golpes disponíveis<\/b>/);
     assert.match(telegram.caption, /🔷 Mana: 3/);
+    assert.match(telegram.caption, /Correção de golpes: Fighter aprendeu Corte de vento/);
     assert.match(telegram.caption, /✨ Fighter atingiu Target/);
 
     battle.players[0].platformId = "123456@s.whatsapp.net";
@@ -269,6 +287,7 @@ test("battle payload marks and mentions the player whose turn it is per platform
     assert.match(whatsapp.caption, /apenas quem está na vez pode agir/);
     assert.match(whatsapp.caption, /ataque <nome ou id>/);
     assert.match(whatsapp.caption, /🔷 Mana: 3/);
+    assert.match(whatsapp.caption, /Correção de golpes: Fighter aprendeu Corte de vento/);
     assert.match(whatsapp.caption, /✨ Fighter atingiu Target/);
     assert.deepEqual(whatsapp.mentions, ["123456@s.whatsapp.net"]);
 
@@ -443,6 +462,7 @@ test("battle banner renders 3-character teams and proportional HP, mana, and sta
         winnerSide: 0,
         reason: "team_defeated",
         xpRewards: [{ amount: 10 }, { amount: 1 }],
+        satcoinRewards: [{ amount: 7500, remaining: 4 }, { amount: 0, remaining: 3 }],
         players: [
             { ...battle.players[0], platformId: "111222" },
             { ...battle.players[1], platformId: "333444" }
@@ -459,6 +479,9 @@ test("battle banner renders 3-character teams and proportional HP, mana, and sta
     assert.equal(victoryPayload.embed.image.url, "attachment://vitoria-3v3-test.png");
     assert.equal(victoryPayload.files[0].name, "vitoria-3v3-test.png");
     assert.match(victoryPayload.embed.description, /🏆 <@111222> venceu!/);
+    assert.match(victoryPayload.embed.description, /SatCoins:/);
+    assert.ok(victoryPayload.embed.description.includes("75\\.00"));
+    assert.match(victoryPayload.embed.description, /3 batalhas recompensadas restantes/);
     const victoryMeta = await sharp(victoryPayload.files[0].attachment).metadata();
     assert.equal(victoryMeta.width, banner.BANNER_WIDTH);
     assert.equal(victoryMeta.height, banner.VICTORY_BANNER_HEIGHT);

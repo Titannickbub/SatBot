@@ -23,6 +23,15 @@ function getCommandPrefix(message) {
     return String(message?.prefix || config.getPrefix());
 }
 
+function getMoveProgressEvents(message, battle) {
+    return [
+        ...(battle.learnedMoveEvents || []),
+        ...(battle.pendingMoveEvents || []).map(event =>
+            `Limite de golpes atingido: ${event.characterName} tem novos golpes aguardando (${event.moveNames.join(", ")}). Use ${getCommandPrefix(message)}golpes ${event.characterId} para escolher qual golpe substituir.`
+        )
+    ];
+}
+
 async function makeCurrentTeamPayload(message, profile, catalog) {
     const team = (profile.teamCharacterIds || []).map(characterId => {
         const character = catalog.personagens.find(entry => entry.id === characterId);
@@ -357,6 +366,12 @@ async function makeBattlePayload(message, battle, store, extraEvents = [], catal
         turnMention = winnerMention;
         addLine(`🏆 ${winner.name} venceu!`);
         addLine(`🎁 XP: ${winner.name} recebe ${battle.xpRewards[battle.winnerSide].amount}; ${loser.name} recebe ${battle.xpRewards[1 - battle.winnerSide].amount}.`);
+        if (Array.isArray(battle.satcoinRewards)) {
+            addLine(`💷 SatCoins: ${battle.players.map((player, side) => {
+                const reward = battle.satcoinRewards[side];
+                return `${player.name} +${economy.formatMoney(reward?.amount || 0)} (${reward?.remaining || 0} batalhas recompensadas restantes)`;
+            }).join("; ")}.`);
+        }
         if (message.platform === "discord" && /^\d+$/.test(String(winner.platformId || ""))) {
             winnerMention.discordLine = `🏆 <@${winner.platformId}> venceu!`;
         } else if (message.platform === "telegram" && /^\d+$/.test(String(winner.platformId || ""))) {
@@ -743,6 +758,7 @@ async function executeAction(message, action, args = []) {
             catalog
         });
         return message.reply(await makeBattlePayload(message, battle, store, [
+            ...getMoveProgressEvents(message, battle),
             `${battle.players[battle.roundStartSide].team[battle.roundOrder[0].characterIndex].name} começa por ter maior agilidade.`
         ], catalog));
     }
@@ -1011,6 +1027,7 @@ async function handleInteraction(interaction) {
             });
             await acknowledge();
             await sendPublicUpdate(message, battle, store, [
+                ...getMoveProgressEvents(message, battle),
                 `${battle.players[battle.roundStartSide].team[battle.roundOrder[0].characterIndex].name} começa por ter maior agilidade.`
             ], catalog);
             return true;
@@ -1094,6 +1111,7 @@ module.exports = {
     _internals: {
         makeChallengePayload,
         makeBattlePayload,
+        getMoveProgressEvents,
         findTargetCentral,
         getChallengeTargetIdentifier,
         challengeMention,

@@ -63,6 +63,16 @@ function normalizeProfile(profile) {
             throw new Error("Save de personagem RPG do grupo inválido.");
         }
         character.learnedMoveIds = [...new Set(character.learnedMoveIds)];
+        for (const field of ["forgottenMoveIds", "pendingMoveNoticeIds"]) {
+            if (!Object.prototype.hasOwnProperty.call(character, field)) {
+                character[field] = [];
+            }
+            if (!Array.isArray(character[field]) ||
+                character[field].some(id => !Number.isSafeInteger(id) || id < 0)) {
+                throw new Error("Save de personagem RPG do grupo inválido.");
+            }
+            character[field] = [...new Set(character[field])];
+        }
         seenCharacters.add(character.characterId);
     }
     if (value.teamCharacterIds.some(id => !seenCharacters.has(id))) {

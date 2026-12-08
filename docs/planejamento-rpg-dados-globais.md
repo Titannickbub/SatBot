@@ -287,11 +287,17 @@ Os golpes permanentes de cada personagem ficam na lista
 ter golpes exclusivos. `golpesPermanentes` é obrigatório para personagens que
 não clonam e opcional para personagens clonadores.
 
+Ao atingir o nível de desbloqueio, o personagem aprende automaticamente os
+golpes permanentes disponíveis, em ordem, até alcançar
+`limiteGolpesAprendidos`. Para personagens que já passaram desses níveis, a
+correção é feita apenas quando entram em batalha: o bot confere as duas equipes,
+concede o que couber no limite e avisa quais golpes foram aprendidos.
+
 “Permanente” indica que o golpe faz parte da progressão fixa do personagem,
 não que seja impossível esquecê-lo. Se o limite de golpes estiver cheio, o
-jogador pode esquecer um golpe mantido para abrir espaço para outro permitido
-pela progressão. Um personagem que não clona também pode esquecer um golpe
-permanente para aprender outro que já esteja disponível na progressão.
+jogador escolhe qual golpe mantido esquecer para aprender outro permitido pela
+progressão. O golpe esquecido não volta automaticamente, mas pode ser reaprendido
+manualmente quando estiver disponível e houver espaço.
 
 ### Clonagem de golpes
 

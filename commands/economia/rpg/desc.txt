@@ -31,14 +31,18 @@ O RPG funciona em grupos e servidores com o modo ativado. Cada jogador tem um pr
 • Quem tiver o personagem mais ágil começa; depois os jogadores alternam.
 • Use os botões no Discord/Telegram ou consulte os golpes disponíveis na mensagem da batalha.
 • Para atacar por texto, use {prefix}ataque <nome ou ID do golpe>.
+• Consulte seus golpes e escolha substituições com {prefix}golpes <ID do personagem>.
 • Consulte a batalha ou convites com {prefix}status_batalha.
 • Cada turno dura até 60 segundos. Também é possível desistir com {prefix}desistir_desafio.
 
 📈 6. Ganhe XP e evolua
 • A vitória concede 10 XP e a derrota concede 1 XP ao XP local do grupo.
 • Cada novo nível de XP concede 1 ponto de Ascensão.
+• XP não tem limite. Nas 5 primeiras batalhas concluídas do dia, vitórias pagam 50–150 SatCoins; derrotas consomem tentativa, mas pagam 0. A cota renova diariamente; bônus não acumulam.
+• Depois, as batalhas dão só XP. Use {prefix}comprar batalha por 300 SatCoins para liberar mais 5; repita quando esgotar.
 • Veja seus pontos e personagens com {prefix}ascensao; use {prefix}ascensao <id> para gastar 1 ponto e subir um nível do personagem.
 • Cada nível aumenta em 5% os atributos-base do personagem. A Ascensão também pode ser usada pelo botão no card de um personagem seu.
+• Golpes permanentes são aprendidos ao desbloquear o nível até o limite. Se estiver cheio, use {prefix}golpes <ID>: escolha o novo golpe e qual esquecer. No Discord/Telegram, use os seletores e botões; no WhatsApp, siga o formato exibido pelo comando. Golpes esquecidos podem ser reaprendidos.
 
 🧭 COMANDOS DO RPG
 {prefix}rpg — perfil, nível, XP, personagem inicial e progresso.
@@ -51,5 +55,6 @@ O RPG funciona em grupos e servidores com o modo ativado. Cada jogador tem um pr
 {prefix}recusar_desafio — recusar um convite pendente.
 {prefix}status_batalha — consultar batalha ou convites.
 {prefix}ataque <nome ou id> — usar um golpe no seu turno.
+{prefix}golpes <personagem> — consultar ou organizar os golpes do personagem.
 {prefix}desistir_desafio — encerrar a batalha por desistência.
 {prefix}ascensao [id] — consultar ou gastar pontos de Ascensão.

@@ -138,7 +138,8 @@ test("RPG user actions are registered as separate commands", () => {
         require("../commands/economia/rpg/rpgpersonagens"),
         require("../commands/economia/rpg/rpgcatalogo"),
         require("../commands/economia/rpg/rpgver"),
-        require("../commands/economia/rpg/ascensao")
+        require("../commands/economia/rpg/ascensao"),
+        require("../commands/economia/rpg/golpes")
     ];
 
     assert.deepEqual(commands.map(command => command.name), [
@@ -146,7 +147,8 @@ test("RPG user actions are registered as separate commands", () => {
         "meus_personagens",
         "catalogo",
         "rpgver",
-        "ascensao"
+        "ascensao",
+        "golpes"
     ]);
     assert.ok(commands.every(command => command.usage.startsWith("{prefix}")));
 });
@@ -235,7 +237,13 @@ test("owned character cards offer Ascensão and the command spends a point", asy
         fraquezas: [],
         efeitos: [],
         golpes: [],
-        personagens: [{ id: 8, nome: "Personagem" }]
+        personagens: [{
+            id: 8,
+            nome: "Personagem",
+            podeClonarGolpes: false,
+            golpesPermanentes: [],
+            limiteGolpesAprendidos: null
+        }]
     });
     try {
         await require("../commands/economia/rpg/ascensao").execute(message);
@@ -244,6 +252,177 @@ test("owned character cards offer Ascensão and the command spends a point", asy
     }
     assert.match(payload.text, /agora está no nível 3/);
     assert.match(payload.text, /Pontos de Ascensão restantes: 0/);
+});
+
+test("golpes command lists pending moves and supports reversible replacements", async () => {
+    const originalReadCatalog = catalogStore.readCatalog;
+    let profile = {
+        ascensao: 0,
+        initialCharacterId: 8,
+        characters: [{
+            characterId: 8,
+            level: 4,
+            learnedMoveIds: [0, 1],
+            forgottenMoveIds: [],
+            pendingMoveNoticeIds: []
+        }]
+    };
+    const central = { id: "move-command-test", name: "Jogador" };
+    const catalogWithMoves = {
+        fraquezas: [],
+        efeitos: [],
+        golpes: [
+            { id: 0, nome: "Golpe um", nivelDesbloqueio: 1 },
+            { id: 1, nome: "Golpe dois", nivelDesbloqueio: 2 },
+            { id: 2, nome: "Golpe três", nivelDesbloqueio: 4 }
+        ],
+        personagens: [{
+            id: 8,
+            nome: "Personagem",
+            podeClonarGolpes: false,
+            golpesPermanentes: [0, 1, 2],
+            limiteGolpesAprendidos: 2
+        }]
+    };
+    const message = {
+        platform: "whatsapp",
+        userId: "123",
+        prefix: "?",
+        functions: {
+            centralAccounts: {
+                findByPlatform: () => central,
+                getRpgProfile: () => profile,
+                updateRpgProfile: async (id, update) => {
+                    profile = update(structuredClone(profile));
+                    return profile;
+                }
+            },
+            rpgGroupStore: {
+                getGroupKey: () => "whatsapp:test",
+                isEnabled: () => true,
+                forScope: () => message.functions.centralAccounts
+            },
+            xp: { getUserById: () => ({ xp: 0 }) }
+        },
+        reply: async value => value
+    };
+    catalogStore.readCatalog = () => catalogWithMoves;
+    try {
+        const command = require("../commands/economia/rpg/golpes");
+        message.args = ["8"];
+        const listing = await command.execute(message);
+        assert.match(listing.text, /2 · Golpe três/);
+        assert.match(listing.text, /\?golpes 8 aprender/);
+        const discordPayload = rpgCommands._internals.makeMoveManagementPayload(
+            { platform: "discord", prefix: "?" },
+            profile,
+            8,
+            catalogWithMoves
+        );
+        assert.equal(
+            discordPayload.components[0].components[0].data.custom_id,
+            "golpes:learn:8"
+        );
+        const telegramPayload = rpgCommands._internals.makeMoveManagementPayload(
+            { platform: "telegram", prefix: "?" },
+            profile,
+            8,
+            catalogWithMoves
+        );
+        assert.equal(
+            telegramPayload.reply_markup.inline_keyboard[0][0].callback_data,
+            "golpes:learn:8:2"
+        );
+        const forgetSelection = rpgCommands._internals.makeMoveManagementPayload(
+            { platform: "discord", prefix: "?" },
+            profile,
+            8,
+            catalogWithMoves,
+            { selectedMoveId: 2 }
+        );
+        assert.equal(
+            forgetSelection.components[0].components[0].data.custom_id,
+            "golpes:forget:8:2"
+        );
+
+        const contextKey = Symbol.for("satbot.componentMessageContext");
+        let discordUpdate;
+        const discordInteraction = {
+            customId: "golpes:learn:8",
+            values: ["2"],
+            [contextKey]: { ...message, platform: "discord" },
+            update: async payload => {
+                discordUpdate = payload;
+                return payload;
+            }
+        };
+        await command.handleInteraction(discordInteraction);
+        assert.equal(
+            discordUpdate.components[0].components[0].data.custom_id,
+            "golpes:forget:8:2"
+        );
+        discordInteraction.customId = "golpes:forget:8:2";
+        discordInteraction.values = ["0"];
+        await command.handleInteraction(discordInteraction);
+        assert.deepEqual(profile.characters[0].learnedMoveIds, [1, 2]);
+        assert.deepEqual(profile.characters[0].forgottenMoveIds, [0]);
+
+        profile = {
+            ascensao: 0,
+            initialCharacterId: 8,
+            characters: [{
+                characterId: 8,
+                level: 4,
+                learnedMoveIds: [0, 1],
+                forgottenMoveIds: [],
+                pendingMoveNoticeIds: []
+            }]
+        };
+        let telegramUpdate;
+        const telegramInteraction = {
+            callbackQuery: { data: "golpes:learn:8:2" },
+            [contextKey]: { ...message, platform: "telegram" },
+            answerCbQuery: async () => {},
+            editMessageText: async (text, options) => {
+                telegramUpdate = { text, ...options };
+                return telegramUpdate;
+            }
+        };
+        await command.handleInteraction(telegramInteraction);
+        assert.equal(
+            telegramUpdate.reply_markup.inline_keyboard[0][0].callback_data,
+            "golpes:forget:8:2:0"
+        );
+        telegramInteraction.callbackQuery.data = "golpes:forget:8:2:0";
+        await command.handleInteraction(telegramInteraction);
+        assert.deepEqual(profile.characters[0].learnedMoveIds, [1, 2]);
+        assert.deepEqual(profile.characters[0].forgottenMoveIds, [0]);
+
+        profile = {
+            ascensao: 0,
+            initialCharacterId: 8,
+            characters: [{
+                characterId: 8,
+                level: 4,
+                learnedMoveIds: [0, 1],
+                forgottenMoveIds: [],
+                pendingMoveNoticeIds: []
+            }]
+        };
+        message.args = ["8", "aprender", "2", "esquecer", "0"];
+        const firstSwap = await command.execute(message);
+        assert.match(firstSwap.text, /aprendeu Golpe três/);
+        assert.match(firstSwap.text, /pode reaprend/);
+        assert.deepEqual(profile.characters[0].learnedMoveIds, [1, 2]);
+        assert.deepEqual(profile.characters[0].forgottenMoveIds, [0]);
+
+        message.args = ["8", "aprender", "0", "esquecer", "1"];
+        await command.execute(message);
+        assert.deepEqual(profile.characters[0].learnedMoveIds, [2, 0]);
+        assert.deepEqual(profile.characters[0].forgottenMoveIds, [1]);
+    } finally {
+        catalogStore.readCatalog = originalReadCatalog;
+    }
 });
 
 test("character lists paginate ten items and expose previous and next buttons", () => {

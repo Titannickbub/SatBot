@@ -13,7 +13,8 @@ const ITEM_EMOJIS = {
     robbery: "🥷",
     all: "🔄",
     shield: "🛡️",
-    monocromo: "🎟️"
+    monocromo: "🎟️",
+    rpg_battle: "⚔️"
 };
 
 const RARITY_LABELS = {
@@ -33,7 +34,7 @@ module.exports = {
 📝 1. Consulte os itens disponíveis e seus preços:
 {prefix}loja
 
-O bot lista todos os resets (trabalho, pesca, mineração, roubo, cassino) e itens de proteção como o Escudo Anti-Roubo.
+O bot lista resets de atividades e batalhas RPG, além de itens de proteção como o Escudo Anti-Roubo.
 
 🛍️ Para comprar qualquer item listado, utilize o comando {prefix}comprar <número|nome>.`,
     usage: "{prefix}loja",
@@ -50,6 +51,7 @@ O bot lista todos os resets (trabalho, pesca, mineração, roubo, cassino) e ite
         const prefix = message.prefix || "!";
         const purchaseInstructions = [
             "⏳ Resets só podem ser comprados quando o limite correspondente acabar.",
+            "⚔️ O reset de batalha libera mais 5 recompensas e pode ser comprado novamente após esgotá-las. Bônus não acumulam para o dia seguinte.",
             "🔄 O reset todos exige que trabalho, pesca, mineração e roubo estejam no limite.",
             "🛡️ O escudo exige saldo mínimo de 500,00💷 e só pode ser comprado sem outro escudo ativo.",
             `🎟️ Compre Monocromos em qualquer quantidade: ${prefix}comprar monocromos <quantidade>.`,

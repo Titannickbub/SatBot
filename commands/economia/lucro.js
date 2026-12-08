@@ -10,6 +10,7 @@ const LABELS = {
     transferenciaRecebida: "📥 Transferências recebidas",
     roubo: "🥷 Roubos realizados",
     rouboSofrido: "🚨 Roubos sofridos",
+    rpgBattle: "⚔️ Batalhas RPG",
     loja: "🛒 Gastos na loja",
     busca: "🔎 Busca de Sinais",
     impostoCofre: "🏦 Impostos pagos no cofre"

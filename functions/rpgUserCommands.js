@@ -1,7 +1,13 @@
 const fs = require("fs");
 const path = require("path");
 const sharp = require("sharp");
-const { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } = require("discord.js");
+const {
+    ActionRowBuilder,
+    ButtonBuilder,
+    ButtonStyle,
+    EmbedBuilder,
+    StringSelectMenuBuilder
+} = require("discord.js");
 const catalogStore = require("./rpgMaker");
 const rpgPlayer = require("./rpgPlayer");
 const xp = require("./xp");
@@ -623,6 +629,126 @@ function formatSimplePayload(message, title, lines, color = 0x5865f2) {
     };
 }
 
+function getMoveManagementData(profile, characterId, catalog) {
+    const character = catalog.personagens.find(entry => entry.id === characterId);
+    const save = rpgPlayer.getCharacterSave(profile, characterId);
+    if (!character || !save) {
+        throw new Error("Você não possui esse personagem ou ele não existe mais no catálogo.");
+    }
+    const knownMoves = save.learnedMoveIds
+        .map(id => catalog.golpes.find(move => move.id === id))
+        .filter(Boolean);
+    const learnableMoves = rpgPlayer.getLearnableMoves(save, character, catalog);
+    const forgettableMoves = knownMoves.filter(move =>
+        move.podeEsquecer !== false && move.nome !== "Clone Travado"
+    );
+    return { character, save, knownMoves, learnableMoves, forgettableMoves };
+}
+
+function makeMoveManagementControls(message, characterId, data, selectedMoveId = null) {
+    if (message.platform === "discord") {
+        const rows = [];
+        if (selectedMoveId !== null) {
+            if (data.forgettableMoves.length) {
+                rows.push(new ActionRowBuilder().addComponents(
+                    new StringSelectMenuBuilder()
+                        .setCustomId(`golpes:forget:${characterId}:${selectedMoveId}`)
+                        .setPlaceholder("Escolha qual golpe esquecer")
+                        .addOptions(data.forgettableMoves.slice(0, 25).map(move => ({
+                            label: `${move.id} · ${fitText(move.nome, 90)}`,
+                            value: String(move.id)
+                        })))
+                ));
+            }
+        } else if (data.learnableMoves.length) {
+            rows.push(new ActionRowBuilder().addComponents(
+                new StringSelectMenuBuilder()
+                    .setCustomId(`golpes:learn:${characterId}`)
+                    .setPlaceholder("Escolha um golpe para aprender")
+                    .addOptions(data.learnableMoves.slice(0, 25).map(move => ({
+                        label: `${move.id} · ${fitText(move.nome, 90)}`,
+                        value: String(move.id)
+                    })))
+            ));
+        }
+        rows.push(new ActionRowBuilder().addComponents(
+            new ButtonBuilder()
+                .setCustomId(`golpes:show:${characterId}`)
+                .setLabel("Atualizar golpes")
+                .setStyle(ButtonStyle.Secondary)
+        ));
+        return { components: rows };
+    }
+
+    if (message.platform === "telegram") {
+        const keyboard = selectedMoveId !== null
+            ? data.forgettableMoves.map(move => [{
+                text: `${move.id} · ${fitText(move.nome, 50)}`,
+                callback_data: `golpes:forget:${characterId}:${selectedMoveId}:${move.id}`
+            }])
+            : data.learnableMoves.map(move => [{
+                text: `${move.id} · ${fitText(move.nome, 50)}`,
+                callback_data: `golpes:learn:${characterId}:${move.id}`
+            }]);
+        keyboard.push([{
+            text: "🔄 Atualizar golpes",
+            callback_data: `golpes:show:${characterId}`
+        }]);
+        return { reply_markup: { inline_keyboard: keyboard } };
+    }
+    return {};
+}
+
+function makeMoveManagementPayload(message, profile, characterId, catalog, options = {}) {
+    const data = getMoveManagementData(profile, characterId, catalog);
+    const limit = data.character.limiteGolpesAprendidos;
+    const limitLabel = limit === null ? "ilimitado" : limit;
+    const known = data.knownMoves.map(move => `${move.id} · ${move.nome}`).join(", ") || "nenhum";
+    const available = data.learnableMoves.map(move => `${move.id} · ${move.nome}`).join(", ") || "nenhum";
+    const selectedMove = options.selectedMoveId === undefined
+        ? null
+        : data.learnableMoves.find(move => move.id === options.selectedMoveId);
+    const noticeLines = options.notice ? [options.notice] : [];
+
+    if (message.platform === "whatsapp") {
+        const canReplace = data.forgettableMoves.length > 0;
+        const lines = [
+            `${data.character.nome} · Nv ${data.save.level} · Golpes ${data.knownMoves.length}/${limitLabel}`,
+            `Atuais: ${known}`,
+            `Novos: ${available}`
+        ];
+        if (data.learnableMoves.length) {
+            lines.push(data.knownMoves.length >= limit && canReplace
+                ? `Trocar: ${getCommandPrefix(message)}golpes ${characterId} aprender <novo> esquecer <atual>`
+                : `Aprender: ${getCommandPrefix(message)}golpes ${characterId} aprender <ID>`);
+        }
+        lines.unshift(...noticeLines);
+        return { text: lines.join("\n") };
+    }
+
+    const title = selectedMove
+        ? `⚔️ Substituir golpe · ${data.character.nome}`
+        : `⚔️ Golpes · ${data.character.nome}`;
+    const lines = [
+        `Nível ${data.save.level} · Limite ${data.knownMoves.length}/${limitLabel}`,
+        `Conhecidos: ${known}`,
+        `Disponíveis: ${available}`,
+        ...(selectedMove ? [`Escolhido para aprender: ${selectedMove.id} · ${selectedMove.nome}`] : []),
+        ...noticeLines
+    ];
+    if (selectedMove && !data.forgettableMoves.length) {
+        lines.push("Não há golpes que possam ser esquecidos para abrir espaço.");
+    } else if (data.learnableMoves.length) {
+        lines.push(selectedMove
+            ? "Selecione abaixo qual golpe atual deseja esquecer."
+            : "Selecione abaixo o golpe que deseja aprender.");
+    }
+    return {
+        ...formatSimplePayload(message, title, lines, 0x2787d4),
+        ...makeMoveManagementControls(message, characterId, data, selectedMove?.id ?? null)
+    };
+}
+
 function formatCharacterCaption(platform, character, ownedCharacter = null, ascensao = 0) {
     const rarity = catalogStore.RARITY_LABELS[character.raridade] || character.raridade;
     const sex = catalogStore.SEX_LABELS[character.sexo] || character.sexo;
@@ -885,16 +1011,80 @@ async function executeAction(message, action = "menu", args = []) {
                 ...owned
             ], 0x28a879));
         }
-        const { character: save, profile: updated } = await rpgPlayer.ascendCharacter(
+        const {
+            character: save,
+            profile: updated,
+            learnedMoves,
+            newlyPendingMoves
+        } = await rpgPlayer.ascendCharacter(
             rpgAccounts,
             central.id,
-            args[0]
+            args[0],
+            catalog
         );
         const character = catalog.personagens.find(entry => entry.id === save.characterId);
         return message.reply(formatSimplePayload(message, "✨ ASCENSÃO USADA", [
             `${character?.nome || `Personagem ${save.characterId}`} agora está no nível ${save.level}.`,
+            ...(learnedMoves.length
+                ? [`🎓 Aprendeu: ${learnedMoves.map(move => move.nome).join(", ")}.`]
+                : []),
+            ...(newlyPendingMoves.length
+                ? [`⚠️ Limite de golpes atingido. Aguardando escolha: ${newlyPendingMoves.map(move => move.nome).join(", ")}. Use ${prefix}golpes ${save.characterId} para escolher qual golpe substituir.`]
+                : []),
             `Pontos de Ascensão restantes: ${updated.ascensao}`
         ], 0x28a879));
+    }
+
+    if (action === "moves") {
+        const characterId = Number(args[0]);
+        if (!Number.isSafeInteger(characterId) || characterId < 0) {
+            throw new Error(`Informe o ID do personagem. Exemplo: ${prefix}golpes <id>`);
+        }
+        const characterSave = rpgPlayer.getCharacterSave(profile, characterId);
+        const definition = catalog.personagens.find(entry => entry.id === characterId);
+        if (!characterSave || !definition) {
+            throw new Error("Você não possui esse personagem ou ele não existe mais no catálogo.");
+        }
+
+        if (normalizeSearch(args[1]) === "aprender") {
+            const learnMoveId = Number(args[2]);
+            let forgetMoveId = null;
+            if (args.length > 3) {
+                if (normalizeSearch(args[3]) !== "esquecer" || args.length !== 5) {
+                    throw new Error(`Use ${prefix}golpes ${characterId} aprender <golpe> esquecer <golpe atual>.`);
+                }
+                forgetMoveId = Number(args[4]);
+            }
+            let moveChange;
+            const updated = await rpgAccounts.updateRpgProfile(central.id, current => {
+                const currentSave = rpgPlayer.getCharacterSave(current, characterId);
+                if (!currentSave) throw new Error("Você não possui esse personagem.");
+                moveChange = rpgPlayer.learnMove(
+                    currentSave,
+                    definition,
+                    catalog,
+                    learnMoveId,
+                    forgetMoveId
+                );
+                return current;
+            });
+            const notice = `${definition.nome} aprendeu ${moveChange.move.nome}.` +
+                (moveChange.forgottenMove
+                    ? ` Esqueceu ${moveChange.forgottenMove.nome}; você pode reaprendê-lo depois.`
+                    : "");
+            return message.reply(makeMoveManagementPayload(
+                message,
+                updated,
+                characterId,
+                catalog,
+                { notice }
+            ));
+        }
+
+        if (args.length > 1) {
+            throw new Error(`Use ${prefix}golpes ${characterId} para consultar ou ${prefix}golpes ${characterId} aprender <golpe> [esquecer <golpe atual>].`);
+        }
+        return message.reply(makeMoveManagementPayload(message, profile, characterId, catalog));
     }
 
     if (action === "catalog") {
@@ -968,6 +1158,115 @@ async function executeAction(message, action = "menu", args = []) {
     }
 
     throw new Error(`Comando RPG desconhecido. Use ${prefix}rpg para consultar o perfil.`);
+}
+
+async function handleMoveInteraction(interaction) {
+    const componentId = String(interaction.customId || interaction.callbackQuery?.data || "");
+    const parts = componentId.split(":");
+    const action = parts[1];
+    const message = interaction[COMPONENT_CONTEXT];
+    if (!message) return true;
+
+    try {
+        const { rpgAccounts, rpgGroupStore, central } = getStores(message);
+        if (rpgGroupStore && !rpgGroupStore.isEnabled(message)) {
+            throw new Error("O RPG está desativado neste grupo/servidor.");
+        }
+        const catalog = catalogStore.readCatalog();
+        const characterId = Number(parts[2]);
+        const profile = rpgAccounts.getRpgProfile(central.id);
+        const data = getMoveManagementData(profile, characterId, catalog);
+        let payload;
+
+        if (action === "show") {
+            payload = makeMoveManagementPayload(message, profile, characterId, catalog);
+        } else if (action === "learn") {
+            const moveId = Number(interaction.values?.[0] ?? parts[3]);
+            if (!data.learnableMoves.some(move => move.id === moveId)) {
+                throw new Error("Esse golpe não está disponível para aprendizado.");
+            }
+            const isFull = data.character.limiteGolpesAprendidos !== null &&
+                Number.isInteger(data.character.limiteGolpesAprendidos) &&
+                data.save.learnedMoveIds.length >= data.character.limiteGolpesAprendidos;
+            if (isFull) {
+                if (!data.forgettableMoves.length) {
+                    payload = makeMoveManagementPayload(
+                        message,
+                        profile,
+                        characterId,
+                        catalog,
+                        { notice: "Não há golpes que possam ser esquecidos para abrir espaço." }
+                    );
+                } else {
+                    payload = makeMoveManagementPayload(
+                        message,
+                        profile,
+                        characterId,
+                        catalog,
+                        { selectedMoveId: moveId }
+                    );
+                }
+            } else {
+                const updated = await rpgAccounts.updateRpgProfile(central.id, current => {
+                    const save = rpgPlayer.getCharacterSave(current, characterId);
+                    if (!save) throw new Error("Você não possui esse personagem.");
+                    rpgPlayer.learnMove(save, data.character, catalog, moveId);
+                    return current;
+                });
+                payload = makeMoveManagementPayload(
+                    message,
+                    updated,
+                    characterId,
+                    catalog,
+                    { notice: `${data.character.nome} aprendeu ${catalog.golpes.find(move => move.id === moveId).nome}.` }
+                );
+            }
+        } else if (action === "forget") {
+            const moveId = Number(parts[3]);
+            const forgetMoveId = Number(interaction.values?.[0] ?? parts[4]);
+            const forgotten = data.forgettableMoves.find(move => move.id === forgetMoveId);
+            const learnable = data.learnableMoves.find(move => move.id === moveId);
+            if (!forgotten || !learnable) {
+                throw new Error("A escolha de golpes não é mais válida. Abra a lista novamente.");
+            }
+            const updated = await rpgAccounts.updateRpgProfile(central.id, current => {
+                const save = rpgPlayer.getCharacterSave(current, characterId);
+                if (!save) throw new Error("Você não possui esse personagem.");
+                rpgPlayer.learnMove(save, data.character, catalog, moveId, forgetMoveId);
+                return current;
+            });
+            payload = makeMoveManagementPayload(
+                message,
+                updated,
+                characterId,
+                catalog,
+                { notice: `Aprendeu ${learnable.nome} e esqueceu ${forgotten.nome}. O golpe esquecido pode ser reaprendido depois.` }
+            );
+        } else {
+            return false;
+        }
+
+        if (interaction.callbackQuery) {
+            await interaction.answerCbQuery();
+            return interaction.editMessageText(payload.text, {
+                parse_mode: payload.parse_mode,
+                reply_markup: payload.reply_markup || { inline_keyboard: [] }
+            });
+        }
+        return interaction.update({
+            content: null,
+            ...(payload.embed ? { embeds: [new EmbedBuilder(payload.embed)] } : { content: payload.text }),
+            components: payload.components || []
+        });
+    } catch (error) {
+        if (interaction.callbackQuery) {
+            return interaction.answerCbQuery(`❌ ${error.message}`.slice(0, 190), { show_alert: true });
+        }
+        return interaction.reply({
+            content: `❌ ${error.message}`,
+            ephemeral: true
+        });
+    }
 }
 
 async function execute(message, action, args = []) {
@@ -1065,6 +1364,9 @@ async function showCardFromInteraction(
 
 async function handleInteraction(interaction, acceptedPrefixes = ["catalogo"]) {
     const componentId = String(interaction.customId || interaction.callbackQuery?.data || "");
+    if (componentId.startsWith("golpes:") && acceptedPrefixes.includes("golpes")) {
+        return handleMoveInteraction(interaction);
+    }
     const [prefix, action, id, pageValue, baseIndexValue, basesPageValue] = componentId.split(":");
     if (!acceptedPrefixes.includes(prefix) ||
         !["initial", "page", "view", "back", "base", "basepage", "characterpage", "basespage", "backbase", "ascend"].includes(action)) return false;
@@ -1267,15 +1569,28 @@ async function handleInteraction(interaction, acceptedPrefixes = ["catalogo"]) {
     if (action === "ascend") {
         try {
             const { rpgAccounts, central } = getStores(message);
-            const { character, profile } = await rpgPlayer.ascendCharacter(
+            const catalog = catalogStore.readCatalog();
+            const {
+                character,
+                profile,
+                learnedMoves,
+                newlyPendingMoves
+            } = await rpgPlayer.ascendCharacter(
                 rpgAccounts,
                 central.id,
-                id
+                id,
+                catalog
             );
-            const definition = catalogStore.readCatalog().personagens
+            const definition = catalog.personagens
                 .find(entry => entry.id === character.characterId);
             const success = formatSimplePayload(message, "✨ ASCENSÃO USADA", [
                 `${definition?.nome || `Personagem ${character.characterId}`} agora está no nível ${character.level}.`,
+                ...(learnedMoves.length
+                    ? [`🎓 Aprendeu: ${learnedMoves.map(move => move.nome).join(", ")}.`]
+                    : []),
+                ...(newlyPendingMoves.length
+                    ? [`⚠️ Limite de golpes atingido. Aguardando escolha: ${newlyPendingMoves.map(move => move.nome).join(", ")}. Use ${getCommandPrefix(message)}golpes ${character.characterId} para escolher qual golpe substituir.`]
+                    : []),
                 `Pontos de Ascensão restantes: ${profile.ascensao}`
             ], 0x28a879);
             if (interaction.callbackQuery) {
@@ -1336,6 +1651,7 @@ module.exports = {
     _internals: {
         executeAction,
         findCharacter,
+        makeMoveManagementPayload,
         makeCardComponents,
         makePagedResponse,
         makePageComponents,

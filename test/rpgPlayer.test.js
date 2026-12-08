@@ -28,6 +28,11 @@ test("a central account can claim one common initial character with only level-o
                     id: 1, nome: "Ataque avançado", frases: ["{personagem} atinge {alvo}"],
                     dano: 20, custo: { mana: 0, stamina: 0, hp: 0 },
                     tipoFraquezaId: 0, nivelDesbloqueio: 2, efeitos: []
+                },
+                {
+                    id: 2, nome: "Ataque final", frases: ["{personagem} atinge {alvo}"],
+                    dano: 30, custo: { mana: 0, stamina: 0, hp: 0 },
+                    tipoFraquezaId: 0, nivelDesbloqueio: 4, efeitos: []
                 }
             ],
             personagens: [
@@ -35,7 +40,7 @@ test("a central account can claim one common initial character with only level-o
                     id: 0, nome: "Personagem comum", sexo: "feminino", raridade: "comum",
                     media: [{ type: "photo", file: "0.png" }],
                     hp: 100, mana: 50, stamina: 50, agilidade: 10, fraquezas: [0],
-                    golpesPermanentes: [0, 1], podeClonarGolpes: false,
+                    golpesPermanentes: [0, 1, 2], podeClonarGolpes: false,
                     limiteGolpesAprendidos: 2
                 },
                 {
@@ -64,7 +69,9 @@ test("a central account can claim one common initial character with only level-o
         assert.deepEqual(profile.characters[0], {
             characterId: character.id,
             level: 1,
-            learnedMoveIds: [0]
+            learnedMoveIds: [0],
+            forgottenMoveIds: [],
+            pendingMoveNoticeIds: []
         });
 
         test("owned character stats gain five percent of base per level and leave zero attributes at zero", () => {
@@ -119,14 +126,18 @@ test("a central account can claim one common initial character with only level-o
         });
         assert.equal(ascensionProfile.xp, undefined);
 
-        const firstAscension = await rpgPlayer.ascendCharacter(profiles, centralId, 0);
+        const firstAscension = await rpgPlayer.ascendCharacter(profiles, centralId, 0, catalog);
         assert.equal(firstAscension.character.level, 2);
+        assert.deepEqual(firstAscension.character.learnedMoveIds, [0, 1]);
+        assert.deepEqual(firstAscension.learnedMoves.map(move => move.id), [1]);
         assert.equal(firstAscension.profile.ascensao, 1);
-        const secondAscension = await rpgPlayer.ascendCharacter(profiles, centralId, 0);
+        const secondAscension = await rpgPlayer.ascendCharacter(profiles, centralId, 0, catalog);
         assert.equal(secondAscension.character.level, 3);
+        assert.deepEqual(secondAscension.character.learnedMoveIds, [0, 1]);
+        assert.deepEqual(secondAscension.learnedMoves, []);
         assert.equal(secondAscension.profile.ascensao, 0);
         await assert.rejects(
-            rpgPlayer.ascendCharacter(profiles, centralId, 0),
+            rpgPlayer.ascendCharacter(profiles, centralId, 0, catalog),
             /pontos de Ascensão/
         );
 
@@ -138,4 +149,44 @@ test("a central account can claim one common initial character with only level-o
     } finally {
         await fs.rm(directory, { recursive: true, force: true });
     }
+});
+
+test("full move slots notify once and forgotten permanent moves stay optional until relearned", () => {
+    const character = {
+        id: 8,
+        podeClonarGolpes: false,
+        golpesPermanentes: [0, 1],
+        limiteGolpesAprendidos: 1
+    };
+    const catalog = {
+        golpes: [
+            { id: 0, nome: "Golpe atual", nivelDesbloqueio: 1 },
+            { id: 1, nome: "Golpe novo", nivelDesbloqueio: 2 }
+        ]
+    };
+    const save = {
+        characterId: 8,
+        level: 2,
+        learnedMoveIds: [0],
+        forgottenMoveIds: [],
+        pendingMoveNoticeIds: []
+    };
+
+    const firstCheck = rpgPlayer.processAvailableMoves(save, character, catalog);
+    assert.deepEqual(firstCheck.learnedMoves, []);
+    assert.deepEqual(firstCheck.pendingMoves.map(move => move.id), [1]);
+    assert.deepEqual(firstCheck.newlyPendingMoves.map(move => move.id), [1]);
+    const secondCheck = rpgPlayer.processAvailableMoves(save, character, catalog);
+    assert.deepEqual(secondCheck.newlyPendingMoves, []);
+
+    const replacement = rpgPlayer.learnMove(save, character, catalog, 1, 0);
+    assert.equal(replacement.move.id, 1);
+    assert.equal(replacement.forgottenMove.id, 0);
+    assert.deepEqual(save.learnedMoveIds, [1]);
+    assert.deepEqual(save.forgottenMoveIds, [0]);
+    assert.deepEqual(rpgPlayer.processAvailableMoves(save, character, catalog).learnedMoves, []);
+
+    rpgPlayer.learnMove(save, character, catalog, 0, 1);
+    assert.deepEqual(save.learnedMoveIds, [0]);
+    assert.deepEqual(save.forgottenMoveIds, [1]);
 });

@@ -6,6 +6,7 @@ const itemRarity = require("./itemRarity");
 const profileCosmetics = require("./profileCosmetics");
 const auditLogs = require("./auditLogs");
 const rpgCatalog = require("./rpgMaker");
+const rpgPlayer = require("./rpgPlayer");
 const defaultRpgGroupStore = require("./rpgGroupStore");
 
 function recordAuditLog(message, category, detail) {
@@ -30,6 +31,10 @@ const MAX_CASINO_PER_DAY = 5;
 const CASINO_JACKPOT_PAYOUT_MULTIPLIER = 11;
 const MAX_TRANSFERS_PER_DAY = 3;
 const MAX_ROBBERIES_PER_DAY = 3;
+const RPG_BATTLE_REWARD_STOCK = 5;
+const RPG_BATTLE_REWARD_MIN = 5000;
+const RPG_BATTLE_REWARD_MAX = 15000;
+const RPG_BATTLE_RESET_PRICE = 30000;
 const WEB_ECONOMY_TASKS = new Set(["resgate", "trabalho", "pesca", "mineracao", "cassino"]);
 const MIN_TRANSFER_AMOUNT = 1000;
 const MIN_VAULT_DEPOSIT = 50000;
@@ -83,7 +88,8 @@ const STORE_ITEMS = [
     { key: "robbery", name: "resetar roubo", aliases: ["roubo", "roubar", "robbery"], price: STORE_ROBBERY_PRICE, rarity: itemRarity.COMMON, date: "robberyDate", count: "robberyCount", max: MAX_ROBBERIES_PER_DAY },
     { key: "all", name: "resetar todos", aliases: ["todos", "all"], price: 62000, rarity: itemRarity.EPIC },
     { key: "shield", name: "escudo anti-roubo", aliases: ["escudo", "shield"], price: STORE_SHIELD_PRICE, rarity: itemRarity.RARE, product: true },
-    { key: MONOCHROME_STORE_KEY, name: "monocromo", aliases: ["monocromos", "mono", "ticket"], price: SIGNAL_SEARCH_LEVELS.especializada.price, rarity: itemRarity.COMMON, product: true }
+    { key: MONOCHROME_STORE_KEY, name: "monocromo", aliases: ["monocromos", "mono", "ticket"], price: SIGNAL_SEARCH_LEVELS.especializada.price, rarity: itemRarity.COMMON, product: true },
+    { key: "rpg_battle", name: "resetar recompensas de batalha", aliases: ["batalha", "batalha rpg", "recompensas batalha"], price: RPG_BATTLE_RESET_PRICE, rarity: itemRarity.COMMON }
 ];
 const DAILY_PROFIT_KEYS = [
     "resgate",
@@ -95,6 +101,7 @@ const DAILY_PROFIT_KEYS = [
     "transferenciaRecebida",
     "roubo",
     "rouboSofrido",
+    "rpgBattle",
     "loja",
     "busca",
     "impostoCofre"
@@ -1385,6 +1392,77 @@ function recordDailyProfit(account, key, amount) {
     if (Object.prototype.hasOwnProperty.call(account.dailyProfits, key)) {
         account.dailyProfits[key] += Number(amount) || 0;
     }
+}
+
+function ensureRpgBattleRewardStock(account) {
+    const today = getLocalDate();
+    if (account.rpgBattleRewardDate !== today) {
+        account.rpgBattleRewardDate = today;
+        account.rpgBattleRewardRemaining = RPG_BATTLE_REWARD_STOCK;
+    } else if (!Number.isSafeInteger(account.rpgBattleRewardRemaining) ||
+        account.rpgBattleRewardRemaining < 0 ||
+        account.rpgBattleRewardRemaining > RPG_BATTLE_REWARD_STOCK) {
+        throw new Error("A cota diária de recompensas RPG está inválida.");
+    }
+
+    if (!Object.prototype.hasOwnProperty.call(account, "rpgBattleRewardLedger")) {
+        account.rpgBattleRewardLedger = [];
+    } else if (!Array.isArray(account.rpgBattleRewardLedger) ||
+        account.rpgBattleRewardLedger.some(entry =>
+            !entry || typeof entry !== "object" || typeof entry.id !== "string" ||
+            !entry.id || !Number.isSafeInteger(entry.amount) || entry.amount < 0 ||
+            typeof entry.awarded !== "boolean"
+        ) ||
+        new Set(account.rpgBattleRewardLedger.map(entry => entry.id)).size !== account.rpgBattleRewardLedger.length) {
+        throw new Error("O histórico de recompensas RPG está inválido.");
+    }
+}
+
+function claimRpgBattleReward(message, rewardId, amount) {
+    if (typeof rewardId !== "string" || !rewardId ||
+        !Number.isSafeInteger(amount) || amount < 0 ||
+        amount > RPG_BATTLE_REWARD_MAX) {
+        throw new Error("A recompensa da batalha RPG é inválida.");
+    }
+
+    const { account, scope } = getAccount(message);
+    ensureRpgBattleRewardStock(account);
+    const previous = account.rpgBattleRewardLedger.find(entry => entry.id === rewardId);
+    if (previous) {
+        return {
+            awarded: previous.awarded,
+            alreadyApplied: true,
+            amount: previous.amount,
+            remaining: account.rpgBattleRewardRemaining
+        };
+    }
+    if (account.rpgBattleRewardRemaining <= 0) {
+        return {
+            awarded: false,
+            alreadyApplied: false,
+            amount: 0,
+            remaining: 0
+        };
+    }
+    if (!Number.isSafeInteger(account.balance + amount)) {
+        throw new Error("O saldo SatCoins ultrapassou o limite permitido.");
+    }
+
+    account.rpgBattleRewardRemaining -= 1;
+    account.balance += amount;
+    account.rpgBattleRewardLedger.push({
+        id: rewardId,
+        amount,
+        awarded: true
+    });
+    recordDailyProfit(account, "rpgBattle", amount);
+    saveScope(scope, loadScope(scope));
+    return {
+        awarded: true,
+        alreadyApplied: false,
+        amount,
+        remaining: account.rpgBattleRewardRemaining
+    };
 }
 
 function getDailyProfits(message) {
@@ -2796,6 +2874,30 @@ function buyStoreItem(message, selection, quantity = 1) {
         };
     }
 
+    if (item.key === "rpg_battle") {
+        ensureRpgBattleRewardStock(account);
+        if (account.rpgBattleRewardRemaining > 0) {
+            result.reason = "not_ready";
+            return result;
+        }
+        if (account.balance < item.price) {
+            result.reason = "insufficient_balance";
+            return result;
+        }
+
+        account.balance -= item.price;
+        account.rpgBattleRewardRemaining += RPG_BATTLE_REWARD_STOCK;
+        recordDailyProfit(account, "rpgBattle", -item.price);
+        saveScope(scope, loadScope(scope));
+        return {
+            ...result,
+            purchased: true,
+            balance: account.balance,
+            remaining: account.rpgBattleRewardRemaining,
+            battleRewardStock: RPG_BATTLE_REWARD_STOCK
+        };
+    }
+
     const today = getLocalDate();
     const isAtLimit = (storeItem) =>
         account[storeItem.date] === today && account[storeItem.count] >= storeItem.max;
@@ -2817,7 +2919,7 @@ function buyStoreItem(message, selection, quantity = 1) {
     }
 
     const itemsToReset = item.key === "all"
-        ? STORE_ITEMS.filter(storeItem => !storeItem.product && storeItem.key !== "all")
+        ? STORE_ITEMS.filter(storeItem => storeItem.date && storeItem.count && storeItem.max)
         : [item];
 
     for (const storeItem of itemsToReset) {
@@ -2964,7 +3066,7 @@ function canApplyStoreReset(account, item, today) {
 
 function applyStoreReset(account, item, today) {
     const itemsToReset = item.key === "all"
-        ? STORE_ITEMS.filter(storeItem => !storeItem.product && storeItem.key !== "all")
+        ? STORE_ITEMS.filter(storeItem => storeItem.date && storeItem.count && storeItem.max)
         : [item];
     for (const storeItem of itemsToReset) {
         account[storeItem.date] = today;
@@ -3091,17 +3193,15 @@ async function grantRpgSearchCharacter(message, characterId) {
             duplicate = true;
             return current;
         }
-        const learnedMoveIds = definition.podeClonarGolpes
-            ? [definition.golpeClonagemId]
-            : definition.golpesPermanentes.filter(moveId => {
-                const move = catalog.golpes.find(entry => entry.id === moveId);
-                return move && move.nivelDesbloqueio <= 1;
-            });
-        current.characters.push({
+        const characterSave = {
             characterId,
             level: 1,
-            learnedMoveIds: [...new Set(learnedMoveIds)]
-        });
+            learnedMoveIds: [],
+            forgottenMoveIds: [],
+            pendingMoveNoticeIds: []
+        };
+        rpgPlayer.processAvailableMoves(characterSave, definition, catalog, { notifyPending: false });
+        current.characters.push(characterSave);
         return current;
     });
     return { duplicate, profile };
@@ -3625,6 +3725,10 @@ module.exports = {
     MAX_CASINO_PER_DAY,
     MAX_WORKS_PER_DAY,
     MAX_TRANSFERS_PER_DAY,
+    RPG_BATTLE_REWARD_STOCK,
+    RPG_BATTLE_REWARD_MIN,
+    RPG_BATTLE_REWARD_MAX,
+    RPG_BATTLE_RESET_PRICE,
     MIN_TRANSFER_AMOUNT,
     MIN_VAULT_DEPOSIT,
     VAULT_MODES,
@@ -3677,6 +3781,7 @@ module.exports = {
     getVaultTaxPreview,
     updateVaultConfig,
     adjustBalance,
+    claimRpgBattleReward,
     getDailyProfits,
     getDailyTaskStatuses,
     findAccount,
