@@ -66,14 +66,13 @@ function trackRepeatedMessage(message, settings, resolved) {
     const now = Date.now();
     const windowMs = ((settings && settings.windowSeconds) || 12) * 1000;
     const previous = repeatedMessageMap.get(key);
-    const count = previous &&
-        previous.text === normalizedText &&
-        now - previous.timestamp <= windowMs
-        ? previous.count + 1
-        : 1;
+    const timestamps = previous && previous.text === normalizedText
+        ? previous.timestamps.filter(timestamp => now - timestamp <= windowMs)
+        : [];
+    timestamps.push(now);
 
-    repeatedMessageMap.set(key, { text: normalizedText, count, timestamp: now });
-    return { count };
+    repeatedMessageMap.set(key, { text: normalizedText, timestamps });
+    return { count: timestamps.length };
 }
 
 function trackLinkActivity(message, settings, resolved) {
@@ -103,6 +102,7 @@ module.exports = {
     name: "antiraid",
     priority: 92,
     runOn: "all",
+    trackRepeatedMessage,
 
     async execute(message) {
         if (!message || message.isPrivate) return true;
@@ -144,7 +144,7 @@ module.exports = {
         const linkActivity = trackLinkActivity(message, settings, resolved);
         const evaluation = evaluateAntiRaid(message);
         const threshold = Number(settings.maxMessagesPerWindow) || 8;
-        const repeatedLimit = Number(settings.repeatedMessageLimit) || 4;
+        const repeatedLimit = threshold;
         const linkLimit = Number(settings.linkLimit) || 3;
         const inviteLimit = Number(settings.inviteLimit) || 2;
         const shouldBlock = isBlacklisted ||

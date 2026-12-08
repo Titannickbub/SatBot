@@ -53,6 +53,8 @@ const rentalHelper = require("./rentalHelper");
 const rentalDashboard = require("./rentalDashboard");
 const mercadoPago = require("./mercadoPago");
 const suggestionService = require("./suggestionService");
+const whatsappConnection = require("./whatsappConnection");
+const profileAvatarCache = require("./profileAvatarCache");
 
 const DEFAULT_PORT = 32013;
 const WEB_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
@@ -256,6 +258,14 @@ async function sendPlaceholderAvatar(response) {
   response.end(placeholder);
 }
 
+function sendCachedProfileAvatar(response, image) {
+  response.writeHead(200, {
+    "Content-Type": "image/webp",
+    "Cache-Control": "private, max-age=300"
+  });
+  response.end(image);
+}
+
 async function getGroupName(platform, groupId, scope) {
   try {
     if (platform === "discord" && global.discordClient) {
@@ -421,7 +431,7 @@ async function isPlatformGroupMember(platform, groupId, platformId) {
 
   if (platform === "whatsapp") {
     const sock = global.whatsappSock;
-    if (!sock || typeof sock.groupMetadata !== "function") {
+    if (!whatsappConnection.isConnected(sock) || typeof sock.groupMetadata !== "function") {
       throw new Error("O WhatsApp está offline no momento.");
     }
     const metadata = await sock.groupMetadata(String(groupId));
@@ -496,7 +506,7 @@ async function addModerationWarningNames(platform, groupId, warnings) {
   const entries = warnings.entries || [];
   if (platform === "whatsapp") {
     const sock = global.whatsappSock;
-    if (!sock?.user || typeof sock.groupMetadata !== "function") {
+    if (!whatsappConnection.isConnected(sock) || typeof sock.groupMetadata !== "function") {
       throw new Error("O WhatsApp está offline no momento.");
     }
     const metadata = await sock.groupMetadata(String(groupId));
@@ -728,7 +738,7 @@ async function searchModerationUsers(platform, groupId, query, warnings) {
 
   if (platform === "whatsapp") {
     const sock = global.whatsappSock;
-    if (!sock?.user || typeof sock.groupMetadata !== "function") {
+    if (!whatsappConnection.isConnected(sock) || typeof sock.groupMetadata !== "function") {
       throw new Error("O WhatsApp está offline no momento.");
     }
     const metadata = await sock.groupMetadata(String(groupId));
@@ -820,7 +830,7 @@ async function assertModerationPermission(platform, groupId, actorId, action) {
 
   if (platform === "whatsapp") {
     const sock = global.whatsappSock;
-    if (!sock?.user || typeof sock.groupMetadata !== "function") {
+    if (!whatsappConnection.isConnected(sock) || typeof sock.groupMetadata !== "function") {
       throw new Error("O WhatsApp está offline no momento.");
     }
     if (action === "mute" || action === "unmute" || action === "unban") {
@@ -1026,7 +1036,7 @@ async function getPlatformAdminSnapshot(platform, groupId, platformId) {
 
   if (platform === "whatsapp") {
     const sock = global.whatsappSock;
-    if (!sock?.user || typeof sock.groupMetadata !== "function") {
+    if (!whatsappConnection.isConnected(sock) || typeof sock.groupMetadata !== "function") {
       throw new Error("O WhatsApp está offline no momento.");
     }
     const metadata = await sock.groupMetadata(String(groupId));
@@ -1934,7 +1944,6 @@ function saveAdminAntiraidConfig(message, scope, input) {
   const numericFields = [
     ["maxMessagesPerWindow", 1, 100],
     ["windowSeconds", 1, 300],
-    ["repeatedMessageLimit", 1, 100],
     ["linkLimit", 1, 100],
     ["inviteLimit", 1, 100],
     ["mentionLimit", 0, 100],
@@ -1948,6 +1957,7 @@ function saveAdminAntiraidConfig(message, scope, input) {
     }
     config[key] = value;
   }
+  config.repeatedMessageLimit = config.maxMessagesPerWindow;
   const listKeys = ["userWhitelist", "userBlacklist"];
   if (message.platform === "discord") listKeys.push("roleWhitelist", "roleBlacklist");
   for (const key of listKeys) {
@@ -2616,7 +2626,7 @@ async function setAdminSystemSetting(message, setting, enabled, level) {
 
 async function announceWhatsAppAdminSetting(groupId, actorId, setting) {
   const sock = global.whatsappSock;
-  if (!sock?.user || typeof sock.groupMetadata !== "function" || typeof sock.sendMessage !== "function") {
+  if (!whatsappConnection.isConnected(sock) || typeof sock.groupMetadata !== "function" || typeof sock.sendMessage !== "function") {
     throw new Error("A conexão do WhatsApp não está disponível para avisar o grupo.");
   }
   const metadata = await sock.groupMetadata(String(groupId));
@@ -2693,15 +2703,37 @@ function getLocalGroupMessage(platform, groupId, platformId) {
   return profileMessage(platform, groupId, platformId);
 }
 
-async function getLocalAccountData(central, platform, groupId) {
+function isPlatformConnected(platform) {
+  if (platform === "whatsapp") return whatsappConnection.isConnected(global.whatsappSock);
+  if (platform === "discord") return Boolean(global.discordClient?.isReady?.());
+  if (platform === "telegram") return Boolean(global.telegramBot?.botInfo);
+  return false;
+}
+
+async function getLocalAccountData(central, platform, groupId, { allowOffline = false } = {}) {
   if (!["discord", "telegram", "whatsapp"].includes(platform) || !isValidPlatformGroupId(groupId)) {
     throw new Error("Plataforma ou grupo inválido.");
   }
   const platformAccount = central.platformAccounts.find(account => account.platform === platform);
   if (!platformAccount?.platformId) throw new Error("Esta plataforma não está vinculada à sua Conta Central.");
   const platformId = String(platformAccount.platformId);
-  if (!await isPlatformGroupMember(platform, groupId, platformId)) {
-    throw new Error("A conta vinculada não participa mais deste grupo ou servidor.");
+
+  let platformConnected = isPlatformConnected(platform);
+  if (!platformConnected && !allowOffline) {
+    const platformNames = { discord: "Discord", telegram: "Telegram", whatsapp: "WhatsApp" };
+    throw new Error(`O ${platformNames[platform]} está offline no momento.`);
+  }
+  if (platformConnected) {
+    let isMember;
+    try {
+      isMember = await isPlatformGroupMember(platform, groupId, platformId);
+    } catch (error) {
+      if (!allowOffline || isPlatformConnected(platform)) throw error;
+      platformConnected = false;
+    }
+    if (platformConnected && !isMember) {
+      throw new Error("A conta vinculada não participa mais deste grupo ou servidor.");
+    }
   }
 
   const message = getLocalGroupMessage(platform, groupId, platformId);
@@ -2713,7 +2745,23 @@ async function getLocalAccountData(central, platform, groupId) {
   const account = economy.getAccountByUser(message, platformId);
   const communityVip = economy.getCommunityVip(message);
   const localVipMember = communityVip?.members[platformId];
-  const permissionSnapshot = await getPlatformAdminSnapshot(platform, groupId, platformId);
+  let permissionSnapshot = {
+    connected: false,
+    adminPermissions: [],
+    botPermissions: [],
+    canManage: false
+  };
+  let adminAccessUnverified = false;
+  if (platformConnected) {
+    try {
+      permissionSnapshot = await getPlatformAdminSnapshot(platform, groupId, platformId);
+    } catch (error) {
+      if (!allowOffline) throw error;
+      if (!isPlatformConnected(platform)) platformConnected = false;
+      else console.warn(`[WEB] Não foi possível verificar permissões administrativas em ${platform}/${groupId}:`, error.message || error);
+      adminAccessUnverified = true;
+    }
+  }
   const cosmetics = economy.getProfileCosmetics(message, platformId);
   const profits = account ? economy.getDailyProfits(message) : null;
   const today = economy.getLocalDate();
@@ -2722,14 +2770,16 @@ async function getLocalAccountData(central, platform, groupId) {
     platform,
     groupId,
     platformId,
+    platformOffline: !platformConnected,
+    adminAccessUnverified,
     isSuperUser: owners.isOwner({ platform, userId: platformId }),
     economyEnabled: economy.isEnabled(message),
-    canManage: permissionSnapshot.canManage,
+    canManage: platformConnected && permissionSnapshot.canManage,
     canManageVip: platform === "discord"
-      ? permissionSnapshot.adminPermissions.some(item =>
+      ? platformConnected && permissionSnapshot.adminPermissions.some(item =>
         ["manageGroup", "manageRoles"].includes(item.key) && item.allowed
       )
-      : permissionSnapshot.canManage,
+      : platformConnected && permissionSnapshot.canManage,
     communityVip: {
       active: economy.isCommunityVipActive(message, platformId),
       permanent: Boolean(localVipMember?.permanent),
@@ -2852,6 +2902,18 @@ function describeVaultConfigChanges(previous, next) {
     .map(([key, [label, format]]) => `${label}: ${format(previous[key])} → ${format(next[key])}`);
 }
 
+function renderLocalConnectionNotice(data) {
+  const platformLabels = { discord: "Discord", telegram: "Telegram", whatsapp: "WhatsApp" };
+  const message = data.platformOffline
+    ? `${platformLabels[data.platform] || data.platform} está offline. Exibindo seus dados locais salvos; ações e verificações que dependem do bot continuam indisponíveis.`
+    : data.adminAccessUnverified
+      ? "Não foi possível verificar as permissões administrativas agora. O painel de administração foi ocultado."
+      : "";
+  return message
+    ? `<aside class="local-offline-notice" role="status">${escapeHtml(message)}</aside>`
+    : "";
+}
+
 function renderLocalAccount(data) {
   const safeBotName = escapeHtml(config.getBotName());
   const cosmeticThemeStyles = getCosmeticPanelStyles(data.profileBackground, "local", data.profileOutline);
@@ -2929,6 +2991,7 @@ function renderLocalAccount(data) {
   const adminPanelLink = data.canManage
     ? `<a class="admin-panel-button" href="/painel-admin?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">⚙ Painel de administração</a>`
     : "";
+  const offlineNotice = renderLocalConnectionNotice(data);
 
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>${escapeHtml(data.groupName)} · ${safeBotName}</title><style>
     ${homeStyles()}
@@ -2939,6 +3002,7 @@ function renderLocalAccount(data) {
     .local-hero-main{display:flex;align-items:center;gap:20px;min-width:0}
     .local-hero-actions{display:flex;flex:none;align-items:center}
     .local-hero-action-links{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:9px}
+    .local-offline-notice{margin:0 0 18px;padding:13px 15px;border:1px solid #f3c76855;border-radius:12px;background:#f3c76810;color:#ffe0af;font-size:12px;line-height:1.6}
     .local-vip-overview{display:flex;align-items:center;gap:14px;margin:-10px 0 24px;padding:14px 18px;border:1px solid #f1c96a55;border-radius:15px;background:linear-gradient(110deg,#f1c96a18,#d6963510)}
     .local-vip-overview-icon{font-size:24px}
     .local-vip-overview-info{display:grid;gap:3px;flex:1}
@@ -3037,6 +3101,7 @@ function renderLocalAccount(data) {
   </style></head><body class="${pageClass}"><main class="local-page">
     <nav class="local-topbar"><a href="/dashboard">← Conta Central</a><span>${safeBotName} · Painel local</span></nav>
     <header class="local-hero"><div class="local-hero-main"><span class="${avatarFrameClasses}" ${avatarFrameStyle}><img class="local-avatar" src="${escapeHtml(data.avatarUrl || "/semfoto.jpg")}" alt="Foto de perfil de ${escapeHtml(data.userName)}" onerror="this.onerror=null;this.src='/semfoto.jpg'">${avatarFrostMarks}</span><div><div class="eyebrow">Painel da conta local</div><h1>${escapeHtml(data.userName)}</h1><p>${groupType}: ${escapeHtml(data.groupName)} · ${escapeHtml(data.platform)}</p></div></div>${data.canManage || data.isSuperUser ? `<div class="local-hero-actions"><div class="local-hero-action-links">${adminPanelLink}${superUserLink}</div></div>` : ""}</header>
+    ${offlineNotice}
     <aside class="local-vip-overview" aria-label="Status do VIP local"><span class="local-vip-overview-icon" aria-hidden="true">👑</span><div class="local-vip-overview-info"><small>VIP local neste ${groupType.toLowerCase()}</small><strong>${communityVipStatus}</strong></div><a href="#localVipSection">Ver benefícios e ofertas</a></aside>
     <section class="local-section" aria-labelledby="displaySectionTitle">
       <header class="local-section-heading"><div><h2 id="displaySectionTitle">Exibição</h2><p>Consulte seus dados e posições neste grupo ou servidor.</p></div></header>
@@ -3099,6 +3164,7 @@ function renderLocalAccount(data) {
 function renderLocalBank(data) {
   const safeBotName = escapeHtml(config.getBotName());
   const groupType = data.platform === "discord" ? "Servidor" : "Grupo";
+  const offlineNotice = renderLocalConnectionNotice(data);
   const currency = amount => economy.formatMoney(Number(amount) || 0);
   const profileLink = `/painel-local?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}`;
   const cosmeticThemeStyles = getCosmeticPanelStyles(data.profileBackground, "local", data.profileOutline);
@@ -3153,6 +3219,7 @@ function renderLocalBank(data) {
     .local-page{width:min(980px,100%);margin:0 auto;padding:30px 0 54px}
     .local-topbar{display:flex;align-items:center;justify-content:space-between;gap:14px;padding-bottom:20px;border-bottom:1px solid var(--line)}
     .local-topbar a{color:#b9c6ff;text-decoration:none;font-weight:700}
+    .local-offline-notice{margin:0 0 18px;padding:13px 15px;border:1px solid #f3c76855;border-radius:12px;background:#f3c76810;color:#ffe0af;font-size:12px;line-height:1.6}
     .local-hero{display:flex;align-items:center;gap:18px;margin:26px 0;padding:24px;border:1px solid #6378c444;border-radius:22px;background:linear-gradient(115deg,#202a46,#302654)}
     .local-avatar-frame{display:grid;width:72px;height:72px;flex:none;place-items:center;padding:3px;border:3px solid #a99dff66;border-radius:23px;background:#171d2b}
     .local-avatar{width:62px;height:62px;border-radius:16px;object-fit:cover}
@@ -3198,6 +3265,7 @@ function renderLocalBank(data) {
   </style></head><body><main class="local-page">
     <nav class="local-topbar"><a href="${profileLink}">← Voltar ao perfil</a><span>${safeBotName} · Banco local</span></nav>
     <header class="local-hero"><span class="local-avatar-frame"><img class="local-avatar" src="${escapeHtml(data.avatarUrl || "/semfoto.jpg")}" alt="Foto de perfil de ${escapeHtml(data.userName)}" onerror="this.onerror=null;this.src='/semfoto.jpg'"></span><div><div class="bank-eyebrow">Banco SatCoins</div><h1>Olá, ${escapeHtml(data.userName)}</h1><p>${groupType}: ${escapeHtml(data.groupName)} · ${escapeHtml(data.platform)}</p></div></header>
+    ${offlineNotice}
     <section class="bank-balances" aria-label="Saldos da conta">
       <article class="local-stat"><small>Carteira</small><strong id="bankWalletBalance">${currency(data.account.balance)}</strong><span>Disponível para usar</span></article>
       <article class="local-stat"><small>Cofre</small><strong id="bankVaultBalance">${currency(data.account.vaultBalance)}</strong><span>Saldo guardado</span></article>
@@ -4575,9 +4643,8 @@ function renderProtectionAdmin(data, setting) {
       ? '<option value="timeout">Silenciar temporariamente</option><option value="kick">Expulsar</option><option value="ban">Banir</option>'
       : '<option value="mute">Silenciar</option><option value="kick">Expulsar</option><option value="ban">Banir</option>';
   const antiraidNumericFields = [
-    ["maxMessagesPerWindow", "Mensagens no limite", 1, 100, "Máximo de mensagens na janela."],
+    ["maxMessagesPerWindow", "Mensagens no limite", 1, 100, "Este limite também vale para mensagens repetidas."],
     ["windowSeconds", "Janela (segundos)", 1, 300, ""],
-    ["repeatedMessageLimit", "Mensagens repetidas", 1, 100, ""],
     ["linkLimit", "Links", 1, 100, ""],
     ["inviteLimit", "Convites", 1, 100, ""],
     ["mentionLimit", "Menções", 0, 100, "0 desativa o limite de menções."],
@@ -4659,7 +4726,7 @@ function renderProtectionAdmin(data, setting) {
       }
       if(form.elements.words)form.elements.words.value=Array.isArray(config.words)?config.words.join("\\n"):"";
       if(form.elements.blockedCommands)form.elements.blockedCommands.value=Array.isArray(config.blockedCommands)?config.blockedCommands.join("\\n"):"";
-      for(const key of ["maxMessagesPerWindow","windowSeconds","repeatedMessageLimit","linkLimit","inviteLimit","mentionLimit","webhookLimit"]){
+      for(const key of ["maxMessagesPerWindow","windowSeconds","linkLimit","inviteLimit","mentionLimit","webhookLimit"]){
         if(form.elements[key])form.elements[key].value=Number.isFinite(config[key])?config[key]:"";
       }
       setInheritanceVisibility();
@@ -4712,7 +4779,7 @@ function renderProtectionAdmin(data, setting) {
         config.mediaTypes=[...form.querySelectorAll('input[name="mediaTypes"]:checked')].map(input=>input.value);
       }
       if(setting==="antiraid"){
-        for(const key of ["maxMessagesPerWindow","windowSeconds","repeatedMessageLimit","linkLimit","inviteLimit","mentionLimit","webhookLimit"]){
+        for(const key of ["maxMessagesPerWindow","windowSeconds","linkLimit","inviteLimit","mentionLimit","webhookLimit"]){
           if(form.elements[key])config[key]=Number(form.elements[key].value);
         }
       }
@@ -7556,10 +7623,15 @@ function renderHome(botName, central = null, loginError = "", hasSession = Boole
         const platform = String(account.platform || "");
         const label = platformLabels[platform] || platform;
         const name = account.displayName || account.username || account.platformId;
+        const whatsappOnline = platform === "whatsapp" &&
+          whatsappConnection.isConnected(global.whatsappSock);
         const unlinkButtonState = canUnlinkPlatform
           ? ""
           : 'disabled title="Mantenha ao menos uma plataforma conectada à Conta Central."';
-        return `<div class="platform-entry"><button class="platform-card" type="button" data-platform="${escapeHtml(platform)}" aria-label="Ver grupos e servidores vinculados ao ${escapeHtml(label)}"><span class="platform-icon ${escapeHtml(platform)}">${platformIcons[platform] || "◉"}</span><div class="platform-details"><strong>${escapeHtml(label)}</strong><small>${escapeHtml(name || "Conta conectada")}</small><small class="platform-account-meta">ID: ${escapeHtml(account.platformId || "—")} · Vinculada em: ${formatDate(account.linkedAt)}</small></div><span class="connected">Conectada</span></button><button class="platform-unlink" type="button" data-unlink-platform="${escapeHtml(platform)}" aria-label="Desvincular ${escapeHtml(label)}" ${unlinkButtonState}>Desvincular</button></div>`;
+        const status = platform === "whatsapp"
+          ? `<span class="platform-status ${whatsappOnline ? "online" : "offline"}">${whatsappOnline ? "Online" : "Offline"}</span>`
+          : '<span class="connected">Conectada</span>';
+        return `<div class="platform-entry"><button class="platform-card" type="button" data-platform="${escapeHtml(platform)}" aria-label="Ver grupos e servidores vinculados ao ${escapeHtml(label)}"><span class="platform-icon ${escapeHtml(platform)}">${platformIcons[platform] || "◉"}</span><div class="platform-details"><strong>${escapeHtml(label)}</strong><small>${escapeHtml(name || "Conta conectada")}</small><small class="platform-account-meta">ID: ${escapeHtml(account.platformId || "—")} · Vinculada em: ${formatDate(account.linkedAt)}</small></div>${status}</button><button class="platform-unlink" type="button" data-unlink-platform="${escapeHtml(platform)}" aria-label="Desvincular ${escapeHtml(label)}" ${unlinkButtonState}>Desvincular</button></div>`;
     }).join("");
     return `<!doctype html>
 <html lang="pt-BR">
@@ -7578,6 +7650,10 @@ function renderHome(botName, central = null, loginError = "", hasSession = Boole
     .top-actions{display:flex;align-items:center;justify-content:flex-end;gap:12px;flex-wrap:wrap}
     .secure-badge,.connected{display:inline-flex;align-items:center;gap:7px;color:#9cf0cf;font-size:12px;font-weight:700}
     .secure-badge:before,.connected:before{content:"";width:7px;height:7px;border-radius:50%;background:#58d6a3;box-shadow:0 0 12px #58d6a377}
+    .platform-status{display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:700}
+    .platform-status:before{content:"";width:7px;height:7px;border-radius:50%}
+    .platform-status.online{color:#9cf0cf}.platform-status.online:before{background:#58d6a3;box-shadow:0 0 12px #58d6a377}
+    .platform-status.offline{color:#ff9caa}.platform-status.offline:before{background:#ff6b7e;box-shadow:0 0 12px #ff6b7e77}
     .button{display:inline-flex;align-items:center;justify-content:center;gap:9px;border:1px solid var(--line);border-radius:12px;background:#ffffff08;color:var(--text);padding:11px 16px;font:inherit;font-size:14px;font-weight:700;text-decoration:none;cursor:pointer;transition:transform .18s ease,border-color .18s ease,background .18s ease}
     .button:hover{transform:translateY(-2px);border-color:#8599ff88;background:#8599ff12}
     .button.primary{border-color:transparent;background:linear-gradient(120deg,#8877ff,#577cff);box-shadow:0 10px 28px #6676ff38;color:white}
@@ -7611,8 +7687,8 @@ function renderHome(botName, central = null, loginError = "", hasSession = Boole
     .platform-card strong,.platform-card small{display:block}.platform-card strong{font-size:13px}.platform-card small{max-width:210px;margin-top:3px;overflow:hidden;color:var(--muted);font-size:12px;text-overflow:ellipsis;white-space:nowrap}
     .platform-card .platform-details{min-width:0;flex:1}
     .platform-card .platform-account-meta{max-width:none;overflow-wrap:anywhere;white-space:normal;line-height:1.5}
-    .platform-card .connected{margin-left:auto;white-space:nowrap;font-size:10px}
-    .platform-card .connected:before{width:6px;height:6px}
+    .platform-card .connected,.platform-card .platform-status{margin-left:auto;white-space:nowrap;font-size:10px}
+    .platform-card .connected:before,.platform-card .platform-status:before{width:6px;height:6px}
     .platform-unlink{align-self:center;min-height:38px;padding:8px 11px;border:1px solid #ff879955;border-radius:10px;background:#ff879910;color:#ffb5bd;font:inherit;font-size:11px;font-weight:700;cursor:pointer}
     .platform-unlink:hover:not(:disabled),.platform-unlink:focus-visible{border-color:#ff8799;background:#ff879922;outline:none}
     .platform-unlink:disabled{cursor:not-allowed;opacity:.45}
@@ -7667,7 +7743,7 @@ function renderHome(botName, central = null, loginError = "", hasSession = Boole
     footer{display:flex;justify-content:space-between;gap:12px;margin-top:28px;color:#71809d;font-size:12px}
     @media(max-width:720px){.dashboard{padding:22px 0 38px}.welcome{padding:26px}.stats{grid-template-columns:1fr}.account-layout{grid-template-columns:1fr}.account-menu{grid-template-columns:1fr}.account-action{min-height:0}.topbar{align-items:flex-start}.top-actions{gap:7px}.secure-badge{display:none}}
     @media(max-width:480px){.nofap-overview{grid-template-columns:auto 1fr}.nofap-overview strong{grid-column:2;text-align:left}}
-    @media(max-width:420px){body{padding:0 18px}.topbar{padding-bottom:18px}.brand-mark{width:38px;height:38px}.top-actions{gap:6px}.button{padding:9px 11px;font-size:12px}.welcome{padding:23px 20px}.platform-card .connected{font-size:0}.platform-card .connected:before{width:8px;height:8px}}
+    @media(max-width:420px){body{padding:0 18px}.topbar{padding-bottom:18px}.brand-mark{width:38px;height:38px}.top-actions{gap:6px}.button{padding:9px 11px;font-size:12px}.welcome{padding:23px 20px}.platform-card .connected{font-size:0}.platform-card .connected:before,.platform-card .platform-status:before{width:8px;height:8px}}
   </style>
 </head>
 <body>
@@ -7761,7 +7837,9 @@ function renderHome(botName, central = null, loginError = "", hasSession = Boole
           const result=await response.json();
           if(!response.ok)throw new Error(result.error||"Não foi possível carregar os grupos.");
           if(!result.groups.length){
-            platformGroupStatus.textContent="Nenhum grupo ou servidor encontrado para esta conta.";
+            platformGroupStatus.textContent=result.offline
+              ?"Nenhum grupo salvo para esta conta enquanto a plataforma está offline."
+              :"Nenhum grupo ou servidor encontrado para esta conta.";
             return;
           }
           platformGroupList.replaceChildren(...result.groups.map(group=>{
@@ -7794,7 +7872,9 @@ function renderHome(botName, central = null, loginError = "", hasSession = Boole
             item.append(icon,details);
             return item;
           }));
-          platformGroupStatus.textContent="Encontrados "+result.groups.length+" grupo(s)/servidor(es).";
+          platformGroupStatus.textContent=result.offline
+            ?"Lista salva: "+result.groups.length+" grupo(s)/servidor(es). O painel de administração exige a plataforma online."
+            :"Encontrados "+result.groups.length+" grupo(s)/servidor(es).";
         }catch(error){
           platformGroupStatus.classList.add("error");
           platformGroupStatus.textContent=error.message;
@@ -9161,11 +9241,32 @@ function start(options = {}) {
           return;
         }
 
+        const sendCachedGroups = () => {
+          if (!Array.isArray(platformAccount.cachedGroups)) return false;
+          const groups = platformAccount.cachedGroups.map(group => ({ ...group, canManage: false }));
+          webLog.detail = `${groups.length} grupo(s) em cache offline`;
+          sendJson(response, 200, {
+            groups,
+            offline: true,
+            cachedAt: platformAccount.cachedGroupsAt || null
+          });
+          return true;
+        };
+
+        if (!isPlatformConnected(platform)) {
+          if (!sendCachedGroups()) {
+            sendJson(response, 503, { error: "A plataforma está offline e ainda não há uma lista de grupos salva." });
+          }
+          return;
+        }
+
         try {
           const groups = await getLinkedPlatformGroups(platform, platformAccount.platformId);
+          centralAccounts.cachePlatformGroups(central.id, platform, groups);
           webLog.detail = `${groups.length} grupo(s)`;
           sendJson(response, 200, { groups });
         } catch (error) {
+          if (!isPlatformConnected(platform) && sendCachedGroups()) return;
           console.error(`[WEB] Falha ao listar grupos da plataforma ${platform}:`, error.message || error);
           sendJson(response, 503, { error: "Não foi possível consultar os grupos desta plataforma agora." });
         }
@@ -11111,24 +11212,56 @@ function start(options = {}) {
         return;
       }
 
+      let cachedAvatar = null;
       try {
-        const { resolvePlatformProfile } = require("./profiles");
-        const profile = await resolvePlatformProfile(platform, userId);
-        if (profile?.avatarUrl) {
-          const { fetchBuffer } = require("./api");
-          const image = await fetchBuffer(profile.avatarUrl);
-          const metadata = await sharp(image).metadata();
-          const mimeType = metadata.format ? `image/${metadata.format === "jpeg" ? "jpeg" : metadata.format}` : "application/octet-stream";
-          response.writeHead(200, {
-            "Content-Type": mimeType,
-            "Cache-Control": "private, max-age=300"
-          });
-          response.end(image);
+        cachedAvatar = await profileAvatarCache.read(platform, userId);
+      } catch (error) {
+        console.warn(`[WEB] Não foi possível ler o avatar em cache de ${platform} ${userId}:`, error.message || error);
+      }
+
+      const platformConnected = isPlatformConnected(platform);
+      if (cachedAvatar &&
+          (!platformConnected || cachedAvatar.ageMs < profileAvatarCache.refreshIntervalMs)) {
+        sendCachedProfileAvatar(response, cachedAvatar.buffer);
+        return;
+      }
+
+      try {
+        if (platformConnected) {
+          const { resolvePlatformProfile } = require("./profiles");
+          const profile = await resolvePlatformProfile(platform, userId);
+          if (profile?.avatarUrl) {
+            const { fetchBuffer } = require("./api");
+            const image = await fetchBuffer(profile.avatarUrl, {
+              timeout: 12000,
+              maxContentLength: 4 * 1024 * 1024
+            });
+            const optimizedImage = await sharp(image, { limitInputPixels: 16_000_000 })
+              .rotate()
+              .resize(256, 256, { fit: "cover", withoutEnlargement: true })
+              .webp({ quality: 80 })
+              .toBuffer();
+            try {
+              await profileAvatarCache.write(platform, userId, optimizedImage);
+            } catch (error) {
+              console.warn(`[WEB] Não foi possível salvar o avatar em cache de ${platform} ${userId}:`, error.message || error);
+            }
+            sendCachedProfileAvatar(response, optimizedImage);
+            return;
+          }
+        }
+
+        if (cachedAvatar) {
+          sendCachedProfileAvatar(response, cachedAvatar.buffer);
           return;
         }
         await sendPlaceholderAvatar(response);
       } catch (error) {
         console.error(`[WEB] Não foi possível carregar o avatar de ${platform} ${userId}:`, error.message || error);
+        if (cachedAvatar) {
+          sendCachedProfileAvatar(response, cachedAvatar.buffer);
+          return;
+        }
         if (!response.headersSent) {
           try {
             await sendPlaceholderAvatar(response);
@@ -11220,7 +11353,7 @@ function start(options = {}) {
       }
 
       try {
-        const data = await getLocalAccountData(central, platform, groupId);
+        const data = await getLocalAccountData(central, platform, groupId, { allowOffline: true });
         const message = getLocalGroupMessage(platform, groupId, data.platformId);
         const xpEnabled = xp.load(message)?.enabled === true;
         const activityData = activity.ranking(message);
@@ -11425,7 +11558,7 @@ function start(options = {}) {
       }
 
       try {
-        const data = await getLocalAccountData(central, platform, groupId);
+        const data = await getLocalAccountData(central, platform, groupId, { allowOffline: true });
         const message = getLocalGroupMessage(platform, groupId, data.platformId);
         const searchState = economy.getSignalSearchState(message, data.platformId);
         const localSearch = economy.getLocalSignalSearch(message);
@@ -11505,7 +11638,7 @@ function start(options = {}) {
       }
 
       try {
-        const data = await getLocalAccountData(central, platform, groupId);
+        const data = await getLocalAccountData(central, platform, groupId, { allowOffline: true });
         const balance = Number(data.account.balance) || 0;
         const cosmetics = economy.getProfileCosmetics(
           getLocalGroupMessage(platform, groupId, data.platformId),
@@ -11628,7 +11761,7 @@ function start(options = {}) {
       }
 
       try {
-        const data = await getLocalAccountData(central, platform, groupId);
+        const data = await getLocalAccountData(central, platform, groupId, { allowOffline: true });
         const message = getLocalGroupMessage(platform, groupId, data.platformId);
         const balance = Number(data.account.balance) || 0;
         const formatItem = item => ({
@@ -11751,7 +11884,7 @@ function start(options = {}) {
       }
 
       try {
-        const data = await getLocalAccountData(central, platform, groupId);
+        const data = await getLocalAccountData(central, platform, groupId, { allowOffline: true });
         const message = getLocalGroupMessage(platform, groupId, data.platformId);
         const account = economy.getAccountByUser(message, data.platformId);
         const today = economy.getLocalDate();
@@ -12055,7 +12188,7 @@ function start(options = {}) {
       const platform = String(requestUrl.searchParams.get("plataforma") || "").toLowerCase();
       const groupId = String(requestUrl.searchParams.get("grupo") || "");
       try {
-        const data = await getLocalAccountData(central, platform, groupId);
+        const data = await getLocalAccountData(central, platform, groupId, { allowOffline: true });
         response.writeHead(200, {
           "Content-Type": "text/html; charset=utf-8",
           "Cache-Control": "no-store",
@@ -12100,7 +12233,7 @@ function start(options = {}) {
           ? "market"
           : "cosmetics";
       try {
-        const accountData = await getLocalAccountData(central, platform, groupId);
+        const accountData = await getLocalAccountData(central, platform, groupId, { allowOffline: true });
         const message = getLocalGroupMessage(platform, groupId, accountData.platformId);
         const pageData = {
           platform,

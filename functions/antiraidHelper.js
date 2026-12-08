@@ -19,7 +19,7 @@ const DEFAULT_ANTI_RAID = {
         applyToTopics: true,
         maxMessagesPerWindow: 8,
         windowSeconds: 12,
-        repeatedMessageLimit: 4,
+        repeatedMessageLimit: 8,
         inviteLimit: 2,
         linkLimit: 3,
         mentionLimit: 6,
@@ -32,7 +32,7 @@ const DEFAULT_ANTI_RAID = {
         communityBypass: true,
         maxMessagesPerWindow: 8,
         windowSeconds: 15,
-        repeatedMessageLimit: 3,
+        repeatedMessageLimit: 8,
         linkLimit: 2,
         action: "remove"
     },
@@ -42,6 +42,7 @@ const DEFAULT_ANTI_RAID = {
         applyToAllChannels: true,
         maxMessagesPerWindow: 6,
         windowSeconds: 10,
+        repeatedMessageLimit: 6,
         mentionLimit: 6,
         webhookLimit: 2,
         inviteLimit: 2,
@@ -94,12 +95,13 @@ function saveAntiRaidConfig(config) {
 
 function readAntiRaid(settingsObj) {
     const anti = settingsObj?.antiraid || {};
+    const maxMessagesPerWindow = Number.isFinite(anti.maxMessagesPerWindow) ? anti.maxMessagesPerWindow : 8;
     return {
         enabled: anti.enabled === true,
         action: anti.action || "mute",
-        maxMessagesPerWindow: Number.isFinite(anti.maxMessagesPerWindow) ? anti.maxMessagesPerWindow : 8,
+        maxMessagesPerWindow,
         windowSeconds: Number.isFinite(anti.windowSeconds) ? anti.windowSeconds : 12,
-        repeatedMessageLimit: Number.isFinite(anti.repeatedMessageLimit) ? anti.repeatedMessageLimit : 4,
+        repeatedMessageLimit: maxMessagesPerWindow,
         inviteLimit: Number.isFinite(anti.inviteLimit) ? anti.inviteLimit : 2,
         linkLimit: Number.isFinite(anti.linkLimit) ? anti.linkLimit : 3,
         mentionLimit: Number.isFinite(anti.mentionLimit) ? anti.mentionLimit : 6,
@@ -212,6 +214,14 @@ function buildAntiRaidChain(message) {
 
 function getSetAntiRaid(message, level, newConfig = null) {
     const { platform, chatId, threadId, raw } = message;
+    if (newConfig) {
+        newConfig = { ...newConfig };
+        if (Number.isFinite(newConfig.maxMessagesPerWindow)) {
+            newConfig.repeatedMessageLimit = newConfig.maxMessagesPerWindow;
+        } else {
+            delete newConfig.repeatedMessageLimit;
+        }
+    }
 
     if (platform === "discord") {
         const guildId = raw?.guild?.id || message.guildId || message.serverId;

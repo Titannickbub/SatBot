@@ -20,6 +20,22 @@ test("linking and unlinking platforms retains the central account identity and l
         const source = await centralAccounts.getOrCreateByPlatform("telegram", "source-user", {
             username: "source-login"
         });
+        const cachedGroups = centralAccounts.cachePlatformGroups(target.id, "discord", [{
+            id: "guild-1",
+            name: "Saved guild",
+            type: "server",
+            canManage: true
+        }]);
+        assert.deepEqual(cachedGroups, [{
+            id: "guild-1",
+            name: "Saved guild",
+            type: "server"
+        }]);
+        await centralAccounts.saveNow();
+        const savedGroups = JSON.parse(await fs.readFile(centralAccounts.filePath, "utf8"))
+            .centralAccounts[target.id].platformAccounts[0].cachedGroups;
+        assert.deepEqual(savedGroups, cachedGroups);
+
         target.webAuth = {
             username: "central-login",
             passwordSalt: "target-salt",

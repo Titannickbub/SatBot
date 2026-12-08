@@ -111,6 +111,29 @@ async function fetchBuffer(url, config = {}) {
     return Buffer.from(response.data);
 }
 
+function getExpectedMediaLength(media) {
+    const fileLength = media?.fileLength;
+    const numericLength = fileLength && typeof fileLength === "object"
+        ? Number(typeof fileLength.toNumber === "function" ? fileLength.toNumber() : fileLength.low)
+        : Number(fileLength);
+    return Number.isSafeInteger(numericLength) && numericLength > 0 ? numericLength : 0;
+}
+
+function validateMediaBuffer(buffer, media) {
+    if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
+        throw new Error("A mídia baixada está vazia.");
+    }
+
+    const expectedLength = getExpectedMediaLength(media);
+    if (expectedLength && buffer.length < expectedLength) {
+        throw new Error(`A mídia foi baixada incompleta (${buffer.length}/${expectedLength} bytes).`);
+    }
+
+    return expectedLength && buffer.length > expectedLength
+        ? buffer.subarray(0, expectedLength)
+        : buffer;
+}
+
 async function getFileBuffer(media, mediaType) {
     if (!downloadContentFromMessage) {
         throw new Error("downloadContentFromMessage não encontrado em @whiskeysockets/baileys.");
@@ -132,9 +155,7 @@ async function getFileBuffer(media, mediaType) {
             buffer = Buffer.concat([buffer, chunk]);
         }
 
-        if (buffer && buffer.length > 0) {
-            return buffer;
-        }
+        return validateMediaBuffer(buffer, sanitizedMedia);
     } catch (err) {
         // 2ª tentativa: Baileys nativo forçando mmg.whatsapp.net
         try {
@@ -145,11 +166,13 @@ async function getFileBuffer(media, mediaType) {
                 buffer = Buffer.concat([buffer, chunk]);
             }
 
-            if (buffer && buffer.length > 0) {
-                return buffer;
-            }
-        } catch (_) {}
-        console.warn(`[API] downloadContentFromMessage falhou (${err.message || err}). Tentando fallback via axios...`);
+            return validateMediaBuffer(buffer, sanitizedMedia);
+        } catch (retryError) {
+            console.warn(
+                `[API] downloadContentFromMessage falhou nas duas tentativas ` +
+                `(${err.message || err}; ${retryError.message || retryError}). Tentando fallback via axios...`
+            );
+        }
     }
 
     // Fallback: baixar via axios (usa o módulo https nativo do Node, evitando erros de fetch/IPv6 do undici)
@@ -226,12 +249,7 @@ async function getFileBuffer(media, mediaType) {
             decryptedBuffer = Buffer.concat([rawDecipher.update(ciphertext), rawDecipher.final()]);
         }
 
-        const fileLength = Number(targetMedia.fileLength || targetMedia.fileLength?.low || 0);
-        if (fileLength > 0 && decryptedBuffer.length >= fileLength) {
-            return decryptedBuffer.subarray(0, fileLength);
-        }
-
-        return decryptedBuffer;
+        return validateMediaBuffer(decryptedBuffer, targetMedia);
     } catch (fallbackErr) {
         console.error("[API] Fallback de download de mídia via axios falhou:", fallbackErr.message || fallbackErr);
         throw fallbackErr;
@@ -281,5 +299,6 @@ module.exports = {
     postJson,
     postForm,
     createFormData,
-    getFileBuffer
+    getFileBuffer,
+    validateMediaBuffer
 };

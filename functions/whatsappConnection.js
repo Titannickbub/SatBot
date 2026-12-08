@@ -28,8 +28,16 @@ function setConnectionState(state, errorMessage) {
   }
 }
 
+function isOpen() {
+  return connectionState === "open";
+}
+
+function isConnected(socket) {
+  return isOpen() && Boolean(socket?.user);
+}
+
 function waitForConnection(getSocket, timeoutMs = DEFAULT_CONNECTION_WAIT_MS) {
-  if (connectionState === "open") {
+  if (isOpen()) {
     const socket = getSocket();
     if (socket) return Promise.resolve(socket);
   }
@@ -56,7 +64,7 @@ async function sendWhenConnected(send, getSocket, timeoutMs) {
   try {
     return await send(socket);
   } catch (error) {
-    if (connectionState === "open" && getSocket() === socket) {
+    if (isOpen() && getSocket() === socket) {
       throw error;
     }
 
@@ -68,6 +76,7 @@ async function sendWhenConnected(send, getSocket, timeoutMs) {
 module.exports = {
   DEFAULT_CONNECTION_WAIT_MS,
   setConnectionState,
+  isConnected,
   waitForConnection,
   sendWhenConnected
 };

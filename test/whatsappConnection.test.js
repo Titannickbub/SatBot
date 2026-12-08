@@ -2,6 +2,23 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const whatsappConnection = require("../functions/whatsappConnection");
 
+test("connection status is online only while the WhatsApp socket is open", () => {
+  const loggedInSocket = { user: { id: "123@s.whatsapp.net" } };
+  const unauthenticatedSocket = {};
+
+  whatsappConnection.setConnectionState("disconnected");
+  assert.equal(whatsappConnection.isConnected(loggedInSocket), false);
+
+  whatsappConnection.setConnectionState("reconnecting");
+  assert.equal(whatsappConnection.isConnected(loggedInSocket), false);
+
+  whatsappConnection.setConnectionState("open");
+  assert.equal(whatsappConnection.isConnected(loggedInSocket), true);
+  assert.equal(whatsappConnection.isConnected(unauthenticatedSocket), false);
+
+  whatsappConnection.setConnectionState("disconnected");
+});
+
 test("send waits for WhatsApp to reconnect before sending", async () => {
   const socket = { id: "reconnected" };
   let activeSocket = null;

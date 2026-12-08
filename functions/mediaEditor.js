@@ -264,7 +264,7 @@ function buildFfmpegArgs(inputPath, outputPath, type, effect) {
             "-b:a", "192k"
         );
     } else if (effect.audioFilter) {
-        args.push("-af", effect.audioFilter, "-c:a", "aac", "-b:a", "192k");
+        args.push("-map", "0:a:0?", "-af", effect.audioFilter, "-c:a", "aac", "-b:a", "192k");
     } else {
         args.push("-map", "0:a:0?", "-c:a", "copy");
     }
@@ -379,4 +379,4 @@ async function editMedia(message, effect) {
     }
 }
 
-module.exports = { editMedia, parseMediaTime };
+module.exports = { editMedia, parseMediaTime, buildFfmpegArgs };

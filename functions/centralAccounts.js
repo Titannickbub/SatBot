@@ -135,6 +135,26 @@ class CentralAccountsStore {
     return removedAccount;
   }
 
+  cachePlatformGroups(centralId, platform, groups) {
+    const central = this.getCentralById(centralId);
+    if (!central) throw new Error('central not found');
+    if (!Array.isArray(groups)) throw new TypeError('platform groups must be an array');
+
+    const platformAccount = (central.platformAccounts || []).find(account => account.platform === platform);
+    if (!platformAccount) throw new Error('platform not linked');
+
+    platformAccount.cachedGroups = groups
+      .filter(group => group && typeof group.id === 'string' && group.id)
+      .map(group => ({
+        id: group.id,
+        name: typeof group.name === 'string' && group.name ? group.name : group.id,
+        type: group.type === 'server' ? 'server' : 'group'
+      }));
+    platformAccount.cachedGroupsAt = this._nowISO();
+    this._markDirty();
+    return platformAccount.cachedGroups;
+  }
+
   async updateCentralName(centralId, name) {
     const central = this.getCentralById(centralId);
     if (!central) throw new Error('central not found');
