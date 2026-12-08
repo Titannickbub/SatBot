@@ -5,6 +5,9 @@ const test = require("node:test");
 const economy = require("../functions/economy");
 const tasksCommand = require("../commands/economia/tarefas");
 const profitCommand = require("../commands/economia/lucro");
+const dailyClaimCommand = require("../commands/economia/resgatar");
+const casinoCommand = require("../commands/economia/cassino");
+const { replyWorkActivity } = require("../functions/workActivityReply");
 
 function createMessage(platform, chatId, userId) {
     return {
@@ -88,6 +91,100 @@ test("task status command formats WhatsApp, Telegram, and Discord responses", as
             assert.match(response.text, /Reset em \d+h \d+m \d+s/);
         }
     }
+});
+
+test("web economy tasks keep their cooldown and completed result in the account", t => {
+    const chatId = `web-task-${process.pid}-${Date.now()}`;
+    registerCleanup(t, "whatsapp", chatId);
+    const message = createMessage("whatsapp", chatId, "web-task-user");
+    const started = economy.startWebTask(message, "trabalho", 5000, 1000);
+
+    assert.equal(started.status, "pending");
+    assert.equal(started.completesAt, 6000);
+    economy.invalidateScope("whatsapp", chatId);
+    assert.equal(economy.getWebTaskState(message).id, started.id);
+
+    const conflictingTask = economy.startWebTask(message, "pesca", 5000, 2000);
+    assert.equal(conflictingTask.conflict, true);
+    assert.equal(conflictingTask.id, started.id);
+
+    const earlyCompletion = economy.completeWebTask(message, started.id, "Resultado", 5999);
+    assert.equal(earlyCompletion.reason, "cooldown");
+    assert.equal(earlyCompletion.remainingMs, 1);
+
+    const completed = economy.completeWebTask(message, started.id, {
+        type: "daily",
+        title: "Resgate diário",
+        message: "Recompensa recebida.",
+        amountFormatted: "20.00💷",
+        untrustedField: "ignored"
+    }, 6000);
+    assert.equal(completed.state.status, "completed");
+    assert.deepEqual(economy.getWebTaskState(message).result, {
+        type: "daily",
+        title: "Resgate diário",
+        message: "Recompensa recebida.",
+        amountFormatted: "20.00💷"
+    });
+    assert.equal(economy.completeWebTask(message, started.id, "Outro resultado", 7000).replayed, true);
+    assert.deepEqual(economy.getWebTaskState(message).result, completed.state.result);
+});
+
+test("casino task persists its wager and reuses the command result flow", async t => {
+    const chatId = `web-casino-task-${process.pid}-${Date.now()}`;
+    registerCleanup(t, "whatsapp", chatId);
+    const message = createMessage("whatsapp", chatId, "web-casino-user");
+    const account = economy.getAccount(message).account;
+    account.balance = 100000;
+
+    assert.deepEqual(casinoCommand.parseBet(["10.99"]), { valid: true, amount: 1099 });
+    assert.equal(casinoCommand.parseBet(["0"]).valid, false);
+
+    const task = economy.startWebTask(message, "cassino", 5000, 1000, { bet: 1099 });
+    assert.equal(economy.getWebTaskState(message).bet, 1099);
+    assert.throws(() => economy.startWebTask(message, "cassino", 5000, 2000), /Aposta inválida/);
+
+    const results = [];
+    message.args = ["10.99"];
+    message.onWebTaskResult = result => results.push(result);
+    await casinoCommand.execute(message);
+
+    assert.equal(results.length, 1);
+    assert.equal(results[0].type, "casino");
+    assert.equal(results[0].icon, "🎰");
+    assert.equal(typeof results[0].success, "boolean");
+    assert.equal(results[0].remaining, economy.MAX_CASINO_PER_DAY - 1);
+    assert.equal(economy.getWebTaskState(message).id, task.id);
+});
+
+test("basic economy task commands expose structured reward details to the web panel", async t => {
+    const chatId = `web-task-result-${process.pid}-${Date.now()}`;
+    registerCleanup(t, "whatsapp", chatId);
+    const message = createMessage("whatsapp", chatId, "web-task-result-user");
+    const results = [];
+    message.onWebTaskResult = result => results.push(result);
+
+    await dailyClaimCommand.execute(message);
+    assert.equal(results[0].type, "daily");
+    assert.equal(results[0].amountFormatted, economy.formatMoney(economy.DAILY_REWARD));
+    assert.equal(results[0].success, true);
+
+    await replyWorkActivity(message, {
+        title: "PESCA",
+        emoji: "🎣",
+        status: "Uma boa pescaria.",
+        amount: 1500,
+        balance: 1500,
+        remaining: 1,
+        remainingLabel: "Pescarias",
+        activityLabel: "pescarias",
+        resultLabel: "Resultado",
+        resultValue: "Peixe comum",
+        xp: 2
+    });
+    assert.equal(results[1].type, "activity");
+    assert.equal(results[1].amountFormatted, economy.formatMoney(1500));
+    assert.equal(results[1].resultValue, "Peixe comum");
 });
 
 test("daily profit report labels each activity with its matching emoji", async t => {

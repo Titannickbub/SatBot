@@ -49,6 +49,32 @@ async function replyWorkActivity(message, {
 }) {
     const isLimited = remaining === null || remaining === undefined;
     const resetNotice = isLimited ? createResetNotice(activityLabel) : null;
+    if (typeof message.onWebTaskResult === "function") {
+        const numericAmount = Number(amount) || 0;
+        message.onWebTaskResult({
+            type: "activity",
+            title,
+            icon: emoji,
+            success: !isLimited && numericAmount >= 0,
+            message: String(status || ""),
+            amountLabel: isLimited
+                ? null
+                : numericAmount < 0
+                    ? "Saldo perdido"
+                    : numericAmount === 0
+                        ? "Sem ganho ou perda"
+                        : "Saldo ganho",
+            amountFormatted: isLimited ? null : economy.formatMoney(Math.abs(numericAmount)),
+            balanceFormatted: economy.formatMoney(balance),
+            resultLabel: resultLabel || null,
+            resultValue: resultValue === undefined ? null : resultValue,
+            extraLabel: extraLabel || null,
+            extraValue: extraValue === undefined ? null : extraValue,
+            remainingLabel: remainingLabel || null,
+            remaining: isLimited ? null : Number(remaining),
+            xp: xp === null || xp === undefined ? null : Number(xp)
+        });
+    }
     if (message.platform === "discord") {
         const fields = [
             { name: "🏷️ Nome", value: String(name || "Membro"), inline: true }

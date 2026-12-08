@@ -33,6 +33,24 @@ O bot credita o valor do bônus diário diretamente na sua carteira.
             ? "✅ Recompensa diária resgatada!"
             : "⏳ Você já resgatou sua recompensa diária neste grupo/servidor.";
 
+        if (typeof message.onWebTaskResult === "function") {
+            message.onWebTaskResult({
+                type: "daily",
+                title: "Resgate diário",
+                icon: "🎁",
+                success: result.claimed,
+                message: result.claimed
+                    ? "Sua recompensa diária foi adicionada à carteira."
+                    : "Você já resgatou sua recompensa diária neste grupo ou servidor.",
+                amountLabel: result.claimed ? "Recompensa diária" : null,
+                amountFormatted: result.claimed ? gained : null,
+                balanceFormatted: balance,
+                monochromeText: result.monochromeGranted
+                    ? "🎟️ +1 Monocromo diário"
+                    : `🎟️ ${result.monochromes} Monocromos`
+            });
+        }
+
         if (message.platform === "discord") {
             return message.reply({
                 embed: {

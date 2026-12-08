@@ -1,6 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const whatsappConnection = require("../functions/whatsappConnection");
+const economy = require("../functions/economy");
 const webServer = require("../functions/webServer");
 
 function createLocalPanelData() {
@@ -43,7 +44,138 @@ test("offline member panel shows saved data and keeps the local superuser link",
 
   assert.match(html, /WhatsApp está offline/);
   assert.match(html, /\/painel-su\?plataforma=whatsapp/);
+  assert.match(html, /\/tarefas-economia\?plataforma=whatsapp/);
+  assert.match(html, /Loja &amp; tarefas/);
   assert.doesNotMatch(html, /\/painel-admin\?plataforma=whatsapp/);
+});
+
+test("economy task page shows tasks, casino betting, and resumable circular cooldown", () => {
+  const pageData = {
+    platform: "whatsapp",
+    groupId: "group@g.us",
+    groupName: "Grupo de teste",
+    economyEnabled: true,
+    platformOffline: false,
+    cooldownSeconds: 7,
+    taskStatuses: ["resgate", "trabalho", "pesca", "mineracao", "cassino"].map(key => ({
+      key,
+      available: true,
+      remaining: 1,
+      limit: 2
+    })),
+    taskState: null
+  };
+  const html = webServer.renderEconomyTasks(pageData);
+
+  for (const task of ["Resgatar", "Trabalhar", "Pescar", "Minerar", "Cassino"]) {
+    assert.match(html, new RegExp(task));
+  }
+  assert.match(html, /role="progressbar"/);
+  assert.match(html, /intervalo configurado no antispam \(7 segundos\)/);
+  assert.match(html, /tasks\/complete/);
+  assert.match(html, /recarregar a página não pula a espera/);
+  assert.match(html, /<dialog class="task-result-dialog"/);
+  assert.match(html, /id="taskProgressFill"/);
+  assert.match(html, /window\.requestAnimationFrame\(updateProgress\)/);
+  assert.match(html, /id="casinoBetDialog"/);
+  assert.match(html, /id="casinoBetInput"[^>]+value="10\.00"/);
+  assert.match(html, /task-casino-reel/);
+  assert.match(html, /Apostar no cassino/);
+  assert.doesNotMatch(html, /<pre class="task-result"/);
+
+  const offlineHtml = webServer.renderEconomyTasks({ ...pageData, platformOffline: true });
+  assert.match(offlineHtml, /plataforma está offline/i);
+  assert.match(offlineHtml, /data-task-button="trabalho" disabled/);
+});
+
+test("economy task page combines colored reset states and eligible quick purchases", () => {
+  const taskStatuses = [
+    { key: "resgate", available: false, remaining: 0, limit: 1 },
+    { key: "trabalho", available: false, remaining: 0, limit: 3 },
+    { key: "pesca", available: true, remaining: 1, limit: 3 },
+    { key: "mineracao", available: false, remaining: 0, limit: 3 },
+    { key: "cassino", available: false, remaining: 0, limit: 5 },
+    { key: "transferencia", available: false, remaining: 0, limit: 3 },
+    { key: "roubo", available: false, remaining: 0, limit: 3 }
+  ];
+  const html = webServer.renderEconomyTasks({
+    platform: "whatsapp",
+    groupId: "group@g.us",
+    groupName: "Grupo de teste",
+    economyEnabled: true,
+    platformOffline: false,
+    account: { balance: 100000 },
+    taskStatuses,
+    storeItems: economy.getStoreItems(),
+    cooldownSeconds: 7,
+    taskState: null
+  });
+
+  assert.match(html, /Loja da economia/);
+  assert.match(html, /class="task-status exhausted" id="task-status-trabalho"/);
+  assert.match(html, /class="task-status ready" id="task-status-pesca"/);
+  assert.match(html, /class="task-status ready" id="store-status-work"/);
+  assert.match(html, /data-reset-purchase="work"[^>]*>Comprar reset<\/button>/);
+  assert.match(html, /data-reset-purchase="fishing"[^>]*disabled/);
+  assert.match(html, /data-reset-purchase="all"[^>]*>Comprar reset<\/button>/);
+  assert.match(html, /data-reset-purchase="casino"/);
+  assert.match(html, /data-economy-purchase="shield"[^>]*>Comprar<\/button>/);
+  assert.match(html, /data-economy-purchase="monocromo"[^>]*>Comprar<\/button>/);
+  assert.match(html, /id="monochromePurchaseInput"[^>]*type="number"/);
+  assert.match(html, /id="monochromePurchaseTotal"/);
+  assert.match(html, /selection:button\.dataset\.economyPurchase,quantity/);
+  assert.match(html, /shop-purchase/);
+  assert.match(html, /Saldo disponível para tarefas e loja/);
+
+  const insufficientBalanceHtml = webServer.renderEconomyTasks({
+    platform: "whatsapp",
+    groupId: "group@g.us",
+    groupName: "Grupo de teste",
+    economyEnabled: true,
+    platformOffline: false,
+    account: { balance: 0 },
+    taskStatuses,
+    storeItems: economy.getStoreItems(),
+    cooldownSeconds: 7,
+    taskState: null
+  });
+  assert.match(insufficientBalanceHtml, /class="reset-card is-unavailable"[^>]*data-store-item="work"/);
+  assert.match(insufficientBalanceHtml, /class="task-status exhausted" id="store-status-work">Limite esgotado · saldo insuficiente/);
+  assert.match(insufficientBalanceHtml, /data-reset-purchase="work"[^>]*disabled/);
+  assert.match(insufficientBalanceHtml, /class="task-status exhausted" id="store-status-shield">Saldo mínimo:/);
+  assert.match(insufficientBalanceHtml, /class="task-status exhausted" id="store-status-monocromo">Saldo insuficiente/);
+  assert.match(insufficientBalanceHtml, /data-economy-purchase="shield"[^>]*disabled/);
+  assert.match(insufficientBalanceHtml, /data-economy-purchase="monocromo"[^>]*disabled/);
+});
+
+test("bot shop directs resets to the combined economy task page", () => {
+  const html = webServer.renderShopCatalog({
+    platform: "whatsapp",
+    groupId: "group@g.us",
+    groupName: "Grupo de teste",
+    items: economy.getStoreItems(),
+    balance: 100000,
+    account: { balance: 100000, monochromes: 0 },
+    shieldCharges: 0
+  }, "bot");
+
+  assert.match(html, /Abrir Loja &amp; tarefas/);
+  assert.match(html, /Compre itens de proteção e Monocromos/);
+  assert.doesNotMatch(html, /data-shop-purchase="work"/);
+  assert.doesNotMatch(html, /data-shop-purchase="all"/);
+});
+
+test("local bank no longer has a separate work tab", () => {
+  const html = webServer.renderLocalBank({
+    ...createLocalPanelData(),
+    economyEnabled: false,
+    dailyProfits: null,
+    dailyProfitTotal: 0
+  });
+
+  assert.doesNotMatch(html, /bankTabWork|bankPanelWork|>Trabalhos<\/button>/);
+  assert.match(html, /id="bankTabStatement"[^>]+aria-selected="true"/);
+  assert.match(html, />Transações<\/button>/);
 });
 
 test("WhatsApp admin verification remains unavailable while the socket is disconnected", async t => {

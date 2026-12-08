@@ -5,6 +5,7 @@ const path = require("path");
 const { strToU8, zipSync } = require("fflate");
 const actStorage = require("./functions/actStorage");
 const act18Loader = require("./functions/act18Loader");
+const { injectBrowserDialogs } = require("./functions/browserDialogs");
 const editor = require("./commands/diversao/act_edit");
 
 const HOST = "127.0.0.1";
@@ -16,7 +17,7 @@ const MAX_MEDIA_SIZE = 50 * 1024 * 1024;
 const MAX_PACKAGE_SIZE = 300 * 1024 * 1024;
 const GLOBAL_PATHS = actStorage.getPaths(null, "global", "adult");
 
-const PAGE = String.raw`<!doctype html>
+const PAGE = injectBrowserDialogs(String.raw`<!doctype html>
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
@@ -87,17 +88,17 @@ function renderEditor(originalName){
  card.append(el("div",{className:"muted",text:media.fileName||media.file||media.url||("Mídia "+(index+1))}));const remove=el("button",{className:"danger",text:"Remover mídia"});remove.onclick=()=>{action.media.splice(index,1);renderEditor(originalName)};card.append(remove);mediaGrid.append(card)});
  const upload=el("input",{type:"file",multiple:"",accept:"image/*,video/*,.gif,.mp4,.webm,.mov"});upload.onchange=async()=>{const files=Array.from(upload.files||[]);let added=0;for(const file of files){if(file.size>52428800){setStatus(file.name+" excede 50 MB.",true);continue}const lower=file.name.toLowerCase();const isImage=file.type.startsWith("image/")||/\.(png|jpe?g|gif|webp|bmp)$/i.test(lower);const isVideo=file.type.startsWith("video/")||/\.(mp4|webm|mov|avi|mkv)$/i.test(lower);if(!isImage&&!isVideo){setStatus(file.name+" não é imagem ou vídeo compatível.",true);continue}if(action.media.length>=30){setStatus("O limite é de 30 mídias por ação.",true);break}try{const dataUrl=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(reader.error||new Error("Falha ao ler "+file.name));reader.readAsDataURL(file)});const parts=String(dataUrl).split(",");if(parts.length<2)throw new Error("O navegador não conseguiu codificar "+file.name);action.media.push({type:(file.type==="image/gif"||isVideo)?"gif":"photo",base64:parts[1],mimeType:file.type||"application/octet-stream",fileName:file.name});added++}catch(error){setStatus(error.message,true)}}renderEditor(originalName);if(added)setStatus(added+" mídia(s) adicionada(s) ao editor.")};
  mediaSection.append(mediaGrid,addField(mediaSection,"Adicionar imagens ou vídeos",upload));editorPanel.append(mediaSection);
- const buttons=el("div",{className:"toolbar"});const removeAction=el("button",{className:"danger",text:"Excluir ação"});removeAction.onclick=()=>{if(!confirm("Excluir a ação "+originalName+"?"))return;delete state.actions[originalName];state.selected=actionKeys()[0]||null;render()};buttons.append(removeAction);editorPanel.append(buttons);
+ const buttons=el("div",{className:"toolbar"});const removeAction=el("button",{className:"danger",text:"Excluir ação"});removeAction.onclick=async()=>{if(!await showStyledConfirm("Excluir a ação "+originalName+"?"))return;delete state.actions[originalName];state.selected=actionKeys()[0]||null;render()};buttons.append(removeAction);editorPanel.append(buttons);
 }
 async function loadCatalog(){setStatus("Carregando catálogo...");try{const response=await fetch("/api/catalog");const data=await response.json();if(!response.ok)throw new Error(data.error||"Falha ao carregar o catálogo.");state.actions=data.actions||{};state.selected=actionKeys()[0]||null;render();setStatus("Catálogo carregado. As alterações só serão gravadas no ZIP exportado.")}catch(error){setStatus(error.message,true)}}
-document.getElementById("new-action").onclick=()=>{const name=prompt("Nome da nova ação:");if(name===null)return;const normalized=name.trim().toLowerCase();if(!validName(normalized)||state.actions[normalized]){setStatus("Nome inválido ou já cadastrado.",true);return}state.actions[normalized]={enabled:true,aliases:[],messages:[],media:[]};state.selected=normalized;render()};
+document.getElementById("new-action").onclick=async()=>{const name=await showStyledPrompt("Nome da nova ação:");if(name===null)return;const normalized=name.trim().toLowerCase();if(!validName(normalized)||state.actions[normalized]){setStatus("Nome inválido ou já cadastrado.",true);return}state.actions[normalized]={enabled:true,aliases:[],messages:[],media:[]};state.selected=normalized;render()};
 document.getElementById("reload").onclick=loadCatalog;
 document.getElementById("export").onclick=async()=>{const button=document.getElementById("export");button.disabled=true;setStatus("Compactando o pacote...");try{for(const [name,action]of Object.entries(state.actions)){action.aliases=(action.aliases||[]).map(value=>value.trim()).filter(Boolean);action.messages=(action.messages||[]).map(value=>value.trim()).filter(Boolean);if(!action.aliases.length)action.aliases=[]}
  const response=await fetch("/api/export",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({actions:state.actions})});if(!response.ok){const result=await response.json();throw new Error(result.error||"Não foi possível gerar o ZIP.")}const blob=await response.blob();const url=URL.createObjectURL(blob);const link=el("a",{href:url,download:"MOD_ADULTO.zip"});document.body.append(link);link.click();link.remove();URL.revokeObjectURL(url);setStatus("MOD_ADULTO.zip exportado. Copie-o para a pasta settings da instalação que deseja usar.")}catch(error){setStatus(error.message,true)}finally{button.disabled=false}};
 loadCatalog();
 </script>
 </body>
-</html>`;
+</html>`);
 
 function decodeBase64(value) {
     const text = String(value || "").replace(/^data:[^,]*;base64,/i, "").replace(/\s/g, "");

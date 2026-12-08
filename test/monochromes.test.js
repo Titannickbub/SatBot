@@ -190,6 +190,8 @@ test("the Bot Shop sells one monochrome at the specialized-search price", async 
     }, "bot");
     assert.match(html, /Monocromos: <strong id="shopMonochromes">1<\/strong>/);
     assert.match(html, /data-shop-purchase="monocromo"/);
+    assert.match(html, /id="monochromeQuantityInput"[^>]*type="number"/);
+    assert.match(html, /body:JSON\.stringify\(\{\.\.\.shopContext,selection,quantity\}\)/);
     const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
     for (const [, script] of scripts) assert.doesNotThrow(() => new Function(script));
 });

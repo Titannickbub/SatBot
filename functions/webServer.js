@@ -5,6 +5,14 @@ const crypto = require("crypto");
 const packageMetadata = require("../package.json");
 const sharp = require("sharp");
 const economy = require("./economy");
+const { injectBrowserDialogs } = require("./browserDialogs");
+const webEconomyTaskCommands = Object.freeze({
+  resgate: require("../commands/economia/resgatar"),
+  trabalho: require("../commands/economia/trabalhar"),
+  pesca: require("../commands/economia/pescar"),
+  mineracao: require("../commands/economia/minerar"),
+  cassino: require("../commands/economia/cassino")
+});
 const xp = require("./xp");
 const centralAccounts = require("./centralAccounts");
 const nofapHelper = require("./nofapHelper");
@@ -57,6 +65,7 @@ const whatsappConnection = require("./whatsappConnection");
 const profileAvatarCache = require("./profileAvatarCache");
 
 const DEFAULT_PORT = 32013;
+const activeEconomyTaskExecutions = new Map();
 const WEB_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 const REMEMBERED_WEB_SESSION_TTL_DAYS = 30;
 const WEB_LOGIN_LIMIT_MS = 15 * 60 * 1000;
@@ -220,6 +229,62 @@ function profileMessage(platform, groupId, userId) {
     auditSource: "web-panel",
     raw
   };
+}
+
+function getEconomyTaskReplyText(payload) {
+  if (typeof payload === "string") return payload;
+  if (typeof payload?.text === "string") return payload.text;
+  if (typeof payload?.content === "string") return payload.content;
+  const embed = payload?.embed || payload?.embeds?.[0];
+  if (!embed) return "Tarefa concluída.";
+  return [
+    embed.title,
+    embed.description,
+    ...(Array.isArray(embed.fields)
+      ? embed.fields.map(field => `${field.name}: ${field.value}`)
+      : [])
+  ].filter(Boolean).join("\n");
+}
+
+async function executeWebEconomyTask(message, centralAccountId, taskState) {
+  const executionKey = `${message.platform}:${message.chatId}:${message.userId}:${taskState.id}`;
+  const activeExecution = activeEconomyTaskExecutions.get(executionKey);
+  if (activeExecution) return activeExecution;
+
+  const command = webEconomyTaskCommands[taskState.task];
+  if (!command) throw new Error("Tarefa econômica inválida.");
+  let replyPayload = null;
+  let webTaskResult = null;
+  const execution = (async () => {
+    const taskMessage = {
+      ...message,
+      args: taskState.task === "cassino" ? [(taskState.bet / 100).toFixed(2)] : message.args,
+      centralAccountId,
+      onWebTaskResult: result => {
+        webTaskResult = result;
+      },
+      reply: async payload => {
+        replyPayload = payload;
+        return payload;
+      }
+    };
+    const commandResult = await command.execute(taskMessage);
+    const completed = economy.completeWebTask(
+      message,
+      taskState.id,
+      webTaskResult || getEconomyTaskReplyText(replyPayload || commandResult)
+    );
+    if (!completed.completed) throw new Error("Não foi possível registrar o resultado da tarefa.");
+    return completed.state;
+  })();
+  activeEconomyTaskExecutions.set(executionKey, execution);
+  try {
+    return await execution;
+  } finally {
+    if (activeEconomyTaskExecutions.get(executionKey) === execution) {
+      activeEconomyTaskExecutions.delete(executionKey);
+    }
+  }
 }
 
 async function getDiscordAvatar(groupId, userId) {
@@ -2914,6 +2979,589 @@ function renderLocalConnectionNotice(data) {
     : "";
 }
 
+function renderEconomyTasks(data) {
+  const safeBotName = escapeHtml(config.getBotName());
+  const defaultCasinoBet = (webEconomyTaskCommands.cassino.defaultBet / 100).toFixed(2);
+  const groupType = data.platform === "discord" ? "Servidor" : "Grupo";
+  const profileLink = `/painel-local?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}`;
+  const taskDefinitions = [
+    { key: "resgate", title: "Resgatar", icon: "🎁", description: "Colete sua recompensa diária de SatCoins." },
+    { key: "trabalho", title: "Trabalhar", icon: "💼", description: "Faça um trabalho e receba SatCoins e XP." },
+    { key: "pesca", title: "Pescar", icon: "🎣", description: "Pesque para encontrar peixes, recompensas ou imprevistos." },
+    { key: "mineracao", title: "Minerar", icon: "⛏️", description: "Explore a mina em busca de minérios e recompensas." },
+    { key: "cassino", title: "Cassino", icon: "🎰", description: "Escolha sua aposta e gire a máquina de frutas." }
+  ];
+  const resetRequirements = {
+    work: ["trabalho"],
+    fishing: ["pesca"],
+    mining: ["mineracao"],
+    casino: ["cassino"],
+    transfer: ["transferencia"],
+    robbery: ["roubo"],
+    all: ["trabalho", "pesca", "mineracao", "roubo"]
+  };
+  const taskStatuses = new Map((data.taskStatuses || []).map(task => [task.key, task]));
+  const storeItems = (data.storeItems || data.resetItems || []).map(item => ({
+    ...item,
+    requirements: resetRequirements[item.key] || []
+  }));
+  const accountBalance = Number(data.account?.balance) || 0;
+  const monochromeCount = Number(data.account?.monochromes) || 0;
+  const shieldCharges = Number(data.account?.shieldCharges) || 0;
+  const minimumShieldBalance = economy.MIN_SHIELD_BALANCE;
+  const hasPendingTask = data.taskState?.status === "pending";
+  const taskActionsAvailable = data.economyEnabled && !data.platformOffline;
+  const displayedCooldownSeconds = hasPendingTask
+    ? Math.max(1, Math.ceil((data.taskState.completesAt - data.taskState.startedAt) / 1000))
+    : Math.max(1, Number(data.cooldownSeconds) || 1);
+  const taskCards = taskDefinitions.map(task => {
+    const status = taskStatuses.get(task.key);
+    const isActive = hasPendingTask && data.taskState.task === task.key;
+    const statusClass = status?.available ? "ready" : "exhausted";
+    const statusText = isActive
+      ? "Tarefa em andamento"
+      : status?.available
+        ? status.remaining === 1
+          ? "Último uso disponível hoje"
+          : `${status.remaining}/${status.limit} usos disponíveis hoje`
+        : task.key === "resgate"
+          ? "Recompensa diária resgatada"
+          : "Limite esgotado · reset disponível abaixo";
+    const disabled = !taskActionsAvailable || hasPendingTask || !status?.available;
+    const buttonText = isActive
+      ? "Em andamento"
+      : status?.available
+        ? task.key === "cassino" ? "Apostar no cassino" : "Iniciar tarefa"
+        : "Indisponível";
+    const resetKeyByTask = { trabalho: "work", pesca: "fishing", mineracao: "mining", cassino: "casino" };
+    const resetLink = !status?.available && resetKeyByTask[task.key]
+      ? `<a class="task-reset-link" href="#reset-${resetKeyByTask[task.key]}">Ver reset</a>`
+      : "";
+    return `<article class="task-card"><div class="task-card-icon" aria-hidden="true">${task.icon}</div><div class="task-card-copy"><h2>${task.title}</h2><p>${task.description}</p><small class="task-status ${statusClass}" id="task-status-${task.key}">${escapeHtml(statusText)}</small>${resetLink}</div><button type="button" class="task-button" data-task-button="${task.key}" ${disabled ? "disabled" : ""}>${buttonText}</button></article>`;
+  }).join("");
+  const storeCards = storeItems.map(item => {
+    const isMonochrome = item.key === "monocromo";
+    const isShield = item.key === "shield";
+    const eligible = isMonochrome
+      ? monochromeCount < Number.MAX_SAFE_INTEGER
+      : isShield
+        ? shieldCharges === 0 && accountBalance >= minimumShieldBalance
+        : item.requirements.length > 0 &&
+          item.requirements.every(key => Number(taskStatuses.get(key)?.remaining) === 0);
+    const canPurchase = taskActionsAvailable && !hasPendingTask && eligible &&
+      accountBalance >= item.price;
+    const statusText = canPurchase
+      ? isShield ? "Disponível para compra" : isMonochrome ? "Disponível para compra" : "Limite esgotado · disponível para compra"
+      : isShield && shieldCharges > 0
+        ? `Escudo ativo · ${shieldCharges} carga(s)`
+        : isShield && accountBalance < minimumShieldBalance
+          ? `Saldo mínimo: ${economy.formatMoney(minimumShieldBalance)}`
+          : !isMonochrome && !isShield && !eligible
+            ? item.key === "all"
+              ? "Disponível quando trabalho, pesca, mineração e roubo esgotarem"
+              : "Disponível quando o limite diário acabar"
+            : accountBalance < item.price
+              ? isMonochrome || isShield ? "Saldo insuficiente" : "Limite esgotado · saldo insuficiente"
+              : !taskActionsAvailable
+                ? "Indisponível enquanto a plataforma estiver offline ou a economia desativada"
+                : hasPendingTask
+                  ? "Aguarde a tarefa em andamento"
+                  : isMonochrome && !eligible
+                    ? "Limite de Monocromos atingido"
+                    : "Indisponível";
+    const statusClass = canPurchase ? "ready" : "exhausted";
+    const cardId = isMonochrome || isShield ? `store-${item.key}` : `reset-${item.key}`;
+    const purchaseAttribute = !item.product ? `data-reset-purchase="${escapeHtml(item.key)}"` : "";
+    const buttonLabel = item.product ? "Comprar" : "Comprar reset";
+    const icon = isShield ? "🛡️" : isMonochrome ? "🎟️" : "🔄";
+    return `<article class="reset-card ${canPurchase ? "is-ready" : "is-unavailable"}" id="${cardId}" data-store-item="${escapeHtml(item.key)}" data-store-price="${Number(item.price) || 0}">
+      <div class="reset-card-copy"><h3><span aria-hidden="true">${icon}</span> ${escapeHtml(item.name)}</h3><small class="task-status ${statusClass}" id="store-status-${escapeHtml(item.key)}">${escapeHtml(statusText)}</small>${isShield && shieldCharges > 0 ? `<small class="store-item-detail">Cargas restantes: ${shieldCharges}</small>` : ""}${isMonochrome ? `<small class="store-item-detail" id="monochromeCount">Você possui ${monochromeCount} Monocromo(s)</small>` : ""}</div>
+      <div class="reset-card-action"><strong>${escapeHtml(economy.formatMoney(item.price))}</strong><button class="task-button reset-button" type="button" data-economy-purchase="${escapeHtml(item.key)}" ${purchaseAttribute} ${canPurchase ? "" : "disabled"}>${buttonLabel}</button></div>
+    </article>`;
+  }).join("");
+  const contextJson = JSON.stringify({ platform: data.platform, groupId: data.groupId }).replace(/</g, "\\u003c");
+  const stateJson = JSON.stringify(data.taskState || null).replace(/</g, "\\u003c");
+  const taskStatusJson = JSON.stringify(data.taskStatuses || []).replace(/</g, "\\u003c");
+  const storeItemsJson = JSON.stringify(storeItems.map(item => ({
+    key: item.key,
+    price: Number(item.price) || 0,
+    requirements: item.requirements,
+    product: Boolean(item.product)
+  }))).replace(/</g, "\\u003c");
+
+  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Loja &amp; tarefas · ${safeBotName}</title><style>
+    ${homeStyles()}
+    .tasks-page{width:min(900px,100%);margin:0 auto;padding:30px 0 54px}
+    .tasks-topbar{display:flex;justify-content:space-between;gap:14px;padding-bottom:20px;border-bottom:1px solid var(--line)}
+    .tasks-topbar a{color:#b9c6ff;text-decoration:none;font-weight:700}
+    .tasks-hero{margin:26px 0;padding:24px;border:1px solid #6378c444;border-radius:20px;background:linear-gradient(115deg,#202a46,#302654)}
+    .tasks-hero h1{margin:0;font-size:clamp(25px,4vw,36px)}
+    .tasks-hero p{margin:8px 0 0;color:#c1c9df;line-height:1.6}
+    .task-list{display:grid;gap:12px}
+    .task-card{display:flex;align-items:center;gap:15px;padding:17px;border:1px solid var(--line);border-radius:16px;background:linear-gradient(145deg,#171d2b,#131925)}
+    .task-card-icon{display:grid;width:52px;height:52px;flex:none;place-items:center;border:1px solid #a99dff44;border-radius:15px;background:#a99dff12;font-size:25px}
+    .task-card-copy{flex:1;min-width:0}
+    .task-card h2{margin:0;font-size:16px}
+    .task-card p{margin:5px 0;color:#aab5cb;font-size:12px;line-height:1.5}
+    .task-status{display:inline-flex;align-items:center;gap:6px;margin-top:3px;padding:5px 8px;border:1px solid transparent;border-radius:999px;font-size:10px;font-weight:750;font-style:normal}
+    .task-status::before{width:6px;height:6px;border-radius:50%;background:currentColor;content:""}
+    .task-status.ready{border-color:#58d6a344;background:#58d6a311;color:#9cf0cf}
+    .task-status.exhausted{border-color:#ff786e55;background:#ff786e12;color:#ff9caa}
+    .task-status.locked{border-color:#ffffff20;background:#ffffff08;color:#aab5cb}
+    .task-reset-link{display:inline-block;margin:7px 0 0 7px;color:#c6bdff;font-size:11px;font-weight:750;text-decoration:none}
+    .task-reset-link:hover{text-decoration:underline}
+    .task-button{min-height:40px;padding:9px 14px;border:0;border-radius:10px;background:linear-gradient(120deg,#8877ff,#577cff);color:#fff;font:inherit;font-size:12px;font-weight:750;cursor:pointer}
+    .task-button:disabled{opacity:.5;cursor:not-allowed}
+    .task-balance{display:flex;justify-content:space-between;gap:12px;margin:18px 0 12px;padding:14px 17px;border:1px solid #ffffff18;border-radius:13px;background:#ffffff06;color:#aab3c8}
+    .task-balance strong{color:#f5f7fb}
+    .reset-store{margin-top:30px;padding:22px;border:1px solid #ffffff14;border-radius:18px;background:linear-gradient(145deg,#191e2d,#131824)}
+    .reset-store-heading{margin-bottom:14px}
+    .reset-store-heading h2{margin:0;font-size:20px}
+    .reset-store-heading p{margin:6px 0 0;color:#aab5cb;font-size:12px;line-height:1.55}
+    .reset-list{display:grid;gap:9px}
+    .reset-card{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:13px;border:1px solid #ffffff12;border-radius:13px;background:#ffffff05;scroll-margin-top:16px}
+    .reset-card.is-ready{border-color:#58d6a344;background:#58d6a30d}
+    .reset-card.is-unavailable{border-color:#ff786e33;background:#ff786e08}
+    .reset-card-copy{display:grid;gap:4px;min-width:0}
+    .reset-card h3{margin:0;font-size:13px}
+    .store-item-detail{color:#aab5cb;font-size:10px}
+    .reset-card-action{display:flex;align-items:center;gap:12px}
+    .reset-card-action strong{white-space:nowrap;color:#c6bdff;font-size:13px}
+    .reset-button{min-height:36px}
+    .reset-button:not(:disabled){background:linear-gradient(120deg,#26a875,#188f68)}
+    .reset-button:disabled{border:1px solid #ff786e44;background:#ff786e12;color:#ffb1ba;opacity:.85}
+    .reset-empty{margin:0;padding:16px;border:1px dashed #ffffff25;border-radius:12px;color:#aab5cb;font-size:12px}
+    .task-wait{display:grid;justify-items:center;gap:13px;margin:18px 0;padding:25px 18px;border:1px solid #a99dff44;border-radius:18px;background:linear-gradient(145deg,#171d2b,#131925);text-align:center}
+    .task-wait[hidden]{display:none}
+    .task-ring{position:relative;display:grid;width:132px;height:132px;place-items:center}
+    .task-progress-svg{position:absolute;inset:0;transform:rotate(-90deg)}
+    .task-progress-track,.task-progress-fill{fill:none;stroke-width:6}
+    .task-progress-track{stroke:#30394f}
+    .task-progress-fill{stroke:#a99dff;stroke-linecap:round;filter:drop-shadow(0 0 5px #a99dff88)}
+    .task-ring-inner{position:relative;z-index:1;display:grid;width:112px;height:112px;place-items:center;border:1px solid #ffffff0c;border-radius:50%;background:#151b29}
+    .task-wait-icon{font-size:48px;animation:task-bob 1s ease-in-out infinite alternate}
+    @keyframes task-bob{to{transform:translateY(-7px) rotate(-8deg)}}
+    .task-ring.is-casino .task-ring-inner{width:112px;height:82px;border-radius:16px;background:linear-gradient(145deg,#27213d,#171b29)}
+    .task-casino-reels{display:none;align-items:center;justify-content:center;gap:4px;width:100%}
+    .task-ring.is-casino .task-wait-icon{display:none}
+    .task-ring.is-casino .task-casino-reels{display:flex}
+    .task-casino-reel{display:block;width:27px;height:54px;overflow:hidden;border:1px solid #f6c46a77;border-radius:7px;background:#fff9e910;box-shadow:inset 0 0 9px #f6c46a22}
+    .task-casino-reel span{display:grid;animation:casino-reel-spin .62s linear infinite}
+    .task-casino-reel:nth-child(2) span{animation-duration:.78s;animation-delay:-.16s}
+    .task-casino-reel:nth-child(3) span{animation-duration:.9s;animation-delay:-.3s}
+    .task-casino-reel i{height:27px;color:#fff;font-size:19px;font-style:normal;line-height:27px;text-align:center}
+    @keyframes casino-reel-spin{to{transform:translateY(-50%)}}
+    .task-wait h2{margin:0;font-size:18px}
+    .task-wait p,.task-feedback{margin:0;color:#c1c9df;font-size:13px;line-height:1.6}
+    .task-feedback{min-height:20px;margin-top:12px;color:#ffb1ba}
+    .task-result-dialog{position:relative;width:min(440px,calc(100% - 28px));max-width:440px;max-height:calc(100vh - 28px);overflow:auto;padding:30px;border:1px solid #a99dff77;border-radius:24px;background:radial-gradient(ellipse at top,#352c58 0,#1b2031 45%,#141925 100%);color:#f5f7fb;text-align:center;box-shadow:0 28px 100px #050812aa}
+    .task-result-dialog::backdrop{background:#070a13cc;backdrop-filter:blur(8px)}
+    .task-result-dialog[open]{animation:task-result-pop .24s cubic-bezier(.2,.8,.2,1) both}
+    @keyframes task-result-pop{from{opacity:0;transform:translateY(12px) scale(.96)}to{opacity:1;transform:translateY(0) scale(1)}}
+    .task-result-close{position:absolute;top:12px;right:13px;display:grid;width:34px;height:34px;place-items:center;border:1px solid #ffffff1c;border-radius:50%;background:#ffffff09;color:#cbd3e5;font-size:20px;cursor:pointer}
+    .task-result-emblem{display:grid;width:82px;height:82px;place-items:center;margin:2px auto 16px;border:1px solid #9cf0cf66;border-radius:26px;background:linear-gradient(145deg,#58d6a329,#8877ff2b);font-size:39px;box-shadow:0 0 35px #58d6a322}
+    .task-result-dialog.is-warning .task-result-emblem{border-color:#f6c46a77;background:linear-gradient(145deg,#f6c46a30,#ff786e22);box-shadow:0 0 35px #f6c46a22}
+    .task-result-kicker{color:#9cf0cf;font-size:10px;font-weight:800;letter-spacing:.15em;text-transform:uppercase}
+    .task-result-dialog.is-warning .task-result-kicker{color:#ffd37f}
+    .task-result-dialog h2{margin:7px 0 8px;font-size:23px}
+    .task-result-message{margin:0;color:#c1c9df;font-size:13px;line-height:1.65}
+    .task-result-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:20px 0}
+    .task-result-stat{display:grid;gap:6px;min-width:0;padding:13px;border:1px solid #ffffff12;border-radius:14px;background:#ffffff06;text-align:left}
+    .task-result-stat small{color:#9daac2;font-size:10px;font-weight:700}
+    .task-result-stat strong{color:#f4f2ff;font-size:14px;overflow-wrap:anywhere}
+    .task-result-stat.highlight{border-color:#9cf0cf44;background:#58d6a311}
+    .task-result-stat.highlight strong{color:#aaf3d4;font-size:17px}
+    .task-result-continue{width:100%;min-height:44px;border:0;border-radius:12px;background:linear-gradient(120deg,#8877ff,#577cff);color:#fff;font:inherit;font-weight:800;cursor:pointer;box-shadow:0 8px 24px #635bff33}
+    .casino-bet-dialog{width:min(440px,calc(100% - 28px))}
+    .casino-bet-form{display:grid;gap:10px;margin-top:20px;text-align:left}
+    .casino-bet-form label{color:#cbd3e5;font-size:12px;font-weight:750}
+    .casino-bet-input{width:100%;min-height:48px;padding:11px 13px;border:1px solid #626c8c;border-radius:11px;background:#0e1422;color:#fff;font:inherit;font-size:17px}
+    .casino-bet-help{margin:0;color:#9daac2;font-size:11px;line-height:1.5}
+    .casino-bet-error{min-height:18px;margin:0;color:#ff9caa;font-size:12px}
+    .casino-bet-actions{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:7px}
+    .casino-bet-actions button{min-height:42px}
+    .casino-bet-cancel{border:1px solid #ffffff25;border-radius:11px;background:#ffffff08;color:#d4d9e8;font:inherit;font-weight:750;cursor:pointer}
+    .monochrome-purchase-dialog{width:min(440px,calc(100% - 28px))}
+    .monochrome-purchase-summary{margin:0;padding:12px;border:1px solid #ffffff14;border-radius:11px;background:#ffffff06;color:#c1c9df;font-size:12px}
+    .monochrome-purchase-summary strong{color:#f4f2ff}
+    .tasks-note{margin-top:16px;color:#8794ad;font-size:12px;line-height:1.6}
+    @media(max-width:600px){.tasks-page{padding:20px 0 38px}.task-card{align-items:flex-start;flex-wrap:wrap}.task-card-copy{width:calc(100% - 70px)}.task-button{width:100%}.reset-card{align-items:flex-start;flex-direction:column}.reset-card-action{width:100%;justify-content:space-between}.reset-button{width:auto}.task-balance{align-items:flex-start;flex-direction:column}}
+  </style></head><body><main class="tasks-page">
+    <nav class="tasks-topbar"><a href="${profileLink}">← Painel do usuário</a><span>${safeBotName} · ${escapeHtml(groupType)}: ${escapeHtml(data.groupName)}</span></nav>
+    <header class="tasks-hero"><h1>🎰 Loja &amp; tarefas</h1><p>Resgate, trabalhe, pesque, minere ou aposte no cassino. O resultado aparece após o intervalo configurado no antispam (${displayedCooldownSeconds} segundos). O tempo e a tarefa em andamento são salvos, então recarregar a página não pula a espera.</p></header>
+    <div class="task-balance"><span>Saldo disponível para tarefas e loja</span><strong id="taskPageBalance">${escapeHtml(economy.formatMoney(accountBalance))}</strong><span>🎟️ Monocromos: <strong id="taskPageMonochromes">${monochromeCount}</strong></span></div>
+    <section class="task-list" aria-label="Tarefas econômicas">${taskCards}</section>
+    <section class="task-wait" id="taskWait" aria-live="polite" hidden>
+      <div class="task-ring" id="taskRing" role="progressbar" aria-label="Tempo de espera" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <svg class="task-progress-svg" viewBox="0 0 132 132" aria-hidden="true"><circle class="task-progress-track" cx="66" cy="66" r="58"></circle><circle class="task-progress-fill" id="taskProgressFill" cx="66" cy="66" r="58"></circle></svg>
+        <div class="task-ring-inner">
+          <span class="task-wait-icon" id="taskIcon" aria-hidden="true"></span>
+          <div class="task-casino-reels" aria-hidden="true"><span class="task-casino-reel"><span><i>🍒</i><i>🍋</i><i>🍇</i><i>🍉</i><i>🍊</i><i>🍎</i><i>🍒</i><i>🍋</i><i>🍇</i><i>🍉</i><i>🍊</i><i>🍎</i></span></span><span class="task-casino-reel"><span><i>🍋</i><i>🍊</i><i>🍒</i><i>🍎</i><i>🍉</i><i>🍇</i><i>🍋</i><i>🍊</i><i>🍒</i><i>🍎</i><i>🍉</i><i>🍇</i></span></span><span class="task-casino-reel"><span><i>🍇</i><i>🍒</i><i>🍎</i><i>🍋</i><i>🍊</i><i>🍉</i><i>🍇</i><i>🍒</i><i>🍎</i><i>🍋</i><i>🍊</i><i>🍉</i></span></span></div>
+        </div>
+      </div>
+      <h2 id="taskWaitTitle"></h2><p id="taskWaitMessage">Aguarde o círculo completar para receber o resultado.</p>
+    </section>
+    <p class="task-feedback" id="taskFeedback" role="status" aria-live="polite"></p>
+    <section class="reset-store" id="reset-store" aria-labelledby="resetStoreTitle">
+      <header class="reset-store-heading"><h2 id="resetStoreTitle">Loja da economia</h2><p>Todos os resets, o Escudo Anti-Roubo e os Monocromos estão reunidos aqui. Resets liberam para compra quando o limite diário acaba.</p></header>
+      <div class="reset-list">${storeCards || '<p class="reset-empty">Nenhum item disponível.</p>'}</div>
+    </section>
+    <p class="tasks-note">${data.platformOffline ? "A plataforma está offline. Você pode consultar suas tarefas e uma espera pendente, mas precisa reconectar para iniciar ou concluir ações." : "Cada tarefa mantém os limites diários já usados pelos comandos do bot. A economia precisa estar ativada neste grupo ou servidor."}</p>
+    <dialog class="task-result-dialog" id="taskResultDialog" aria-labelledby="taskResultTitle" aria-describedby="taskResultMessage">
+      <button type="button" class="task-result-close" id="taskResultClose" aria-label="Fechar resultado">×</button>
+      <div class="task-result-emblem" id="taskResultIcon" aria-hidden="true"></div>
+      <div class="task-result-kicker" id="taskResultKicker">Tarefa concluída</div>
+      <h2 id="taskResultTitle"></h2>
+      <p class="task-result-message" id="taskResultMessage"></p>
+      <div class="task-result-stats" id="taskResultStats"></div>
+      <button type="button" class="task-result-continue" id="taskResultContinue">Continuar</button>
+    </dialog>
+    <dialog class="task-result-dialog casino-bet-dialog" id="casinoBetDialog" aria-labelledby="casinoBetTitle">
+      <button type="button" class="task-result-close" id="casinoBetClose" aria-label="Fechar aposta">×</button>
+      <div class="task-result-emblem" aria-hidden="true">🎰</div>
+      <div class="task-result-kicker">Cassino</div>
+      <h2 id="casinoBetTitle">Quanto deseja apostar?</h2>
+      <p class="task-result-message">A aposta e o limite diário são os mesmos do comando cassino. A aposta padrão do comando é ${defaultCasinoBet} SatCoins.</p>
+      <form class="casino-bet-form" id="casinoBetForm">
+        <label for="casinoBetInput">Valor da aposta em SatCoins</label>
+        <input class="casino-bet-input" id="casinoBetInput" name="bet" type="text" inputmode="decimal" value="${defaultCasinoBet}" autocomplete="off" required>
+        <p class="casino-bet-help">Use ponto para os centavos, por exemplo 10.99. Você precisa ter o valor apostado na carteira.</p>
+        <p class="casino-bet-error" id="casinoBetError" role="status" aria-live="polite"></p>
+        <div class="casino-bet-actions"><button class="casino-bet-cancel" type="button" id="casinoBetCancel">Cancelar</button><button class="task-result-continue" type="submit">Girar</button></div>
+      </form>
+    </dialog>
+    <dialog class="task-result-dialog monochrome-purchase-dialog" id="monochromePurchaseDialog" aria-labelledby="monochromePurchaseTitle">
+      <button type="button" class="task-result-close" id="monochromePurchaseClose" aria-label="Fechar compra">×</button>
+      <div class="task-result-emblem" aria-hidden="true">🎟️</div>
+      <div class="task-result-kicker">Loja da economia</div>
+      <h2 id="monochromePurchaseTitle">Quantos Monocromos deseja comprar?</h2>
+      <p class="task-result-message">O preço é ${escapeHtml(economy.formatMoney(storeItems.find(item => item.key === "monocromo")?.price || 0))} por unidade.</p>
+      <form class="casino-bet-form" id="monochromePurchaseForm">
+        <label for="monochromePurchaseInput">Quantidade</label>
+        <input class="casino-bet-input" id="monochromePurchaseInput" name="quantity" type="number" inputmode="numeric" min="1" step="1" value="1" required>
+        <p class="monochrome-purchase-summary">Total: <strong id="monochromePurchaseTotal"></strong></p>
+        <p class="casino-bet-help">O total precisa caber no seu saldo disponível.</p>
+        <p class="casino-bet-error" id="monochromePurchaseError" role="status" aria-live="polite"></p>
+        <div class="casino-bet-actions"><button class="casino-bet-cancel" type="button" id="monochromePurchaseCancel">Cancelar</button><button class="task-result-continue" type="submit">Comprar</button></div>
+      </form>
+    </dialog>
+  </main><script>
+    const taskContext=${contextJson};
+    const defaultCasinoBet=${JSON.stringify(defaultCasinoBet)};
+    let taskStatuses=${taskStatusJson};
+    const storeItems=${storeItemsJson};
+    const taskActionsAvailable=${taskActionsAvailable ? "true" : "false"};
+    const minimumShieldBalance=${minimumShieldBalance};
+    const monochromePrice=${Number(storeItems.find(item => item.key === "monocromo")?.price) || 0};
+    let balanceValue=${accountBalance};
+    let monochromeCount=${monochromeCount};
+    let shieldCharges=${shieldCharges};
+    let taskState=${stateJson};
+    let animationFrame=null;
+    let completing=false;
+    let retryAt=0;
+    let displayedResultId=null;
+    const taskInfo={
+      resgate:{title:"Resgatando recompensa",icon:"🎁"},
+      trabalho:{title:"Trabalhando",icon:"💼"},
+      pesca:{title:"Pescando",icon:"🎣"},
+      mineracao:{title:"Minerando",icon:"⛏️"},
+      cassino:{title:"Girando no cassino",icon:"🎰"}
+    };
+    async function taskRequest(endpoint,payload){
+      const response=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...taskContext,...payload})});
+      const result=await response.json();
+      if(!response.ok){const error=new Error(result.error||"Não foi possível concluir a tarefa.");error.remainingMs=result.remainingMs;error.state=result.state;error.taskStatuses=result.taskStatuses;throw error}
+      return result;
+    }
+    function applyStatuses(statuses){
+      taskStatuses=statuses;
+      statuses.forEach(status=>{
+        const button=document.querySelector('[data-task-button="'+status.key+'"]');
+        const label=document.getElementById("task-status-"+status.key);
+        if(button&&label){
+          const disabled=!taskActionsAvailable||!status.available||taskState?.status==="pending";
+          button.disabled=disabled;
+          button.textContent=taskState?.task===status.key&&taskState.status==="pending"?"Em andamento":status.available?(status.key==="cassino"?"Apostar no cassino":"Iniciar tarefa"):"Indisponível";
+          label.textContent=taskState?.task===status.key&&taskState.status==="pending"?"Tarefa em andamento":status.available?(status.remaining===1?"Último uso disponível hoje":status.remaining+"/"+status.limit+" usos disponíveis hoje"):status.key==="resgate"?"Recompensa diária resgatada":"Limite esgotado · reset disponível abaixo";
+          label.className="task-status "+(status.available?"ready":"exhausted");
+        }
+      });
+      storeItems.forEach(item=>{
+        const button=document.querySelector('[data-economy-purchase="'+item.key+'"]');
+        const label=document.getElementById("store-status-"+item.key);
+        if(!button||!label)return;
+        const byKey=new Map(statuses.map(status=>[status.key,status]));
+        const isMonochrome=item.key==="monocromo";
+        const isShield=item.key==="shield";
+        const eligible=isMonochrome
+          ?monochromeCount<Number.MAX_SAFE_INTEGER
+          :isShield
+            ?shieldCharges===0&&balanceValue>=minimumShieldBalance
+            :item.requirements.length>0&&item.requirements.every(key=>Number(byKey.get(key)?.remaining)===0);
+        const canPurchase=taskActionsAvailable&&taskState?.status!=="pending"&&eligible&&balanceValue>=item.price;
+        button.disabled=!canPurchase;
+        label.textContent=canPurchase
+          ?isMonochrome||isShield?"Disponível para compra":"Limite esgotado · disponível para compra"
+          :isShield&&shieldCharges>0
+            ?"Escudo ativo · "+shieldCharges+" carga(s)"
+            :isShield&&balanceValue<minimumShieldBalance
+              ?"Saldo mínimo: "+formatMoney(minimumShieldBalance)
+              :!isMonochrome&&!isShield&&!eligible
+                ?item.key==="all"?"Disponível quando trabalho, pesca, mineração e roubo esgotarem":"Disponível quando o limite diário acabar"
+                :balanceValue<item.price
+                  ?isMonochrome||isShield?"Saldo insuficiente":"Limite esgotado · saldo insuficiente"
+                  :!taskActionsAvailable
+                    ?"Indisponível enquanto a plataforma estiver offline ou a economia desativada"
+                    :taskState?.status==="pending"
+                      ?"Aguarde a tarefa em andamento"
+                      :isMonochrome&&!eligible
+                        ?"Limite de Monocromos atingido"
+                        :"Indisponível";
+        label.className="task-status "+(canPurchase?"ready":"exhausted");
+        const card=button.closest(".reset-card");
+        card?.classList.toggle("is-ready",canPurchase);
+        card?.classList.toggle("is-unavailable",!canPurchase);
+      });
+    }
+    function formatMoney(value){return (Number(value)/100).toFixed(2).replace(/\\B(?=(\\d{3})+(?!\\d))/g," ")+"💷"}
+    function resultWasDismissed(taskId){
+      try{return window.localStorage.getItem("satbot-task-result-dismissed:"+taskContext.platform+":"+taskContext.groupId)===taskId}
+      catch(error){console.warn("Não foi possível ler o estado do popup de tarefas:",error);return false}
+    }
+    function markResultDismissed(taskId){
+      if(!/^[a-f0-9]{32}$/.test(taskId||""))return;
+      try{window.localStorage.setItem("satbot-task-result-dismissed:"+taskContext.platform+":"+taskContext.groupId,taskId)}
+      catch(error){console.warn("Não foi possível salvar o estado do popup de tarefas:",error)}
+    }
+    function showResult(result,taskId){
+      document.getElementById("taskWait").hidden=true;
+      const details=typeof result==="string"?{title:"Resultado da tarefa",message:result}:result||{};
+      displayedResultId=taskId;
+      const dialog=document.getElementById("taskResultDialog");
+      const info=taskInfo[taskState?.task]||{};
+      document.getElementById("taskResultIcon").textContent=details.icon||info.icon||"✨";
+      document.getElementById("taskResultKicker").textContent=details.kicker||(details.success===false?"Imprevisto":"Tarefa concluída");
+      document.getElementById("taskResultTitle").textContent=details.title||info.title||"Resultado";
+      document.getElementById("taskResultMessage").textContent=details.message||"Sua tarefa foi concluída.";
+      dialog.classList.toggle("is-warning",details.success===false);
+      const stats=document.getElementById("taskResultStats");
+      stats.replaceChildren();
+      const addStat=(label,value,highlight)=>{
+        if(value===null||value===undefined||value==="")return;
+        const card=document.createElement("div");
+        card.className="task-result-stat"+(highlight?" highlight":"");
+        const caption=document.createElement("small");
+        caption.textContent=label;
+        const content=document.createElement("strong");
+        content.textContent=String(value);
+        card.append(caption,content);
+        stats.append(card);
+      };
+      addStat(details.amountLabel,details.amountFormatted,true);
+      addStat(details.resultLabel,details.resultValue,false);
+      addStat(details.extraLabel,details.extraValue,false);
+      addStat("Saldo atual",details.balanceFormatted,false);
+      addStat("Recompensa extra",details.monochromeText,false);
+      if(details.remaining!==null&&details.remaining!==undefined){
+        addStat(details.remainingLabel||"Tentativas restantes",details.remaining,false);
+      }
+      if(details.xp!==null&&details.xp!==undefined)addStat("XP recebido","+"+details.xp,false);
+      if(!dialog.open&&!resultWasDismissed(taskId))dialog.showModal();
+    }
+    function updateProgress(){
+      if(!taskState||taskState.status!=="pending"){animationFrame=null;return}
+      const info=taskInfo[taskState.task];
+      if(!info){animationFrame=null;return}
+      document.getElementById("taskWait").hidden=false;
+      const isCasino=taskState.task==="cassino";
+      document.getElementById("taskRing").classList.toggle("is-casino",isCasino);
+      document.getElementById("taskIcon").textContent=info.icon;
+      document.getElementById("taskWaitTitle").textContent=info.title;
+      const duration=Math.max(1,taskState.completesAt-taskState.startedAt);
+      const remaining=Math.max(0,taskState.completesAt-Date.now());
+      const progress=Math.min(100,Math.max(0,(duration-remaining)/duration*100));
+      const ring=document.getElementById("taskRing");
+      const circle=document.getElementById("taskProgressFill");
+      const circumference=2*Math.PI*58;
+      circle.style.strokeDasharray=String(circumference);
+      circle.style.strokeDashoffset=String(circumference*(1-progress/100));
+      ring.setAttribute("aria-valuenow",String(Math.round(progress)));
+      const waitMessage=remaining>0
+        ?(isCasino?"As frutas estão girando. Resultado em ":"Resultado em ")+Math.ceil(remaining/1000)+"s. Não recarregue para tentar pular a espera."
+        :"Preparando seu resultado...";
+      const messageElement=document.getElementById("taskWaitMessage");
+      if(messageElement.textContent!==waitMessage)messageElement.textContent=waitMessage;
+      if(remaining===0&&Date.now()>=retryAt)completeTask();
+      animationFrame=window.requestAnimationFrame(updateProgress);
+    }
+    async function completeTask(){
+      if(completing||!taskState||taskState.status!=="pending")return;
+      completing=true;
+      try{
+        const result=await taskRequest("/api/account/local/tasks/complete",{taskId:taskState.id});
+        taskState=result.state;
+        if(Number.isFinite(result.balanceValue)){
+          balanceValue=result.balanceValue;
+          document.getElementById("taskPageBalance").textContent=result.balanceFormatted;
+        }
+        showResult(taskState.result,taskState.id);
+        applyStatuses(result.taskStatuses||[]);
+      }catch(error){
+        if(Number.isFinite(error.remainingMs)&&error.remainingMs>0)taskState.completesAt=Date.now()+error.remainingMs;
+        document.getElementById("taskWaitMessage").textContent=error.message+" Tentaremos novamente em instantes.";
+        retryAt=Date.now()+3000;
+      }finally{completing=false}
+    }
+    function resumeTask(){
+      if(taskState?.status==="completed"){showResult(taskState.result,taskState.id);return}
+      if(taskState?.status!=="pending")return;
+      applyStatuses(taskStatuses);
+      updateProgress();
+      if(animationFrame===null)animationFrame=window.requestAnimationFrame(updateProgress);
+    }
+    function closeResultDialog(){
+      const dialog=document.getElementById("taskResultDialog");
+      if(dialog.open)dialog.close();
+      else markResultDismissed(displayedResultId);
+    }
+    document.getElementById("taskResultClose").addEventListener("click",closeResultDialog);
+    document.getElementById("taskResultContinue").addEventListener("click",closeResultDialog);
+    document.getElementById("taskResultDialog").addEventListener("close",()=>markResultDismissed(displayedResultId));
+    async function startTask(key,payload={}){
+      const button=document.querySelector('[data-task-button="'+key+'"]');
+      if(!button||button.disabled||taskState?.status==="pending")return;
+      button.disabled=true;
+      try{
+        const result=await taskRequest("/api/account/local/tasks/start",{task:key,...payload});
+        taskState=result.state;
+        document.getElementById("taskFeedback").textContent="";
+        if(document.getElementById("casinoBetDialog").open)document.getElementById("casinoBetDialog").close();
+        applyStatuses(taskStatuses);
+        resumeTask();
+      }catch(error){
+        if(error.taskStatuses)applyStatuses(error.taskStatuses);
+        if(error.state?.status==="pending"){
+          taskState=error.state;
+          if(document.getElementById("casinoBetDialog").open)document.getElementById("casinoBetDialog").close();
+          applyStatuses(taskStatuses);
+          resumeTask();
+          return;
+        }
+        if(document.getElementById("casinoBetDialog").open)document.getElementById("casinoBetDialog").close();
+        document.getElementById("taskFeedback").textContent=error.message;
+        if(error.taskStatuses)applyStatuses(error.taskStatuses);
+        else button.disabled=false;
+      }
+    }
+    document.querySelectorAll("[data-task-button]").forEach(button=>button.addEventListener("click",()=>{
+      if(button.disabled||taskState?.status==="pending")return;
+      const key=button.dataset.taskButton;
+      if(key==="cassino"){
+        const dialog=document.getElementById("casinoBetDialog");
+        document.getElementById("casinoBetInput").value=defaultCasinoBet;
+        document.getElementById("casinoBetError").textContent="";
+        dialog.showModal();
+        document.getElementById("casinoBetInput").focus();
+        return;
+      }
+      startTask(key);
+    }));
+    const casinoBetDialog=document.getElementById("casinoBetDialog");
+    document.getElementById("casinoBetClose").addEventListener("click",()=>casinoBetDialog.close());
+    document.getElementById("casinoBetCancel").addEventListener("click",()=>casinoBetDialog.close());
+    document.getElementById("casinoBetForm").addEventListener("submit",event=>{
+      event.preventDefault();
+      const betText=document.getElementById("casinoBetInput").value.trim();
+      if(!/^\\d+(?:\\.\\d{1,2})?$/.test(betText)){
+        document.getElementById("casinoBetError").textContent="Informe um valor válido, como 10 ou 10.99.";
+        return;
+      }
+      const [whole,cents=""]=betText.split(".");
+      const betValue=Number(whole)*100+Number(cents.padEnd(2,"0")||0);
+      if(!Number.isSafeInteger(betValue)||betValue<=0){
+        document.getElementById("casinoBetError").textContent="A aposta precisa ser maior que zero e estar dentro do limite permitido.";
+        return;
+      }
+      startTask("cassino",{bet:betText});
+    });
+    async function purchaseEconomyItem(button,quantity=1){
+      if(button.disabled)return;
+      button.disabled=true;
+      try{
+        const result=await taskRequest("/api/account/local/shop-purchase",{shop:"bot",selection:button.dataset.economyPurchase,quantity});
+        balanceValue=result.balanceValue;
+        document.getElementById("taskPageBalance").textContent=result.balance;
+        monochromeCount=Number(result.monochromes)||0;
+        shieldCharges=Number(result.shieldCharges)||0;
+        document.getElementById("taskPageMonochromes").textContent=String(monochromeCount);
+        const monochromeLabel=document.getElementById("monochromeCount");
+        if(monochromeLabel)monochromeLabel.textContent="Você possui "+monochromeCount+" Monocromo(s)";
+        applyStatuses(result.taskStatuses||taskStatuses);
+        const isMonochrome=result.itemKey==="monocromo";
+        const isShield=result.itemKey==="shield";
+        showResult({
+          kicker:"Loja & tarefas",
+          title:isMonochrome?"Monocromo comprado":isShield?"Escudo ativado":"Reset comprado",
+          icon:isMonochrome?"🎟️":isShield?"🛡️":"🔄",
+          message:isMonochrome
+            ?result.quantity+" Monocromo(s) comprado(s). Você agora possui "+monochromeCount+"."
+            :isShield
+              ?"Escudo Anti-Roubo ativado com "+shieldCharges+" carga(s)."
+              :result.itemName+" foi ativado para hoje.",
+          amountLabel:"Valor pago",
+          amountFormatted:result.price,
+          balanceFormatted:result.balance
+        },"purchase-"+Date.now());
+      }catch(error){
+        applyStatuses(taskStatuses);
+        showResult({kicker:"Loja & tarefas",title:"Compra não concluída",icon:"⚠️",success:false,message:error.message},"purchase-error-"+Date.now());
+      }
+    }
+    const monochromePurchaseDialog=document.getElementById("monochromePurchaseDialog");
+    const monochromePurchaseInput=document.getElementById("monochromePurchaseInput");
+    function updateMonochromePurchaseTotal(){
+      const quantity=Number(monochromePurchaseInput.value);
+      document.getElementById("monochromePurchaseTotal").textContent=Number.isSafeInteger(quantity)&&quantity>0&&Number.isSafeInteger(quantity*monochromePrice)
+        ?formatMoney(quantity*monochromePrice)
+        :"—";
+    }
+    monochromePurchaseInput.addEventListener("input",updateMonochromePurchaseTotal);
+    document.getElementById("monochromePurchaseClose").addEventListener("click",()=>monochromePurchaseDialog.close());
+    document.getElementById("monochromePurchaseCancel").addEventListener("click",()=>monochromePurchaseDialog.close());
+    document.getElementById("monochromePurchaseForm").addEventListener("submit",event=>{
+      event.preventDefault();
+      const quantity=Number(monochromePurchaseInput.value);
+      const totalPrice=quantity*monochromePrice;
+      const error=document.getElementById("monochromePurchaseError");
+      if(!Number.isSafeInteger(quantity)||quantity<1||!Number.isSafeInteger(totalPrice)){
+        error.textContent="Informe uma quantidade inteira válida.";
+        return;
+      }
+      if(totalPrice>balanceValue){
+        error.textContent="Saldo insuficiente para essa quantidade.";
+        return;
+      }
+      error.textContent="";
+      monochromePurchaseDialog.close();
+      purchaseEconomyItem(document.querySelector('[data-economy-purchase="monocromo"]'),quantity);
+    });
+    document.querySelectorAll("[data-economy-purchase]").forEach(button=>button.addEventListener("click",()=>{
+      if(button.disabled)return;
+      if(button.dataset.economyPurchase==="monocromo"){
+        monochromePurchaseInput.value="1";
+        document.getElementById("monochromePurchaseError").textContent="";
+        updateMonochromePurchaseTotal();
+        monochromePurchaseDialog.showModal();
+        monochromePurchaseInput.focus();
+        return;
+      }
+      purchaseEconomyItem(button);
+    }));
+    resumeTask();
+  </script></body></html>`;
+}
+
 function renderLocalAccount(data) {
   const safeBotName = escapeHtml(config.getBotName());
   const cosmeticThemeStyles = getCosmeticPanelStyles(data.profileBackground, "local", data.profileOutline);
@@ -3113,14 +3761,14 @@ function renderLocalAccount(data) {
         </div>
         <div class="local-column">
           ${localVipSection}
-          <section class="local-panel"><h2>Minha economia local</h2><p class="muted">Sua carteira e seu cofre neste grupo ou servidor.</p>${accountStats}<a class="admin-panel-button" href="/painel-banco?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">Abrir meu banco</a></section>
+          <section class="local-panel"><h2>Minha economia local</h2><p class="muted">Sua carteira e seu cofre neste grupo ou servidor.</p>${accountStats}<a class="admin-panel-button" href="/painel-banco?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">Abrir meu banco</a><a class="admin-panel-button" href="/tarefas-economia?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">🎰 Abrir Loja &amp; tarefas</a></section>
         </div>
       </div>
     </section>
     <section class="local-section" aria-labelledby="storesSectionTitle">
       <header class="local-section-heading"><div><h2 id="storesSectionTitle">Lojas</h2><p>Consulte os itens disponíveis para este grupo ou servidor.</p></div></header>
       <section class="local-panel"><div class="local-store-links">
-        <a class="local-store-link bot-store-link" href="/loja-bot?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}"><span>🛒</span><strong>Loja do Bot</strong><small>Resets e itens da economia</small></a>
+        <a class="local-store-link bot-store-link" href="/tarefas-economia?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}"><span>🛒</span><strong>Loja &amp; tarefas</strong><small>Tarefas, cassino e resets da economia</small></a>
         <a class="local-store-link market-store-link" href="/mercado-local?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}"><span>🏪</span><strong>Mercado Local</strong><small>Itens cadastrados pelos administradores</small></a>
         <a class="local-store-link cosmetics-store-link" href="/loja-cosmeticos?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}"><span>🎨</span><strong>Loja de cosméticos</strong><small>Personalize seu perfil</small></a>
         <a class="local-store-link signal-search-link" href="/busca-sinais?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}"><span>✦</span><strong>Busca de Sinais</strong><small>Escolha uma busca e confira os prêmios</small></a>
@@ -3168,21 +3816,6 @@ function renderLocalBank(data) {
   const currency = amount => economy.formatMoney(Number(amount) || 0);
   const profileLink = `/painel-local?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}`;
   const cosmeticThemeStyles = getCosmeticPanelStyles(data.profileBackground, "local", data.profileOutline);
-  const activityItems = [
-    { label: "Resgate diário", value: data.account.dailyClaimed ? "Coletado" : "Pendente", subtitle: "Uma recompensa por dia" },
-    { label: "Trabalho", used: data.account.workCount, limit: economy.MAX_WORKS_PER_DAY, detail: data.account.lastJob ? `Último trabalho: ${data.account.lastJob}` : "Nenhum trabalho registrado hoje" },
-    { label: "Pesca", used: data.account.fishingCount, limit: economy.MAX_WORKS_PER_DAY },
-    { label: "Mineração", used: data.account.miningCount, limit: economy.MAX_WORKS_PER_DAY },
-    { label: "Cassino", used: data.account.casinoCount, limit: economy.MAX_CASINO_PER_DAY },
-    { label: "Tentativas de roubo", used: data.account.robberyCount, limit: economy.MAX_ROBBERIES_PER_DAY },
-    { label: "Transferências enviadas", used: data.account.transferCount, limit: economy.MAX_TRANSFERS_PER_DAY }
-  ].map(item => {
-    const value = item.limit === undefined ? item.value : `${item.used}/${item.limit}`;
-    const subtitle = item.detail || item.subtitle || (Number(item.used) >= Number(item.limit)
-      ? "Limite diário atingido"
-      : `Restam ${Number(item.limit) - Number(item.used)} tentativa(s)`);
-    return `<article class="local-stat bank-activity"><small>${escapeHtml(item.label)}</small><strong>${escapeHtml(String(value))}</strong><span>${escapeHtml(subtitle)}</span></article>`;
-  }).join("");
   const profitLabels = [
     ["resgate", "Resgate diário"], ["trabalho", "Trabalho"], ["pesca", "Pesca"],
     ["mineracao", "Mineração"], ["cassino", "Cassino"],
@@ -3232,14 +3865,12 @@ function renderLocalBank(data) {
     .local-stat strong{font-size:20px;overflow-wrap:anywhere}
     .bank-balance-total{border-color:#8b7bff44;background:linear-gradient(125deg,#8877ff20,#577cff0c)}
     .bank-balance-total strong{color:#d2cbff}
-    .bank-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:22px 0 14px;padding:6px;border:1px solid var(--line);border-radius:15px;background:#0d1220}
+    .bank-tabs{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin:22px 0 14px;padding:6px;border:1px solid var(--line);border-radius:15px;background:#0d1220}
     .bank-tabs button{min-height:46px;border:1px solid transparent;border-radius:11px;background:transparent;color:#aab5ca;font:inherit;font-weight:750;cursor:pointer}
     .bank-tabs button[aria-selected="true"]{border-color:#a99dff66;background:#8877ff24;color:#fff;box-shadow:0 6px 18px #635bff20}
     .local-panel{padding:22px;border:1px solid var(--line);border-radius:18px;background:linear-gradient(145deg,#171d2b,#131925)}
     .local-panel h2{margin:0;font-size:19px}
     .bank-muted{color:var(--muted);font-size:13px;line-height:1.6}
-    .bank-activity-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:16px}
-    .bank-activity{min-height:92px}
     .bank-statement{margin-top:16px}
     .bank-statement-row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:13px 2px;border-bottom:1px solid #ffffff12;color:#c4cce0;font-size:13px}
     .bank-statement-row strong{color:#f1f3fa;text-align:right;font-variant-numeric:tabular-nums}
@@ -3261,7 +3892,7 @@ function renderLocalBank(data) {
     .local-feedback.error{color:#ff9caa}
     .bank-back{display:inline-flex;margin-top:18px;color:#b9c6ff;text-decoration:none;font-size:13px;font-weight:700}
     ${cosmeticThemeStyles}
-    @media(max-width:640px){.local-page{padding:20px 0 38px}.bank-balances{grid-template-columns:1fr}.bank-transactions{grid-template-columns:1fr}.bank-activity-list{grid-template-columns:1fr}.local-hero{padding:18px}.local-panel{padding:17px}}
+    @media(max-width:640px){.local-page{padding:20px 0 38px}.bank-balances{grid-template-columns:1fr}.bank-transactions{grid-template-columns:1fr}.local-hero{padding:18px}.local-panel{padding:17px}}
   </style></head><body><main class="local-page">
     <nav class="local-topbar"><a href="${profileLink}">← Voltar ao perfil</a><span>${safeBotName} · Banco local</span></nav>
     <header class="local-hero"><span class="local-avatar-frame"><img class="local-avatar" src="${escapeHtml(data.avatarUrl || "/semfoto.jpg")}" alt="Foto de perfil de ${escapeHtml(data.userName)}" onerror="this.onerror=null;this.src='/semfoto.jpg'"></span><div><div class="bank-eyebrow">Banco SatCoins</div><h1>Olá, ${escapeHtml(data.userName)}</h1><p>${groupType}: ${escapeHtml(data.groupName)} · ${escapeHtml(data.platform)}</p></div></header>
@@ -3273,15 +3904,10 @@ function renderLocalBank(data) {
       <article class="local-stat"><small>Monocromos</small><strong>${Number(data.account.monochromes) || 0}</strong><span>Usados na Busca Especializada</span></article>
     </section>
     <div class="bank-tabs" role="tablist" aria-label="Seções do banco">
-      <button type="button" role="tab" id="bankTabWork" aria-controls="bankPanelWork" aria-selected="true" data-bank-tab="work">Trabalhos</button>
-      <button type="button" role="tab" id="bankTabStatement" aria-controls="bankPanelStatement" aria-selected="false" data-bank-tab="statement">Extrato</button>
+      <button type="button" role="tab" id="bankTabStatement" aria-controls="bankPanelStatement" aria-selected="true" data-bank-tab="statement">Extrato</button>
       <button type="button" role="tab" id="bankTabTransactions" aria-controls="bankPanelTransactions" aria-selected="false" data-bank-tab="transactions">Transações</button>
     </div>
-    <section class="local-panel" role="tabpanel" id="bankPanelWork" aria-labelledby="bankTabWork" data-bank-panel="work">
-      <h2>Atividades de hoje</h2><p class="bank-muted">Acompanhe quantas atividades e trabalhos foram feitos hoje neste grupo ou servidor.</p>
-      <div class="bank-activity-list">${activityItems}</div>
-    </section>
-    <section class="local-panel" role="tabpanel" id="bankPanelStatement" aria-labelledby="bankTabStatement" data-bank-panel="statement" hidden>
+    <section class="local-panel" role="tabpanel" id="bankPanelStatement" aria-labelledby="bankTabStatement" data-bank-panel="statement">
       <h2>Extrato de hoje</h2><p class="bank-muted">Resultado líquido por atividade. Valores negativos representam gastos ou perdas.</p>
       <div class="bank-statement">${profitRows}</div>
       <div class="bank-statement-total"><span>Resultado líquido do dia</span><strong>${currency(data.dailyProfitTotal)}</strong></div>
@@ -3317,7 +3943,7 @@ function renderLocalBank(data) {
     document.getElementById("bankTransferForm").addEventListener("submit",async event=>{
       event.preventDefault();const form=event.currentTarget,button=form.querySelector("button"),recipientId=document.getElementById("bankRecipientId").value.trim(),amount=document.getElementById("bankTransferAmount").value.trim(),normalizedAmount=amount.replace(",",".");
       if(!/^\\d+(?:\\.\\d{1,2})?$/.test(normalizedAmount)||Number(normalizedAmount)<10){bankFeedback("bankTransferFeedback","Informe um valor válido de pelo menos 10,00 SatCoins.",true);return}
-      if(!window.confirm("Confirmar transferência de "+normalizedAmount+" SatCoins para o ID "+recipientId+"?"))return;
+      if(!await showStyledConfirm("Confirmar transferência de "+normalizedAmount+" SatCoins para o ID "+recipientId+"?"))return;
       button.disabled=true;bankFeedback("bankTransferFeedback","",false);
       try{const result=await submitBankAction("/api/account/local/transfer",{recipientId,amount});updateBankBalances(result.balance,result.vaultBalance,result.totalBalance);bankFeedback("bankTransferFeedback","Transferência concluída. Valor: "+result.amount+" · Saldo restante: "+result.balance,false);form.reset()}
       catch(error){bankFeedback("bankTransferFeedback",error.message,true)}finally{button.disabled=false}
@@ -3326,7 +3952,7 @@ function renderLocalBank(data) {
     bankVaultForm?.addEventListener("submit",async event=>{
       event.preventDefault();const form=event.currentTarget,button=form.querySelector("button"),action=document.getElementById("bankVaultAction").value,amount=document.getElementById("bankVaultAmount").value.trim(),normalizedAmount=amount.replace(",",".");
       if(!/^\\d+(?:\\.\\d{1,2})?$/.test(normalizedAmount)||Number(normalizedAmount)<=0){bankFeedback("bankVaultFeedback","Informe uma quantia válida maior que zero.",true);return}
-      if(!window.confirm((action==="deposit"?"Depositar ":"Sacar ")+normalizedAmount+" SatCoins "+(action==="deposit"?"no cofre?":"do cofre para a carteira?")))return;
+      if(!await showStyledConfirm((action==="deposit"?"Depositar ":"Sacar ")+normalizedAmount+" SatCoins "+(action==="deposit"?"no cofre?":"do cofre para a carteira?")))return;
       button.disabled=true;bankFeedback("bankVaultFeedback","",false);
       try{
         const result=await submitBankAction("/api/account/local/vault",{action,amount});updateBankBalances(result.balance,result.vaultBalance,result.totalBalance);
@@ -3966,7 +4592,7 @@ function renderSignalSearch(data) {
       const paymentSummary=monochromesUsed
         ? "🎟️ "+monochromesUsed+" · 💷 "+(satCoinsCost/100).toFixed(2)
         : "pagar "+(satCoinsCost/100).toFixed(2)+" SatCoins";
-      if(!window.confirm("Fazer "+(quantity===10?"dez buscas":"uma busca")+" "+levelName+", "+paymentSummary+"? O pagamento sai da carteira, não do cofre."))return;
+      if(!await showStyledConfirm("Fazer "+(quantity===10?"dez buscas":"uma busca")+" "+levelName+", "+paymentSummary+"? O pagamento sai da carteira, não do cofre."))return;
       const buttons=[...document.querySelectorAll("[data-signal-level]")];
       buttons.forEach(item=>item.disabled=true);
       const feedback=document.getElementById("signalSearchFeedback");
@@ -4427,11 +5053,9 @@ function renderCosmeticsStore(data) {
 function renderShopCatalog(data, shopType) {
   const botShop = shopType === "bot";
   const title = botShop ? "Loja do Bot" : data.store.title || "Mercado Local";
-  const items = botShop ? data.items : data.store.items;
+  const items = botShop ? data.items.filter(item => item.product) : data.store.items;
   const account = data.account || {};
   const balance = Number(data.balance) || 0;
-  const resettableKeys = new Set(["work", "fishing", "mining", "robbery"]);
-  const isActivityAtLimit = item => Number(account[item.count]) >= Number(item.max);
   const groups = new Map();
   for (const item of items) {
     const category = botShop
@@ -4441,7 +5065,7 @@ function renderShopCatalog(data, shopType) {
     groups.get(category).push(item);
   }
   const notice = botShop
-    ? "Compre resets, itens de proteção e Monocromos diretamente pelo painel. Resets só podem ser comprados quando o limite diário da atividade acabar."
+    ? "Compre itens de proteção e Monocromos. As tarefas econômicas e todos os resets agora estão reunidos na página de tarefas."
     : data.store.notice;
   const rarityLabels = {
     [economy.ITEM_RARITY.COMMON]: "Comum",
@@ -4458,10 +5082,10 @@ function renderShopCatalog(data, shopType) {
   };
   const cosmeticThemeStyles = getCosmeticPanelStyles(data.profileBackground, "local", data.profileOutline);
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>${escapeHtml(title)} · ${escapeHtml(data.groupName)}</title><style>
-    :root{color-scheme:dark;font-family:Inter,Segoe UI,Arial,sans-serif;background:#10131c;color:#f5f7fb}*{box-sizing:border-box}body{margin:0;min-height:100vh;padding:24px;background:radial-gradient(circle at 15% 0,#252b48 0,#10131c 48%,#090b10 100%)}button,a{font:inherit}.catalog-page{width:min(900px,100%);margin:0 auto}.catalog-topbar{padding:8px 0 20px;border-bottom:1px solid #ffffff16}.catalog-topbar a{color:#b9c6ff;text-decoration:none;font-weight:700}.catalog-hero{margin:24px 0;padding:25px;border:1px solid #8797ff33;border-radius:20px;background:linear-gradient(120deg,#293454,#22263d 70%,#1b2435)}.catalog-hero h1{margin:0 0 9px;font-size:clamp(26px,5vw,38px)}.catalog-hero p{margin:0;color:#c1c9df;line-height:1.6}.catalog-balance{display:flex;justify-content:space-between;gap:12px;margin:16px 0;padding:14px 17px;border:1px solid #ffffff18;border-radius:13px;background:#ffffff06;color:#aab3c8}.catalog-balance strong{color:#f5f7fb}.catalog-category{margin-top:16px;padding:21px;border:1px solid #ffffff14;border-radius:17px;background:linear-gradient(145deg,#191e2d,#131824)}.catalog-category h2{margin:0 0 13px;font-size:18px}.catalog-items{display:grid;gap:8px}.catalog-item{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:13px;border:1px solid #ffffff0f;border-radius:12px;background:#ffffff05}.catalog-item h3{margin:0;font-size:14px}.catalog-item p{margin:5px 0 0;color:#aab3c8;font-size:11px}.catalog-item-action{display:flex;align-items:center;gap:12px}.catalog-item-action strong{white-space:nowrap;color:#c6bdff;font-size:13px}.catalog-buy{min-height:36px;padding:7px 12px;border:1px solid #8797ff66;border-radius:9px;background:#8797ff1a;color:#e3e7ff;font-size:12px;font-weight:750;cursor:pointer}.catalog-buy:hover{background:#8797ff32}.catalog-buy:disabled{opacity:.55;cursor:not-allowed}.catalog-unavailable{color:#aab3c8;font-size:11px;font-weight:700;text-align:right}.catalog-feedback{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}.catalog-empty{padding:18px;border:1px dashed #ffffff25;border-radius:12px;color:#aab3c8}.catalog-footer{margin:18px 0;color:#8390a9;font-size:12px}.purchase-dialog{position:fixed;inset:50% auto auto 50%;transform:translate(-50%,-50%);margin:0;width:min(440px,calc(100% - 28px));max-height:calc(100vh - 32px);overflow:auto;padding:0;border:1px solid #8797ff55;border-radius:18px;background:#171c2a;color:#f5f7fb;box-shadow:0 24px 90px #000b}.purchase-dialog::backdrop{background:#05070bcc;backdrop-filter:blur(4px)}.purchase-dialog-content{padding:22px}.purchase-dialog h2{margin:0 0 10px}.purchase-dialog p{margin:0;color:#c1c9df;line-height:1.6;overflow-wrap:anywhere}.purchase-dialog.success h2{color:#9cf0cf}.purchase-dialog.error h2{color:#ff9caa}.purchase-dialog-actions{display:flex;justify-content:flex-end;margin-top:20px}.purchase-dialog-actions button{min-height:38px;padding:8px 14px;border:1px solid #ffffff30;border-radius:9px;background:#ffffff0b;color:#f5f7fb;font-weight:700;cursor:pointer}@media(max-width:540px){body{padding:16px}.catalog-hero,.catalog-category{padding:18px}.catalog-item{align-items:flex-start;flex-direction:column}.catalog-item-action{width:100%;justify-content:space-between}}
+    :root{color-scheme:dark;font-family:Inter,Segoe UI,Arial,sans-serif;background:#10131c;color:#f5f7fb}*{box-sizing:border-box}body{margin:0;min-height:100vh;padding:24px;background:radial-gradient(circle at 15% 0,#252b48 0,#10131c 48%,#090b10 100%)}button,a{font:inherit}.catalog-page{width:min(900px,100%);margin:0 auto}.catalog-topbar{padding:8px 0 20px;border-bottom:1px solid #ffffff16}.catalog-topbar a{color:#b9c6ff;text-decoration:none;font-weight:700}    .catalog-hero{margin:24px 0;padding:25px;border:1px solid #8797ff33;border-radius:20px;background:linear-gradient(120deg,#293454,#22263d 70%,#1b2435)}.catalog-hero h1{margin:0 0 9px;font-size:clamp(26px,5vw,38px)}.catalog-hero p{margin:0;color:#c1c9df;line-height:1.6}.catalog-hero-link{display:inline-block;margin-top:14px;padding:9px 13px;border:1px solid #a99dff55;border-radius:10px;background:#a99dff14;color:#e3e7ff;text-decoration:none;font-size:12px;font-weight:750}.catalog-balance{display:flex;justify-content:space-between;gap:12px;margin:16px 0;padding:14px 17px;border:1px solid #ffffff18;border-radius:13px;background:#ffffff06;color:#aab3c8}.catalog-balance strong{color:#f5f7fb}.catalog-category{margin-top:16px;padding:21px;border:1px solid #ffffff14;border-radius:17px;background:linear-gradient(145deg,#191e2d,#131824)}.catalog-category h2{margin:0 0 13px;font-size:18px}.catalog-items{display:grid;gap:8px}.catalog-item{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:13px;border:1px solid #ffffff0f;border-radius:12px;background:#ffffff05}.catalog-item h3{margin:0;font-size:14px}.catalog-item p{margin:5px 0 0;color:#aab3c8;font-size:11px}.catalog-item-action{display:flex;align-items:center;gap:12px}.catalog-item-action strong{white-space:nowrap;color:#c6bdff;font-size:13px}.catalog-buy{min-height:36px;padding:7px 12px;border:1px solid #8797ff66;border-radius:9px;background:#8797ff1a;color:#e3e7ff;font-size:12px;font-weight:750;cursor:pointer}.catalog-buy:hover{background:#8797ff32}.catalog-buy:disabled{opacity:.55;cursor:not-allowed}.catalog-unavailable{color:#aab3c8;font-size:11px;font-weight:700;text-align:right}.catalog-feedback{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}.catalog-empty{padding:18px;border:1px dashed #ffffff25;border-radius:12px;color:#aab3c8}.catalog-footer{margin:18px 0;color:#8390a9;font-size:12px}.purchase-dialog{position:fixed;inset:50% auto auto 50%;transform:translate(-50%,-50%);margin:0;width:min(440px,calc(100% - 28px));max-height:calc(100vh - 32px);overflow:auto;padding:0;border:1px solid #8797ff55;border-radius:18px;background:#171c2a;color:#f5f7fb;box-shadow:0 24px 90px #000b}.purchase-dialog::backdrop{background:#05070bcc;backdrop-filter:blur(4px)}.purchase-dialog-content{padding:22px}.purchase-dialog h2{margin:0 0 10px}.purchase-dialog p{margin:0;color:#c1c9df;line-height:1.6;overflow-wrap:anywhere}.purchase-dialog.success h2{color:#9cf0cf}.purchase-dialog.error h2{color:#ff9caa}.purchase-dialog-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}.purchase-dialog-actions button{min-height:38px;padding:8px 14px;border:1px solid #ffffff30;border-radius:9px;background:#ffffff0b;color:#f5f7fb;font-weight:700;cursor:pointer}.purchase-quantity-input{width:100%;min-height:44px;margin:14px 0 10px;padding:10px;border:1px solid #626c8c;border-radius:9px;background:#0e1422;color:#fff;font:inherit;font-size:16px}.purchase-quantity-total{margin-top:8px!important}.purchase-dialog-actions .purchase-cancel{background:#ffffff08}@media(max-width:540px){body{padding:16px}.catalog-hero,.catalog-category{padding:18px}.catalog-item{align-items:flex-start;flex-direction:column}.catalog-item-action{width:100%;justify-content:space-between}}
   </style></head><body><main class="catalog-page">
     <nav class="catalog-topbar"><a href="/painel-local?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">← Voltar ao perfil</a></nav>
-    <header class="catalog-hero"><h1>${botShop ? "🛒 " : "🏪 "}${escapeHtml(title)}</h1><p>${escapeHtml(notice)}</p></header>
+    <header class="catalog-hero"><h1>${botShop ? "🛒 " : "🏪 "}${escapeHtml(title)}</h1><p>${escapeHtml(notice)}</p>${botShop ? `<a class="catalog-hero-link" href="/tarefas-economia?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">📋 Abrir Loja &amp; tarefas</a>` : ""}</header>
     <div class="catalog-balance"><span>Seu saldo local</span><strong id="shopBalance">${escapeHtml(economy.formatMoney(data.balance))}</strong>${botShop ? `<span>Monocromos: <strong id="shopMonochromes">${Number(data.account?.monochromes) || 0}</strong></span>` : ""}</div>
     ${items.length ? [...groups].map(([category, entries]) => `
       <section class="catalog-category"><h2>${escapeHtml(category)}</h2>
@@ -4487,15 +5111,6 @@ function renderShopCatalog(data, shopType) {
                   ready = false;
                   unavailableReason = `Saldo mínimo: ${economy.formatMoney(economy.MIN_SHIELD_BALANCE)}`;
                 }
-              } else if (botShop && item.key === "all") {
-                ready = [...resettableKeys].every(key => {
-                  const resetItem = data.items.find(candidate => candidate.key === key);
-                  return resetItem && isActivityAtLimit(resetItem);
-                });
-                if (!ready) unavailableReason = "Aguarde os limites de trabalho, pesca, mineração e roubo";
-              } else if (botShop && !item.product) {
-                ready = isActivityAtLimit(item);
-                if (!ready) unavailableReason = "Disponível após esgotar o limite diário";
               } else if (!botShop && item.quantity === 0) {
                 ready = false;
                 unavailableReason = "Esgotado";
@@ -4510,10 +5125,12 @@ function renderShopCatalog(data, shopType) {
       </section>`).join("") : `<section class="catalog-category"><p class="catalog-empty">${botShop ? "Não há itens disponíveis." : "O Mercado Local ainda não tem itens cadastrados."}</p></section>`}
     <p id="shopFeedback" class="catalog-feedback" role="status" aria-live="polite"></p>
     <p class="catalog-footer">${botShop ? "A compra é aplicada imediatamente à sua economia local." : "Após a compra, seu pedido ficará pendente até a entrega manual pela equipe deste grupo/servidor."}</p>
-  </main><dialog id="purchaseDialog" class="purchase-dialog" aria-labelledby="purchaseDialogTitle" aria-describedby="purchaseDialogMessage"><div class="purchase-dialog-content"><h2 id="purchaseDialogTitle"></h2><p id="purchaseDialogMessage"></p><footer class="purchase-dialog-actions"><button type="button" id="closePurchaseDialog">Fechar</button></footer></div></dialog><style>${cosmeticThemeStyles}</style><script>
+  </main><dialog id="purchaseDialog" class="purchase-dialog" aria-labelledby="purchaseDialogTitle" aria-describedby="purchaseDialogMessage"><div class="purchase-dialog-content"><h2 id="purchaseDialogTitle"></h2><p id="purchaseDialogMessage"></p><footer class="purchase-dialog-actions"><button type="button" id="closePurchaseDialog">Fechar</button></footer></div></dialog>${botShop ? `<dialog id="monochromeQuantityDialog" class="purchase-dialog" aria-labelledby="monochromeQuantityTitle"><form id="monochromeQuantityForm" class="purchase-dialog-content"><h2 id="monochromeQuantityTitle">Quantos Monocromos deseja comprar?</h2><p>O preço é ${economy.formatMoney(items.find(item => item.key === "monocromo")?.price || 0)} por unidade.</p><input class="purchase-quantity-input" id="monochromeQuantityInput" name="quantity" type="number" min="1" step="1" value="1" required><p class="purchase-quantity-total">Total: <strong id="monochromeQuantityTotal"></strong></p><p id="monochromeQuantityError" role="status" aria-live="polite"></p><footer class="purchase-dialog-actions"><button type="button" class="purchase-cancel" id="cancelMonochromePurchase">Cancelar</button><button type="submit">Continuar compra</button></footer></form></dialog>` : ""}<style>${cosmeticThemeStyles}</style><script>
     const shopContext=${JSON.stringify(shopContext)};
     const feedback=document.getElementById("shopFeedback");
     const purchaseDialog=document.getElementById("purchaseDialog");
+    let shopBalanceValue=${balance};
+    const monochromePrice=${Number(items.find(item => item.key === "monocromo")?.price) || 0};
     function showPurchaseResult(title,message,isError){
       purchaseDialog.classList.toggle("error",Boolean(isError));
       purchaseDialog.classList.toggle("success",!isError);
@@ -4533,12 +5150,13 @@ function renderShopCatalog(data, shopType) {
     }
     document.getElementById("closePurchaseDialog").addEventListener("click",()=>purchaseDialog.close());
     purchaseDialog.addEventListener("click",event=>{if(event.target===purchaseDialog)purchaseDialog.close()});
-    document.querySelectorAll("[data-shop-purchase]").forEach(button=>button.addEventListener("click",async()=>{
+    async function submitShopPurchase(button,selection,quantity=1){
       if(button.disabled)return;
-      const selection=button.dataset.shopPurchase;let keepDisabled=false;button.disabled=true;showShopFeedback("Processando compra...",false);
+      let keepDisabled=false;button.disabled=true;showShopFeedback("Processando compra...",false);
       try{
-        const response=await fetch("/api/account/local/shop-purchase",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...shopContext,selection})});
+        const response=await fetch("/api/account/local/shop-purchase",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...shopContext,selection,quantity})});
         const result=await response.json();if(!response.ok)throw new Error(result.error||"Não foi possível concluir a compra.");
+        shopBalanceValue=result.balanceValue;
         document.getElementById("shopBalance").textContent=result.balance;
         hideUnaffordableButtons(result.balanceValue);
         if(shopContext.shop==="market"){
@@ -4556,11 +5174,45 @@ function renderShopCatalog(data, shopType) {
               if(key==="all"||result.itemKey==="all")replacePurchaseButton(availableButton,"Indisponível hoje");
             });
           }
-          const message=result.itemName+" comprado por "+result.price+". Saldo atual: "+result.balance+(result.monochromes!==undefined?" · Monocromos: "+result.monochromes:"");
+          const purchaseLabel=result.itemKey==="monocromo"?result.quantity+" Monocromo(s) comprado(s) por "+result.price:result.itemName+" comprado por "+result.price;
+          const message=purchaseLabel+". Saldo atual: "+result.balance+(result.monochromes!==undefined?" · Monocromos: "+result.monochromes:"");
           showShopFeedback(message,false);showPurchaseResult("Compra concluída",message,false);
         }
       }catch(error){showShopFeedback(error.message,true);showPurchaseResult("Compra recusada",error.message,true)}
       finally{button.disabled=keepDisabled}
+    }
+    if(shopContext.shop==="bot"){
+      const quantityDialog=document.getElementById("monochromeQuantityDialog");
+      const quantityInput=document.getElementById("monochromeQuantityInput");
+      const updateQuantityTotal=()=>{
+        const quantity=Number(quantityInput.value);const total=quantity*monochromePrice;
+        document.getElementById("monochromeQuantityTotal").textContent=Number.isSafeInteger(quantity)&&quantity>0&&Number.isSafeInteger(total)?(total/100).toFixed(2).replace(/\\B(?=(\\d{3})+(?!\\d))/g," ")+"💷":"—";
+      };
+      quantityInput.addEventListener("input",updateQuantityTotal);
+      document.getElementById("cancelMonochromePurchase").addEventListener("click",()=>quantityDialog.close());
+      document.getElementById("monochromeQuantityForm").addEventListener("submit",event=>{
+        event.preventDefault();
+        const quantity=Number(quantityInput.value);const total=quantity*monochromePrice;
+        const error=document.getElementById("monochromeQuantityError");
+        if(!Number.isSafeInteger(quantity)||quantity<1||!Number.isSafeInteger(total)){error.textContent="Informe uma quantidade inteira válida.";return}
+        if(total>shopBalanceValue){error.textContent="Saldo insuficiente para essa quantidade.";return}
+        error.textContent="";quantityDialog.close();
+        submitShopPurchase(document.querySelector('[data-shop-purchase="monocromo"]'),"monocromo",quantity);
+      });
+    }
+    document.querySelectorAll("[data-shop-purchase]").forEach(button=>button.addEventListener("click",()=>{
+      if(button.disabled)return;
+      const selection=button.dataset.shopPurchase;
+      if(shopContext.shop==="bot"&&selection==="monocromo"){
+        const dialog=document.getElementById("monochromeQuantityDialog");
+        document.getElementById("monochromeQuantityInput").value="1";
+        document.getElementById("monochromeQuantityError").textContent="";
+        document.getElementById("monochromeQuantityTotal").textContent=(monochromePrice/100).toFixed(2).replace(/\\B(?=(\\d{3})+(?!\\d))/g," ")+"💷";
+        dialog.showModal();
+        document.getElementById("monochromeQuantityInput").focus();
+        return;
+      }
+      submitShopPurchase(button,selection);
     }));
   </script></body></html>`;
 }
@@ -4982,10 +5634,10 @@ function renderRpSystemAdmin(data, setting) {
     const showError=message=>{feedback.classList.add("error");feedback.textContent=message};
     function renderUsers(items,total){users.replaceChildren();if(!items.length){const empty=document.createElement("p");empty.className="empty";empty.textContent="Nenhum registro encontrado.";users.append(empty);return}for(const user of items){const card=document.createElement("article");card.className="user-card";const name=document.createElement("strong");name.textContent=user.displayName||user.username||user.userId;const detail=document.createElement("small");detail.textContent=(user.username?(context.platform==="whatsapp"?"Nome salvo: ":"@")+user.username+" · ":"")+"ID: "+user.userId;const value=document.createElement("strong");value.className="value";value.textContent=setting==="xp"?(Number(user.value)||0)+" XP":(Number(user.value)||0)+" registros";const description=document.createElement("p");description.textContent=user.detail;card.append(name,value,detail,description);const actions=document.createElement("div");actions.className="user-actions";let amount=null;if(setting==="xp"){amount=document.createElement("input");amount.type="number";amount.min="0";amount.step="1";amount.placeholder="Quantidade de XP";amount.setAttribute("aria-label","Quantidade de XP para "+user.userId);actions.append(amount)}const addAction=(label,action)=>{const button=document.createElement("button");button.type="button";button.textContent=label;if(action==="reset")button.className="danger";button.addEventListener("click",()=>changeUser(button,user.userId,action,amount?.value));actions.append(button)};if(setting==="xp"){addAction("Definir","set");addAction("Adicionar","add");addAction("Retirar","subtract")}addAction(setting==="xp"?"Zerar XP":"Apagar registro","reset");card.append(actions);users.append(card)}if(total>items.length){const more=document.createElement("p");more.className="muted";more.textContent="Mostrando "+items.length+" de "+total+" registros. Refine a busca pelo nome ou ID.";users.append(more)}}
     async function loadUsers(query=""){feedback.classList.remove("error");feedback.textContent="Carregando registros...";try{const result=await api("/api/account/local/admin-rp-state",{scope,setting,query});renderUsers(result.users||[],result.total||0);feedback.textContent=(result.total||0)+" registro(s) encontrado(s)."}catch(error){showError(error.message)}}
-    async function changeUser(button,userId,action,amount){if(action==="reset"&&!window.confirm("Confirma zerar/remover os dados deste usuário?"))return;button.disabled=true;feedback.classList.remove("error");feedback.textContent="Atualizando registro...";try{await api("/api/account/local/admin-rp-action",{scope,setting,userId,action,amount});await loadUsers(document.getElementById("search").value)}catch(error){showError(error.message)}finally{button.disabled=false}}
+    async function changeUser(button,userId,action,amount){if(action==="reset"&&!await showStyledConfirm("Confirma zerar/remover os dados deste usuário?"))return;button.disabled=true;feedback.classList.remove("error");feedback.textContent="Atualizando registro...";try{await api("/api/account/local/admin-rp-action",{scope,setting,userId,action,amount});await loadUsers(document.getElementById("search").value)}catch(error){showError(error.message)}finally{button.disabled=false}}
     enabled.addEventListener("change",async()=>{const desired=enabled.checked;enabled.disabled=true;try{const result=await api("/api/account/local/admin-settings",{scope,setting,enabled:desired});enabled.checked=result.settings[setting]===true;state.textContent=enabled.checked?"Ativado":"Desativado";feedback.classList.toggle("error",Boolean(result.announcementWarning));feedback.textContent=result.announcementWarning||result.message||"Configuração atualizada."}catch(error){showError(error.message);enabled.checked=!desired}finally{enabled.disabled=false}});
     document.getElementById("searchForm").addEventListener("submit",event=>{event.preventDefault();loadUsers(document.getElementById("search").value)});
-    document.getElementById("resetAll").addEventListener("click",async event=>{if(!window.confirm("Esta ação é irreversível e vai resetar os dados de todos os membros neste escopo. Deseja continuar?"))return;const button=event.currentTarget;button.disabled=true;feedback.classList.remove("error");feedback.textContent="Resetando dados...";try{const result=await api("/api/account/local/admin-rp-action",{scope,setting,action:"resetAll"});await loadUsers(document.getElementById("search").value);feedback.textContent="Reset concluído para "+(Number(result.result?.resetCount)||0)+" registro(s)."}catch(error){showError(error.message)}finally{button.disabled=false}});
+    document.getElementById("resetAll").addEventListener("click",async event=>{if(!await showStyledConfirm("Esta ação é irreversível e vai resetar os dados de todos os membros neste escopo. Deseja continuar?"))return;const button=event.currentTarget;button.disabled=true;feedback.classList.remove("error");feedback.textContent="Resetando dados...";try{const result=await api("/api/account/local/admin-rp-action",{scope,setting,action:"resetAll"});await loadUsers(document.getElementById("search").value);feedback.textContent="Reset concluído para "+(Number(result.result?.resetCount)||0)+" registro(s)."}catch(error){showError(error.message)}finally{button.disabled=false}});
     if(setting==="xp"){const destination=document.getElementById("destination"),muted=document.getElementById("muted");document.getElementById("saveXp").addEventListener("click",async event=>{const button=event.currentTarget;button.disabled=true;feedback.classList.remove("error");feedback.textContent="Salvando configurações de XP...";try{const result=await api("/api/account/local/admin-xp",{scope,config:{muted:muted.checked,destination:destination.value}});feedback.classList.toggle("error",Boolean(result.announcementWarning));feedback.textContent=result.announcementWarning||"Configurações de XP salvas."}catch(error){showError(error.message)}finally{button.disabled=false}});api("/api/account/local/admin-xp-state",{scope}).then(({config,destinations})=>{muted.checked=config.muted;destination.replaceChildren(new Option(context.platform==="discord"?"Onde o XP foi ganho":"Tópico onde o XP foi ganho",""));for(const item of destinations||[])destination.add(new Option(item.name,item.id));destination.value=config.threadId||config.chatId||"";if(context.platform==="telegram"&&!(destinations||[]).length)document.getElementById("destinationHint").textContent="Nenhum tópico conhecido. Envie uma mensagem em cada tópico para que ele apareça nesta lista."}).catch(error=>showError(error.message))}
     api("/api/account/local/admin-settings-state",{scope}).then(({settings})=>{enabled.checked=settings[setting]===true;state.textContent=enabled.checked?"Ativado":"Desativado"}).catch(error=>{enabled.disabled=true;showError(error.message)});
     loadUsers();
@@ -5034,7 +5686,7 @@ function renderWelcomeAdmin(data) {
     if(context.platform==="telegram"){const groupButton=document.getElementById("groupScope"),topicsButton=document.getElementById("topicsScope"),topicField=document.getElementById("topicField");topicsButton.addEventListener("click",()=>{isTopicScope=true;topicsButton.setAttribute("aria-pressed","true");groupButton.setAttribute("aria-pressed","false");topicField.hidden=false;if(topicSelect.value){activeScope={level:"topic",topicId:topicSelect.value};loadConfig()}else{feedback.textContent="Selecione um tópico para carregar as configurações."}});groupButton.addEventListener("click",()=>{isTopicScope=false;topicsButton.setAttribute("aria-pressed","false");groupButton.setAttribute("aria-pressed","true");topicField.hidden=true;activeScope={level:"server"};loadConfig()});topicSelect.addEventListener("change",()=>{if(topicSelect.value){activeScope={level:"topic",topicId:topicSelect.value};loadConfig()}})}
     enabled.addEventListener("change",async()=>{const desired=enabled.checked;enabled.disabled=true;feedback.classList.remove("error");feedback.textContent="Atualizando estado...";try{const result=await api("/api/account/local/admin-settings",{setting:activeSetting,scope:activeScope,enabled:desired});enabled.checked=result.settings[activeSetting]===true;enabledStatus.textContent=enabled.checked?"Ativado":"Desativado";feedback.classList.toggle("error",Boolean(result.announcementWarning));feedback.textContent=result.announcementWarning||"Estado atualizado."}catch(error){enabled.checked=!desired;showError(error.message)}finally{enabled.disabled=false}});
     document.getElementById("uploadMedia").addEventListener("click",async()=>{const file=form.elements.mediaFile.files?.[0];if(!file){showError("Selecione uma imagem ou vídeo antes de enviar.");return}if(file.size>8*1024*1024){showError("A mídia deve ter até 8 MB.");return}const button=document.getElementById("uploadMedia");button.disabled=true;feedback.classList.remove("error");feedback.textContent="Enviando mídia...";try{const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(new Error("Não foi possível ler o arquivo selecionado."));reader.readAsDataURL(file)});const result=await api("/api/account/local/admin-"+activeSetting+"-media",{scope:activeScope,mimeType:file.type,data});setMedia(result.config.media);form.elements.mediaFile.value="";feedback.textContent="Mídia atualizada."}catch(error){showError(error.message)}finally{button.disabled=false}});
-    document.getElementById("removeMedia").addEventListener("click",async()=>{if(!window.confirm("Remover a mídia configurada?"))return;const button=document.getElementById("removeMedia");button.disabled=true;feedback.classList.remove("error");feedback.textContent="Removendo mídia...";try{const result=await api("/api/account/local/admin-"+activeSetting+"-media",{scope:activeScope,remove:true});setMedia(result.config.media);feedback.textContent="Mídia removida."}catch(error){showError(error.message)}finally{button.disabled=false}});
+    document.getElementById("removeMedia").addEventListener("click",async()=>{if(!await showStyledConfirm("Remover a mídia configurada?"))return;const button=document.getElementById("removeMedia");button.disabled=true;feedback.classList.remove("error");feedback.textContent="Removendo mídia...";try{const result=await api("/api/account/local/admin-"+activeSetting+"-media",{scope:activeScope,remove:true});setMedia(result.config.media);feedback.textContent="Mídia removida."}catch(error){showError(error.message)}finally{button.disabled=false}});
     form.addEventListener("submit",async event=>{event.preventDefault();const button=form.querySelector('[type="submit"]');button.disabled=true;feedback.classList.remove("error");feedback.textContent="Salvando...";try{const config={mode:form.elements.mode.value,text:form.elements.text.value};if(destination)config.channelId=destination.value;const result=await api("/api/account/local/admin-"+activeSetting,{scope:activeScope,config});setMedia(result.config.media);feedback.textContent="Configurações salvas."}catch(error){showError(error.message)}finally{button.disabled=false}});
     async function initialize(){try{const options=await api("/api/account/local/admin-systems-options");if(destination){destination.innerHTML='<option value="">Selecione um canal</option>';for(const channel of options.chatChannels||[]){const option=document.createElement("option");option.value=channel.id;option.textContent=channel.name;destination.append(option)}}if(context.platform==="telegram"){topicSelect.innerHTML='<option value="">Selecione um tópico</option>';for(const topic of options.topics||[]){const option=document.createElement("option");option.value=topic.id;option.textContent=topic.name;topicSelect.append(option)}if(!options.isForum){document.getElementById("topicsScope").hidden=true;document.getElementById("topicField").hidden=true;isTopicScope=false;activeScope={level:"server"}}else if(isTopicScope){document.getElementById("topicsScope").setAttribute("aria-pressed","true");document.getElementById("groupScope").setAttribute("aria-pressed","false");document.getElementById("topicField").hidden=false;topicSelect.value=activeScope.topicId||""}}await loadConfig()}catch(error){showError(error.message)}}
     initialize();
@@ -5096,7 +5748,7 @@ function renderSchedulesAdmin(data) {
     document.getElementById("uploadMedia").addEventListener("click",uploadMedia);
     document.getElementById("removeMedia").addEventListener("click",async()=>{if(!activeMedia||!form.elements.id.value)return;try{const result=await api("/api/account/local/admin-schedules",{scope:activeScope,action:"removeMedia",id:form.elements.id.value});setMedia(result.schedule.message.media);await loadList();showFeedback("Mídia removida.")}catch(error){showFeedback(error.message,true)}});
     form.addEventListener("submit",async event=>{event.preventDefault();const button=form.querySelector('[type="submit"]');button.disabled=true;showFeedback("Salvando agendamento...");try{if(!isEditing)activeScope=buildScope();const id=form.elements.id.value;const result=await api("/api/account/local/admin-schedules",{scope:activeScope,action:id?"update":"create",id,config:collectConfig()});form.elements.id.value=result.schedule.id;isEditing=true;document.getElementById("targetPicker").hidden=true;document.getElementById("formTarget").textContent="Destino: "+scheduleTarget(activeScope);setMedia(result.schedule.message.media);await loadList();showFeedback("Agendamento salvo.")}catch(error){showFeedback(error.message,true)}finally{button.disabled=false}});
-    list.addEventListener("click",async event=>{const button=event.target.closest("[data-action]");if(!button)return;const item=activeItems.find(schedule=>schedule.id===button.dataset.id);if(!item)return;if(button.dataset.action==="edit"){activeScope=item.scope;switchTab("create");isEditing=true;setForm(item);return}const action=button.dataset.action;if(action==="delete"&&!confirm('Remover o agendamento "'+item.name+'"?'))return;if(action==="test"&&!confirm("Enviar agora uma mensagem de teste para "+item.targetName+"?"))return;button.disabled=true;try{await api("/api/account/local/admin-schedules",{scope:item.scope,action:action==="on"||action==="off"?"toggle":action,id:item.id,enabled:action==="on"});await loadList()}catch(error){window.alert(error.message)}finally{button.disabled=false}});
+    list.addEventListener("click",async event=>{const button=event.target.closest("[data-action]");if(!button)return;const item=activeItems.find(schedule=>schedule.id===button.dataset.id);if(!item)return;if(button.dataset.action==="edit"){activeScope=item.scope;switchTab("create");isEditing=true;setForm(item);return}const action=button.dataset.action;if(action==="delete"&&!await showStyledConfirm('Remover o agendamento "'+item.name+'"?'))return;if(action==="test"&&!await showStyledConfirm("Enviar agora uma mensagem de teste para "+item.targetName+"?"))return;button.disabled=true;try{await api("/api/account/local/admin-schedules",{scope:item.scope,action:action==="on"||action==="off"?"toggle":action,id:item.id,enabled:action==="on"});await loadList()}catch(error){await showStyledAlert(error.message)}finally{button.disabled=false}});
     async function initialize(){try{options=await api("/api/account/local/admin-systems-options");if(context.platform==="discord"){const category=document.getElementById("scheduleCategory"),channel=document.getElementById("scheduleChannel");const map=new Map();for(const item of options.chatChannels||[]){const key=item.categoryId||"__none__";if(!map.has(key))map.set(key,key==="__none__"?"Sem categoria":options.categories.find(cat=>cat.id===key)?.name||"Categoria")}for(const [id,name]of map)category.add(new Option(name,id));function fillChannels(categoryId){channel.innerHTML='<option value="">Selecione um chat</option>';const actualCategoryId=categoryId==="__none__"?"":categoryId;for(const item of options.chatChannels||[]){if(item.categoryId!==actualCategoryId)continue;channel.add(new Option(item.name,item.id))}channel.disabled=!(options.chatChannels||[]).some(item=>item.categoryId===actualCategoryId)}category.addEventListener("change",()=>fillChannels(category.value));if(requestedScope?.channelId){category.value=requestedScope.categoryId||"__none__";fillChannels(category.value);channel.value=requestedScope.channelId}}else if(context.platform==="telegram"){for(const topic of options.topics||[])document.getElementById("scheduleTopic").add(new Option(topic.name,topic.id));const topicsButton=document.getElementById("scheduleTopicScope"),groupButton=document.getElementById("scheduleGroupScope");topicsButton.addEventListener("click",()=>{topicsButton.setAttribute("aria-pressed","true");groupButton.setAttribute("aria-pressed","false");document.getElementById("scheduleTopicField").hidden=false});groupButton.addEventListener("click",()=>{topicsButton.setAttribute("aria-pressed","false");groupButton.setAttribute("aria-pressed","true");document.getElementById("scheduleTopicField").hidden=true});if(requestedScope?.level==="topic"){topicsButton.click();document.getElementById("scheduleTopic").value=requestedScope.topicId||""}if(!options.isForum)topicsButton.hidden=true}await loadList()}catch(error){list.innerHTML="";const message=document.createElement("p");message.className="feedback error";message.textContent=error.message;list.append(message)}}
     initialize();
   </script></body></html>`;
@@ -5274,7 +5926,7 @@ function renderEconomyAdmin(data) {
           button.addEventListener("click",async()=>{
             const value=amount.value.trim();
             if(!/^\\d+(?:[.,]\\d{1,2})?$/.test(value)){show("balanceFeedback","Informe um valor válido com até duas casas decimais.",true);amount.focus();return}
-            if(action==="subtract"&&!window.confirm("Retirar "+value+" SatCoins da carteira de "+(user.displayName||user.userId)+"?"))return;
+            if(action==="subtract"&&!await showStyledConfirm("Retirar "+value+" SatCoins da carteira de "+(user.displayName||user.userId)+"?"))return;
             button.disabled=true;show("balanceFeedback","Atualizando carteira...");
             try{
               await api("/api/account/local/admin-rp-action",{scope:balanceScope,setting:"economy",userId:user.userId,action,amount:value});
@@ -5378,7 +6030,7 @@ function renderEconomyAdmin(data) {
       for(const item of state.store.items){const row=document.createElement("article"),name=document.createElement("strong"),detail=document.createElement("p"),actions=document.createElement("div"),edit=document.createElement("button"),remove=document.createElement("button");
         row.className="row";name.textContent=item.name;detail.textContent="#"+item.id+" · "+item.category+" · "+formatMoney(item.price)+" · Estoque: "+(item.quantity===null?"infinito":item.quantity)+(item.rarity?" · "+item.rarity:"");
         actions.className="actions";edit.type="button";edit.textContent="Editar";edit.addEventListener("click",()=>{storeItemEditForm.elements.id.value=item.id;storeItemEditForm.elements.name.value=item.name;storeItemEditForm.elements.category.value=item.category;storeItemEditForm.elements.price.value=money(item.price);storeItemEditForm.elements.quantity.value=item.quantity===null?"infinito":String(item.quantity);storeItemEditForm.elements.rarity.value=item.rarity||"";storeItemEditForm.hidden=false;document.getElementById("storeEditTab").click();storeItemEditForm.scrollIntoView({block:"center"})});
-        remove.type="button";remove.className="danger";remove.textContent="Remover";remove.addEventListener("click",async()=>{if(!window.confirm("Remover "+item.name+" do catálogo?"))return;await saveStore({action:"remove",itemId:item.id},"Item removido.")});
+        remove.type="button";remove.className="danger";remove.textContent="Remover";remove.addEventListener("click",async()=>{if(!await showStyledConfirm("Remover "+item.name+" do catálogo?"))return;await saveStore({action:"remove",itemId:item.id},"Item removido.")});
         actions.append(edit,remove);row.append(name,detail,actions);storeItems.append(row);
       }
       storeOrders.replaceChildren();if(!state.orders.length){const empty=document.createElement("p");empty.className="empty";empty.textContent="Nenhum pedido pendente.";storeOrders.append(empty)}
@@ -5964,7 +6616,7 @@ function renderGroupAdmin(data, pageMode = "overview") {
     }
     async function saveSetting(button){
       const setting=button.dataset.setting,enabled=button.dataset.enabled!=="true",scope=JSON.parse(button.dataset.scope||'{"level":"server"}');
-      if(!enabled&&!window.confirm("Desativar esta função neste escopo? Os dados existentes serão preservados."))return;
+      if(!enabled&&!await showStyledConfirm("Desativar esta função neste escopo? Os dados existentes serão preservados."))return;
       button.disabled=true;feedback.classList.remove("error");feedback.textContent="";
       try{
         const result=await requestAdminApi("/api/account/local/admin-settings",{setting,enabled,scope});
@@ -6063,7 +6715,7 @@ function renderGroupAdmin(data, pageMode = "overview") {
       const button=document.createElement("button");button.type="button";button.className="moderation-action"+(action==="reset"?" danger":"");button.textContent=label;
       button.addEventListener("click",async()=>{
         const amount=amountInput?.value;
-        if(action==="reset"&&!window.confirm("Confirma zerar/remover os dados deste usuário?"))return;
+        if(action==="reset"&&!await showStyledConfirm("Confirma zerar/remover os dados deste usuário?"))return;
         button.disabled=true;rpManagerFeedback.classList.remove("error");rpManagerFeedback.textContent="Atualizando...";
         try{
           await requestAdminApi("/api/account/local/admin-rp-action",{scope:activeRpScope,setting:activeRpSetting,userId,action,amount});
@@ -6142,7 +6794,7 @@ function renderGroupAdmin(data, pageMode = "overview") {
     }
     rpResetSystem.addEventListener("click",async()=>{
       const resetName=activeRpSetting==="economy"?"todos os saldos da economia":activeRpSetting==="xp"?"o XP de todos os membros":"todos os registros de atividade";
-      if(!window.confirm("Esta ação é irreversível e vai resetar "+resetName+" neste escopo. Deseja continuar?"))return;
+      if(!await showStyledConfirm("Esta ação é irreversível e vai resetar "+resetName+" neste escopo. Deseja continuar?"))return;
       rpResetSystem.disabled=true;rpManagerFeedback.classList.remove("error");rpManagerFeedback.textContent="Resetando dados...";
       try{
         const result=await requestAdminApi("/api/account/local/admin-rp-action",{scope:activeRpScope,setting:activeRpSetting,action:"resetAll"});
@@ -6423,8 +7075,8 @@ function renderGroupAdmin(data, pageMode = "overview") {
       const schedule=activeScheduleItems.find(item=>item.id===button.dataset.scheduleId);if(!schedule)return;
       const action=button.dataset.scheduleAction;
       if(action==="edit"){setScheduleFormFields(schedule);return}
-      if(action==="delete"&&!window.confirm('Remover o agendamento "'+schedule.name+'"?'))return;
-      if(action==="test"&&!window.confirm("Enviar agora uma mensagem de teste para este chat?"))return;
+      if(action==="delete"&&!await showStyledConfirm('Remover o agendamento "'+schedule.name+'"?'))return;
+      if(action==="test"&&!await showStyledConfirm("Enviar agora uma mensagem de teste para este chat?"))return;
       button.disabled=true;
       try{
         const result=await requestAdminApi("/api/account/local/admin-schedules",{scope:activeScheduleScope,action:action==="on"||action==="off"?"toggle":action,id:schedule.id,enabled:action==="on"});
@@ -6747,7 +7399,7 @@ function renderGroupAdmin(data, pageMode = "overview") {
         store2ItemSubmit.textContent="Salvar alterações";store2ItemCancel.hidden=false;store2ItemForm.elements.name.focus();return;
       }
       const remove=event.target.closest("[data-store2-remove]");
-      if(remove&&window.confirm("Remover este item do catálogo? Pedidos já realizados não serão alterados.")){
+      if(remove&&await showStyledConfirm("Remover este item do catálogo? Pedidos já realizados não serão alterados.")){
         remove.disabled=true;
         if(await saveStore2Action({action:"remove",itemId:remove.dataset.store2Remove},"Item removido do catálogo."))resetStore2ItemForm();
         remove.disabled=false;
@@ -6756,7 +7408,7 @@ function renderGroupAdmin(data, pageMode = "overview") {
     store2OrderList.addEventListener("click",async event=>{
       const button=event.target.closest("[data-store2-order]");
       if(!button)return;
-      if(button.dataset.store2Order==="cancelled"&&!window.confirm("Cancelar este pedido e devolver o valor ao comprador?"))return;
+      if(button.dataset.store2Order==="cancelled"&&!await showStyledConfirm("Cancelar este pedido e devolver o valor ao comprador?"))return;
       button.disabled=true;
       const successMessage=button.dataset.store2Order==="delivered"?"Pedido marcado como entregue.":"Pedido cancelado e valor estornado.";
       await saveStore2Action({action:button.dataset.store2Order,orderId:button.dataset.orderId},successMessage);
@@ -7019,7 +7671,7 @@ function renderGroupAdmin(data, pageMode = "overview") {
       finally{button.disabled=false}
     });
     async function removeWarningFromList(userId,button){
-      if(!window.confirm("Remover todas as advertências registradas para "+userId+"?"))return;
+      if(!await showStyledConfirm("Remover todas as advertências registradas para "+userId+"?"))return;
       button.disabled=true;moderationFeedback.classList.remove("error");moderationFeedback.textContent="";
       try{
         await moderationRequest("moderation-action",{userId,action:"removeWarnings"});
@@ -7036,7 +7688,7 @@ function renderGroupAdmin(data, pageMode = "overview") {
     async function runModerationAction(action,button){
       if(!selectedUser)return;
       const labels={kick:"expulsar",ban:"banir",unban:"desbanir"};
-      if(labels[action]&&!window.confirm("Confirma "+labels[action]+" "+selectedUser.label+"?"))return;
+      if(labels[action]&&!await showStyledConfirm("Confirma "+labels[action]+" "+selectedUser.label+"?"))return;
       button.disabled=true;moderationFeedback.classList.remove("error");moderationFeedback.textContent="";
       try{
         const durationMinutes=Number(document.getElementById("moderationDuration")?.value||10);
@@ -7063,7 +7715,7 @@ function renderGroupAdmin(data, pageMode = "overview") {
         addRole:"atribuir o cargo selecionado",
         removeRole:"remover o cargo selecionado"
       };
-      if(!window.confirm("Confirma "+descriptions[action]+" para "+selectedUser.label+"?"))return;
+      if(!await showStyledConfirm("Confirma "+descriptions[action]+" para "+selectedUser.label+"?"))return;
       if(button)button.disabled=true;
       moderationFeedback.classList.remove("error");moderationFeedback.textContent="";
       try{
@@ -7883,7 +8535,7 @@ function renderHome(botName, central = null, loginError = "", hasSession = Boole
     document.querySelectorAll("[data-unlink-platform]").forEach(button=>button.addEventListener("click",async()=>{
         const platform=button.dataset.unlinkPlatform;
         const label=platformLabels[platform]||platform;
-        if(!window.confirm("Desvincular "+label+" desta Conta Central? O ID e o login da Conta Central serão mantidos."))return;
+        if(!await showStyledConfirm("Desvincular "+label+" desta Conta Central? O ID e o login da Conta Central serão mantidos."))return;
         const feedback=document.getElementById("platformUnlinkFeedback");
         button.disabled=true;
         showFeedback(feedback,false,"");
@@ -8932,6 +9584,129 @@ function start(options = {}) {
       }
       if (!central) {
         sendJson(response, 401, { error: "Sua sessão expirou. Entre novamente para continuar." });
+        return;
+      }
+
+      if (requestUrl.pathname === "/api/account/local/tasks/start" ||
+          requestUrl.pathname === "/api/account/local/tasks/complete") {
+        const platform = String(payload?.platform || "").toLowerCase();
+        const groupId = typeof payload?.groupId === "string" ? payload.groupId : "";
+        webLog.platform = platform;
+        webLog.groupId = groupId;
+        webLog.action = requestUrl.pathname.endsWith("/start")
+          ? "local.tasks.start"
+          : "local.tasks.complete";
+        try {
+          const data = await getLocalAccountData(central, platform, groupId);
+          const message = {
+            ...getLocalGroupMessage(platform, groupId, data.platformId),
+            displayName: data.userName,
+            username: data.username,
+            centralAccountId: central.id
+          };
+
+          if (requestUrl.pathname.endsWith("/start")) {
+            const task = typeof payload?.task === "string" ? payload.task : "";
+            if (!Object.prototype.hasOwnProperty.call(webEconomyTaskCommands, task)) {
+              sendJson(response, 400, { error: "Selecione uma tarefa econômica válida." });
+              return;
+            }
+            const parsedBet = task === "cassino"
+              ? webEconomyTaskCommands.cassino.parseBet([
+                typeof payload?.bet === "string" ? payload.bet : ""
+              ])
+              : null;
+            if (task === "cassino" && !parsedBet.valid) {
+              sendJson(response, 400, {
+                error: "Aposta inválida. Use um valor como 10 ou 10.99."
+              });
+              return;
+            }
+            if (!data.economyEnabled) {
+              sendJson(response, 400, { error: "A economia está desativada neste grupo ou servidor." });
+              return;
+            }
+            const status = economy.getDailyTaskStatuses(message).find(item => item.key === task);
+            if (!status?.available) {
+              sendJson(response, 409, {
+                error: "Você atingiu o limite diário desta tarefa.",
+                taskStatuses: economy.getDailyTaskStatuses(message)
+              });
+              return;
+            }
+            const cooldownSeconds = Math.max(1, Number(config.getAntiSpamConfig().seconds) || 1);
+            const state = economy.startWebTask(
+              message,
+              task,
+              cooldownSeconds * 1000,
+              Date.now(),
+              task === "cassino" ? { bet: parsedBet.amount } : {}
+            );
+            if (state.conflict) {
+              sendJson(response, 409, {
+                error: "Você já tem outra tarefa em andamento. Aguarde o resultado antes de iniciar outra.",
+                state,
+                remainingMs: Math.max(0, state.completesAt - Date.now())
+              });
+              return;
+            }
+            sendJson(response, 200, { success: true, state, cooldownSeconds });
+            return;
+          }
+
+          const taskId = typeof payload?.taskId === "string" ? payload.taskId : "";
+          if (!/^[a-f0-9]{32}$/.test(taskId)) {
+            sendJson(response, 400, { error: "Identificador da tarefa inválido." });
+            return;
+          }
+          const taskState = economy.getWebTaskState(message);
+          if (!taskState || taskState.id !== taskId) {
+            sendJson(response, 404, { error: "Não há uma tarefa pendente com esse identificador." });
+            return;
+          }
+          if (taskState.status === "completed") {
+            sendJson(response, 200, {
+              success: true,
+              state: taskState,
+              taskStatuses: economy.getDailyTaskStatuses(message),
+              balanceValue: economy.getBalance(message),
+              balanceFormatted: economy.formatMoney(economy.getBalance(message))
+            });
+            return;
+          }
+          const remainingMs = taskState.completesAt - Date.now();
+          if (remainingMs > 0) {
+            sendJson(response, 409, {
+              error: "Aguarde o fim do intervalo antes de receber o resultado.",
+              remainingMs
+            });
+            return;
+          }
+
+          const state = await executeWebEconomyTask(message, central.id, taskState);
+          sendJson(response, 200, {
+            success: true,
+            state,
+            taskStatuses: economy.getDailyTaskStatuses(message),
+            balanceValue: economy.getBalance(message),
+            balanceFormatted: economy.formatMoney(economy.getBalance(message))
+          });
+        } catch (error) {
+          const reason = String(error?.message || "");
+          const statusCode = /não participa|não está vinculada/i.test(reason) ? 403
+            : /inválid|plataforma|grupo/i.test(reason) ? 400
+              : /offline|não está disponível/i.test(reason) ? 503 : 500;
+          if (statusCode === 500 || statusCode === 503) {
+            console.error("[WEB] Falha ao processar tarefa da economia:", error.message || error);
+          }
+          sendJson(response, statusCode, {
+            error: statusCode === 400 || statusCode === 403
+              ? reason
+              : statusCode === 503
+                ? "A plataforma está indisponível no momento."
+                : "Não foi possível concluir a tarefa agora."
+          });
+        }
         return;
       }
 
@@ -10591,6 +11366,7 @@ function start(options = {}) {
         const groupId = typeof payload?.groupId === "string" ? payload.groupId : "";
         const shop = typeof payload?.shop === "string" ? payload.shop : "";
         const selection = typeof payload?.selection === "string" ? payload.selection.trim() : "";
+        const quantity = payload?.quantity === undefined ? 1 : Number(payload.quantity);
         webLog.platform = platform;
         webLog.groupId = groupId;
         webLog.action = `local.shop_purchase${shop ? "_" + shop : ""}`;
@@ -10619,15 +11395,16 @@ function start(options = {}) {
           }
 
           if (shop === "bot") {
-            const result = economy.buyStoreItem(message, selection);
+            const result = economy.buyStoreItem(message, selection, quantity);
             if (!result.purchased) {
               const errors = {
                 invalid_item: "Este item não foi encontrado na Loja do Bot.",
+                invalid_quantity: "Informe uma quantidade inteira válida para comprar Monocromos.",
                 not_ready: "O limite diário desta atividade ainda não acabou; o reset só pode ser comprado depois de esgotá-lo.",
                 shield_active: "Você já possui um escudo ativo. Só poderá comprar outro quando as cargas acabarem.",
                 shield_min_balance: `Você precisa ter pelo menos ${economy.formatMoney(economy.MIN_SHIELD_BALANCE)} para comprar um escudo.`,
                 all_not_ready: "O reset de todos só pode ser comprado quando trabalho, pesca, mineração e roubo atingirem seus limites.",
-                insufficient_balance: `Saldo insuficiente. Você precisa de ${economy.formatMoney(result.item.price)}.`
+                insufficient_balance: `Saldo insuficiente. Você precisa de ${economy.formatMoney(result.totalPrice ?? result.item.price)}.`
               };
               sendJson(response, 400, { error: errors[result.reason] || "Não foi possível concluir a compra." });
               return;
@@ -10638,9 +11415,11 @@ function start(options = {}) {
               balanceValue: result.balance,
               itemName: result.item.name,
               itemKey: result.item.key,
-              price: economy.formatMoney(result.item.price),
-              shieldCharges: result.shieldCharges || 0,
-              monochromes: Number(result.monochromes) || 0
+              price: economy.formatMoney(result.totalPrice ?? result.item.price),
+              quantity: result.quantity,
+              shieldCharges: Number(economy.getAccount(message).account.shieldCharges) || 0,
+              monochromes: Number(result.monochromes) || 0,
+              taskStatuses: economy.getDailyTaskStatuses(message)
             });
             return;
           }
@@ -12178,7 +12957,7 @@ function start(options = {}) {
       return;
     }
 
-    if (request.method === "GET" && ["/painel-local", "/painel-banco", "/busca-sinais"].includes(requestUrl.pathname)) {
+    if (request.method === "GET" && ["/painel-local", "/painel-banco", "/busca-sinais", "/tarefas-economia"].includes(requestUrl.pathname)) {
       const central = await getSessionCentral(request);
       if (!central) {
         response.writeHead(302, { Location: "/dashboard", "Cache-Control": "no-store" });
@@ -12189,17 +12968,26 @@ function start(options = {}) {
       const groupId = String(requestUrl.searchParams.get("grupo") || "");
       try {
         const data = await getLocalAccountData(central, platform, groupId, { allowOffline: true });
+        if (requestUrl.pathname === "/tarefas-economia") {
+          const message = getLocalGroupMessage(platform, groupId, data.platformId);
+          data.taskState = economy.getWebTaskState(message);
+          data.taskStatuses = economy.getDailyTaskStatuses(message);
+          data.storeItems = economy.getStoreItems();
+          data.cooldownSeconds = Math.max(1, Number(config.getAntiSpamConfig().seconds) || 1);
+        }
         response.writeHead(200, {
           "Content-Type": "text/html; charset=utf-8",
           "Cache-Control": "no-store",
           "Referrer-Policy": "no-referrer",
           "X-Content-Type-Options": "nosniff"
         });
-        response.end(requestUrl.pathname === "/busca-sinais"
+        response.end(injectBrowserDialogs(requestUrl.pathname === "/tarefas-economia"
+          ? renderEconomyTasks(data)
+          : requestUrl.pathname === "/busca-sinais"
           ? renderSignalSearch(data)
           : requestUrl.pathname === "/painel-banco"
             ? renderLocalBank(data)
-            : renderLocalAccount(data));
+            : renderLocalAccount(data)));
       } catch (error) {
         const reason = String(error?.message || "");
         const statusCode = /não participa|não está vinculada/i.test(reason) ? 403
@@ -12302,7 +13090,7 @@ function start(options = {}) {
           "Referrer-Policy": "no-referrer",
           "X-Content-Type-Options": "nosniff"
         });
-        response.end(renderEconomyAdmin(data));
+        response.end(injectBrowserDialogs(renderEconomyAdmin(data)));
       } catch (error) {
         const reason = String(error?.message || "");
         const statusCode = /não participa|não está vinculada|permissão administrativa/i.test(reason) ? 403
@@ -12346,7 +13134,7 @@ function start(options = {}) {
           "Referrer-Policy": "no-referrer",
           "X-Content-Type-Options": "nosniff"
         });
-        response.end(html);
+        response.end(injectBrowserDialogs(html));
       } catch (error) {
         const reason = String(error?.message || "");
         const statusCode = /não participa|não está vinculada|permissão administrativa/i.test(reason) ? 403
@@ -12392,7 +13180,7 @@ function start(options = {}) {
           "Referrer-Policy": "no-referrer",
           "X-Content-Type-Options": "nosniff"
         });
-        response.end(renderAutomationAdmin(data, setting, requestedScope));
+        response.end(injectBrowserDialogs(renderAutomationAdmin(data, setting, requestedScope)));
       } catch (error) {
         const reason = String(error?.message || "");
         const statusCode = /não participa|não está vinculada|permissão administrativa/i.test(reason) ? 403
@@ -12428,7 +13216,7 @@ function start(options = {}) {
           "Referrer-Policy": "no-referrer",
           "X-Content-Type-Options": "nosniff"
         });
-        response.end(renderRpSystemAdmin(data, setting));
+        response.end(injectBrowserDialogs(renderRpSystemAdmin(data, setting)));
       } catch (error) {
         const reason = String(error?.message || "");
         const statusCode = /não participa|não está vinculada|permissão administrativa/i.test(reason) ? 403
@@ -12475,7 +13263,7 @@ function start(options = {}) {
           "Referrer-Policy": "no-referrer",
           "X-Content-Type-Options": "nosniff"
         });
-        response.end(renderPage(data));
+        response.end(injectBrowserDialogs(renderPage(data)));
       } catch (error) {
         const reason = String(error?.message || "");
         const statusCode = /não participa|não está vinculada|permissão administrativa/i.test(reason) ? 403
@@ -12515,7 +13303,7 @@ function start(options = {}) {
           "Referrer-Policy": "no-referrer",
           "X-Content-Type-Options": "nosniff"
         });
-        response.end(renderGroupAdmin(data, pageMode));
+        response.end(injectBrowserDialogs(renderGroupAdmin(data, pageMode)));
       } catch (error) {
         const reason = String(error?.message || "");
         const statusCode = /não participa|não está vinculada|permissão administrativa/i.test(reason) ? 403
@@ -12594,4 +13382,4 @@ function start(options = {}) {
   return server;
 }
 
-module.exports = { start, readProfile, renderProfile, readRanking, readActivityRanking, renderRanking, renderChangelog, renderLocalAccount, renderLocalBank, renderSignalSearch, renderCosmeticsStore, renderShopCatalog, renderGroupAdmin, renderCommunityVipAdmin, renderEconomyAdmin, renderAntilinkAdmin, renderAntipalavrasAdmin, renderAntimediaAdmin, renderAntiraidAdmin, renderBlockcmdAdmin, renderWelcomeAdmin, renderAutomationAdmin, renderRpSystemAdmin, renderSchedulesAdmin, renderMonitorsAdmin, canManagePlatformGroup };
+module.exports = { start, readProfile, renderProfile, readRanking, readActivityRanking, renderRanking, renderChangelog, renderLocalAccount, renderLocalBank, renderEconomyTasks, renderSignalSearch, renderCosmeticsStore, renderShopCatalog, renderGroupAdmin, renderCommunityVipAdmin, renderEconomyAdmin, renderAntilinkAdmin, renderAntipalavrasAdmin, renderAntimediaAdmin, renderAntiraidAdmin, renderBlockcmdAdmin, renderWelcomeAdmin, renderAutomationAdmin, renderRpSystemAdmin, renderSchedulesAdmin, renderMonitorsAdmin, canManagePlatformGroup };

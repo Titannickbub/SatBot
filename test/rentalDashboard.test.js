@@ -39,4 +39,6 @@ test("superuser dashboard links to global signal search settings", () => {
     assert.match(home, /<strong>Busca de Sinais<\/strong>/);
     assert.match(settings, /Destaque da Busca Especializada/);
     assert.match(settings, /\/api\/account\/su\/signal-search/);
+    assert.match(settings, /showStyledConfirm/);
+    assert.match(settings, /showStyledPrompt/);
 });

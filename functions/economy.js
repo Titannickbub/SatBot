@@ -1,5 +1,6 @@
 const fs = require("fs");
 const path = require("path");
+const crypto = require("crypto");
 const centralAccounts = require("./centralAccounts");
 const itemRarity = require("./itemRarity");
 const profileCosmetics = require("./profileCosmetics");
@@ -29,6 +30,7 @@ const MAX_CASINO_PER_DAY = 5;
 const CASINO_JACKPOT_PAYOUT_MULTIPLIER = 11;
 const MAX_TRANSFERS_PER_DAY = 3;
 const MAX_ROBBERIES_PER_DAY = 3;
+const WEB_ECONOMY_TASKS = new Set(["resgate", "trabalho", "pesca", "mineracao", "cassino"]);
 const MIN_TRANSFER_AMOUNT = 1000;
 const MIN_VAULT_DEPOSIT = 50000;
 const VAULT_TAX_INTERVAL_MS = 60 * 60 * 1000;
@@ -1732,6 +1734,105 @@ function mine(message, events) {
 function canMine(message) {
     const { account } = getAccount(message);
     return account.miningDate !== getLocalDate() || account.miningCount < MAX_WORKS_PER_DAY;
+}
+
+function getWebTaskState(message) {
+    const { account } = getAccount(message);
+    return account.webTask && typeof account.webTask === "object"
+        ? { ...account.webTask }
+        : null;
+}
+
+function startWebTask(message, task, cooldownMs, now = Date.now(), options = {}) {
+    if (!WEB_ECONOMY_TASKS.has(task)) throw new Error("Tarefa econômica inválida.");
+    if (!Number.isSafeInteger(cooldownMs) || cooldownMs < 1 ||
+        !Number.isSafeInteger(now) || now < 0 ||
+        !Number.isSafeInteger(now + cooldownMs)) {
+        throw new Error("Intervalo da tarefa inválido.");
+    }
+    if (task === "cassino" && (!Number.isSafeInteger(options?.bet) || options.bet <= 0)) {
+        throw new Error("Aposta inválida.");
+    }
+
+    const { account, scope } = getAccount(message);
+    if (account.webTask?.status === "pending") {
+        return {
+            ...account.webTask,
+            reused: account.webTask.task === task,
+            conflict: account.webTask.task !== task
+        };
+    }
+
+    account.webTask = {
+        id: crypto.randomBytes(16).toString("hex"),
+        task,
+        ...(task === "cassino" ? { bet: options.bet } : {}),
+        status: "pending",
+        startedAt: now,
+        completesAt: now + cooldownMs,
+        result: null
+    };
+    saveScope(scope, loadScope(scope));
+    return { ...account.webTask, reused: false, conflict: false };
+}
+
+function normalizeWebTaskResult(result) {
+    if (typeof result === "string") return result.slice(0, 2000);
+    if (!result || typeof result !== "object" || Array.isArray(result)) {
+        throw new Error("Resultado da tarefa inválido.");
+    }
+
+    const allowedFields = new Set([
+        "type", "title", "icon", "success", "message", "amountLabel",
+        "amountFormatted", "balanceFormatted", "monochromeText", "resultLabel",
+        "resultValue", "extraLabel", "extraValue", "remainingLabel", "remaining", "xp"
+    ]);
+    const normalized = {};
+    for (const [key, value] of Object.entries(result)) {
+        if (!allowedFields.has(key)) continue;
+        if (typeof value === "string") normalized[key] = value.slice(0, 500);
+        else if (typeof value === "number" && Number.isFinite(value)) normalized[key] = value;
+        else if (typeof value === "boolean" || value === null) normalized[key] = value;
+    }
+    if (!Object.keys(normalized).length) throw new Error("Resultado da tarefa inválido.");
+    return normalized;
+}
+
+function completeWebTask(message, taskId, result, now = Date.now()) {
+    if (typeof taskId !== "string" || !taskId ||
+        !Number.isSafeInteger(now) || now < 0) {
+        throw new Error("Conclusão da tarefa inválida.");
+    }
+    const safeResult = normalizeWebTaskResult(result);
+
+    const { account, scope } = getAccount(message);
+    const task = account.webTask;
+    if (!task || task.id !== taskId) {
+        return { completed: false, reason: "not_found", state: task ? { ...task } : null };
+    }
+    if (task.status === "completed") {
+        return { completed: true, replayed: true, state: { ...task } };
+    }
+    if (task.status !== "pending") {
+        return { completed: false, reason: "not_pending", state: { ...task } };
+    }
+    if (now < task.completesAt) {
+        return {
+            completed: false,
+            reason: "cooldown",
+            remainingMs: task.completesAt - now,
+            state: { ...task }
+        };
+    }
+
+    account.webTask = {
+        ...task,
+        status: "completed",
+        completedAt: now,
+        result: safeResult
+    };
+    saveScope(scope, loadScope(scope));
+    return { completed: true, replayed: false, state: { ...account.webTask } };
 }
 
 function transfer(message, recipientId, amount) {
@@ -3531,6 +3632,9 @@ module.exports = {
     canWork,
     claimDaily,
     canClaimDaily,
+    getWebTaskState,
+    startWebTask,
+    completeWebTask,
     formatMoney,
     getAccount,
     listAccounts,
