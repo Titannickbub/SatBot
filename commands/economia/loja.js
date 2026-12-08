@@ -52,7 +52,7 @@ O bot lista todos os resets (trabalho, pesca, mineração, roubo, cassino) e ite
             "⏳ Resets só podem ser comprados quando o limite correspondente acabar.",
             "🔄 O reset todos exige que trabalho, pesca, mineração e roubo estejam no limite.",
             "🛡️ O escudo exige saldo mínimo de 500,00💷 e só pode ser comprado sem outro escudo ativo.",
-            "🎟️ Cada Monocromo custa o mesmo que uma Busca Especializada e paga uma busca.",
+            `🎟️ Compre Monocromos em qualquer quantidade: ${prefix}comprar monocromos <quantidade>.`,
             `🎨 Cosméticos de perfil: consulte fundos, outlines, círculos e efeitos com ${prefix}cosmeticos.`
         ];
 

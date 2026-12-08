@@ -67,8 +67,9 @@ test("signal search page shows both highlights and RPG characters without Recrui
     });
     assert.match(adminHtml, /Permitir Busca Especializada/);
     assert.match(html, /Monocromos: <strong id="signalMonochromes">3<\/strong>/);
-    assert.match(html, /o restante é descontado da carteira/i);
-    assert.match(html, /usar "\+monochromesUsed\+" Monocromo\(s\) e pagar /);
+    assert.match(html, /data-signal-cost="especializada:1">0\.00💷/);
+    assert.match(html, /data-signal-cost="especializada:10">3 500\.00💷/);
+    assert.match(html, /updateSignalCosts\(\)/);
     const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
     assert.ok(scripts.length > 0);
     for (const [, script] of scripts) assert.doesNotThrow(() => new Function(script));

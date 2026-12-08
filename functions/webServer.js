@@ -3281,6 +3281,10 @@ function getSignalSearchOutlineStyles(outlineKey) {
 
 function renderSignalSearch(data) {
   const currency = amount => economy.formatMoney(Number(amount) || 0);
+  const signalMonochromes = Math.max(
+    0,
+    Number(data.signalSearch?.monochromes) || Number(data.account?.monochromes) || 0
+  );
   const rarityLabels = {
     [economy.ITEM_RARITY.COMMON]: "Comum",
     [economy.ITEM_RARITY.UNCOMMON]: "Incomum",
@@ -3464,9 +3468,11 @@ function renderSignalSearch(data) {
     const detail = localSignalSearch.specializedEnabled
       ? `${level.weights.money}% de chance de SatCoins, ${level.weights.reset}% de reset e ${level.weights.cosmetic}% de cosméticos${rpgEnabled ? " e personagens" : ""}. Épico garantido em até ${progress.pullsUntilEpic} busca(s).`
       : "A Busca Especializada foi desativada pelos administradores deste grupo ou servidor.";
+    const singlePrice = level.price * (1 - Math.min(signalMonochromes, 1));
+    const batchPrice = level.price * (10 - Math.min(signalMonochromes, 10));
     return `<article class="signal-level-card selected" data-signal-level-card="${key}">
       <header><div><span class="signal-level-kicker">BUSCA ESPECIALIZADA</span><h2>${escapeHtml(level.label)}</h2></div><span class="signal-level-emblem" aria-hidden="true">✦</span></header>
-      <p>${detail}</p><div class="signal-level-cost"><span>Por busca</span><strong>${currency(level.price)}</strong><span>Busca x10</span><strong>${currency(level.price * 10)}</strong></div>
+      <p>${detail}</p><div class="signal-level-cost"><span>Por busca</span><strong data-signal-cost="${key}:1">${currency(singlePrice)}</strong><span>Busca x10</span><strong data-signal-cost="${key}:10">${currency(batchPrice)}</strong></div>
       <div class="signal-search-buttons"><button type="button" data-signal-level="${key}" data-signal-quantity="1"${disabled}>Buscar x1</button><button type="button" data-signal-level="${key}" data-signal-quantity="10"${disabled}>Buscar x10</button></div>
       <details class="signal-prizes-details"><summary>Ver prêmios disponíveis</summary>${prizeList}</details>
     </article>`;
@@ -3532,10 +3538,10 @@ function renderSignalSearch(data) {
         ${specializedFeaturedMarkup}${localFeaturedMarkup}
       </div>
     </header>
-    <header class="signal-section-title"><h2>Escolha sua busca</h2><p>Na Busca Especializada, Monocromos disponíveis pagam uma busca cada; o restante é descontado da carteira. A Busca Local continua sendo paga em SatCoins. O saldo do cofre não é utilizado.</p></header>
+    <header class="signal-section-title"><h2>Escolha sua busca</h2><p>🎟️ Monocromos reduzem o custo da Busca Especializada. A Busca Local é paga em SatCoins; o cofre não é utilizado.</p></header>
     <div class="signal-wallet">Saldo disponível para esta busca: <strong id="signalAvailableBalance">${currency(data.account.balance)}</strong></div>
     <div class="signal-level-picker" role="tablist" aria-label="Nível da busca">
-      <button class="signal-level-tab" type="button" role="tab" aria-selected="true" data-signal-level-tab="especializada">Busca Especializada <span>${currency(economy.SIGNAL_SEARCH_LEVELS.especializada.price)}</span></button>
+      <button class="signal-level-tab" type="button" role="tab" aria-selected="true" data-signal-level-tab="especializada">Busca Especializada <span data-signal-cost="especializada:1">${currency(economy.SIGNAL_SEARCH_LEVELS.especializada.price * (1 - Math.min(signalMonochromes, 1)))}</span></button>
       <button class="signal-level-tab" type="button" role="tab" aria-selected="false" data-signal-level-tab="local">Busca Local <span>${currency(localSignalSearch.price)}</span></button>
     </div>
     ${allLevelCards}
@@ -3677,11 +3683,22 @@ function renderSignalSearch(data) {
     let activeSignalAudio=null;
     const signalRarity=${JSON.stringify(rarityLabels)};
     const wait=duration=>new Promise(resolve=>window.setTimeout(resolve,duration));
+    const formatSignalMoney=amount=>(Number(amount)/100).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g," ")+"💷";
+    function updateSignalCosts(){
+      const monochromes=Number(document.getElementById("signalMonochromes").textContent)||0;
+      document.querySelectorAll("[data-signal-cost]").forEach(node=>{
+        const [level,rawQuantity]=node.dataset.signalCost.split(":");
+        const quantity=Number(rawQuantity),price=Number(localContext.levels[level])||0;
+        const covered=level==="especializada"?Math.min(monochromes,quantity):0;
+        node.textContent=formatSignalMoney(price*(quantity-covered));
+      });
+    }
     async function submitSignalSearch(level,quantity){
       const response=await fetch("/api/account/local/signal-search",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({platform:localContext.platform,groupId:localContext.groupId,level,quantity})});
       const result=await response.json();
       if(!response.ok)throw new Error(result.error||"Não foi possível fazer esta busca.");
       if(result.monochromes!==undefined)document.getElementById("signalMonochromes").textContent=String(result.monochromes);
+      updateSignalCosts();
       if(result.balance!==undefined){document.getElementById("signalWalletBalance").textContent=result.balance;document.getElementById("signalAvailableBalance").textContent=result.balance}
       return result;
     }
@@ -3879,7 +3896,7 @@ function renderSignalSearch(data) {
       const monochromesUsed=level==="especializada"?Math.min(availableMonochromes,quantity):0;
       const satCoinsCost=price*(quantity-monochromesUsed);
       const paymentSummary=monochromesUsed
-        ? "usar "+monochromesUsed+" Monocromo(s) e pagar "+(satCoinsCost/100).toFixed(2)+" SatCoins"
+        ? "🎟️ "+monochromesUsed+" · 💷 "+(satCoinsCost/100).toFixed(2)
         : "pagar "+(satCoinsCost/100).toFixed(2)+" SatCoins";
       if(!window.confirm("Fazer "+(quantity===10?"dez buscas":"uma busca")+" "+levelName+", "+paymentSummary+"? O pagamento sai da carteira, não do cofre."))return;
       const buttons=[...document.querySelectorAll("[data-signal-level]")];
@@ -3943,9 +3960,7 @@ function renderSignalSearch(data) {
           progress="Busca concluída. Épico garantido em até "+state.pullsUntilEpic+" busca(s).";
           if(state.pullsUntilWorkReset!==null)progress+=" Reset de trabalho em até "+state.pullsUntilWorkReset+" busca(s).";
         }
-        const paymentNotice=result.monochromesUsed
-          ? " · "+result.monochromesUsed+" Monocromo(s) usados · Pago em SatCoins: "+result.price
-          : " · Pago em SatCoins: "+result.price;
+        const paymentNotice=" · 💷 "+result.price+(result.monochromesUsed?" · 🎟️ x"+result.monochromesUsed:"");
         feedback.textContent=progress+paymentNotice+audioNotice;
         if(audioNotice)feedback.classList.add("error");
       }catch(error){feedback.textContent="";feedback.classList.remove("error");showSignalError(error.message||"Não foi possível fazer esta busca.")}
@@ -10608,7 +10623,7 @@ function start(options = {}) {
               : await economy.searchSignals(message, level, quantity);
             if (!result.searched) {
               const errors = {
-                "insufficient-balance": `Saldo insuficiente. Após usar ${Number(result.monochromesUsed) || 0} Monocromo(s), faltam ${economy.formatMoney(result.price)} e sua carteira tem ${economy.formatMoney(result.balance)}. O saldo do cofre não pode ser usado.`,
+                "insufficient-balance": `Saldo insuficiente: faltam ${economy.formatMoney(result.price)} na carteira. O saldo do cofre não pode ser usado.`,
                 "invalid-level": "Nível de busca inválido.",
                 "invalid-quantity": "Quantidade de buscas inválida.",
                 disabled: isLocalSearch

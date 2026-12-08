@@ -119,6 +119,47 @@ test("challenge payloads include the challenge banner and platform-specific form
     assert.deepEqual(whatsapp.mentions, ["123456@s.whatsapp.net"]);
 });
 
+test("team command banner shows the saved formation and provides platform-specific edit controls", async () => {
+    const profile = {
+        teamCharacterIds: [0],
+        characters: [{ characterId: 0, level: 2, learnedMoveIds: [] }]
+    };
+    const catalog = {
+        personagens: [{
+            id: 0,
+            nome: "Fighter",
+            hp: 100,
+            mana: 80,
+            stamina: 60,
+            agilidade: 10,
+            media: []
+        }]
+    };
+    const discord = await commands._internals.makeCurrentTeamPayload(
+        { platform: "discord", prefix: "?" },
+        profile,
+        catalog
+    );
+    assert.equal(discord.embed.title, "🧩 Sua equipe RPG");
+    assert.match(discord.embed.description, /Formação atual: 1\/3/);
+    assert.equal(discord.files[0].name, "equipe-rpg.png");
+    assert.ok(discord.components.flatMap(row => row.components).some(button =>
+        button.data.custom_id === "equipe:open"
+    ));
+    const metadata = await sharp(discord.files[0].attachment).metadata();
+    assert.equal(metadata.width, banner.BANNER_WIDTH);
+    assert.equal(metadata.height, banner.TEAM_BANNER_HEIGHT);
+
+    const whatsapp = await commands._internals.makeCurrentTeamPayload(
+        { platform: "whatsapp", prefix: "!" },
+        profile,
+        catalog
+    );
+    assert.match(whatsapp.caption, /SUA EQUIPE RPG/);
+    assert.match(whatsapp.caption, /!equipe <id1>/);
+    assert.equal(Buffer.isBuffer(whatsapp.image), true);
+});
+
 test("battle payload marks and mentions the player whose turn it is per platform", async () => {
     const battle = {
         id: "battle-1",

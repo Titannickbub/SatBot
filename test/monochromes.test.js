@@ -5,6 +5,7 @@ const test = require("node:test");
 const economy = require("../functions/economy");
 const webServer = require("../functions/webServer");
 const signalSearchCommand = require("../commands/economia/buscasinais");
+const buyCommand = require("../commands/economia/comprar");
 
 function createMessage(chatId, userId) {
     return {
@@ -68,7 +69,13 @@ test("the plain buscasinais command displays the current monochrome balance", as
     };
 
     await signalSearchCommand.execute(message);
-    assert.match(response.caption, /Monocromos disponíveis: 4/);
+    assert.match(response.caption, /Monocromos: 4/);
+    assert.match(response.caption, /💰 0\.00 SatCoins/);
+
+    message.args = ["help"];
+    const help = await signalSearchCommand.execute(message);
+    assert.match(help.text, /Especializada: 0\.00 SatCoins por busca/);
+    assert.match(help.text, /x10: 3 000\.00 SatCoins/);
 });
 
 test("specialized searches spend monochromes first and preserve them when SatCoins are insufficient", async t => {
@@ -185,4 +192,81 @@ test("the Bot Shop sells one monochrome at the specialized-search price", async 
     assert.match(html, /data-shop-purchase="monocromo"/);
     const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
     for (const [, script] of scripts) assert.doesNotThrow(() => new Function(script));
+});
+
+test("the buy command accepts a quantity by item name or shop position", async t => {
+    const chatId = `monochrome-quantity-${process.pid}-${Date.now()}`;
+    registerCleanup(t, chatId);
+    const item = economy.getStoreItems().find(candidate => candidate.key === "monocromo");
+    const namedMessage = createMessage(chatId, "named-buyer");
+    const numberedMessage = createMessage(chatId, "numbered-buyer");
+    economy.setEnabled(namedMessage, true);
+    economy.getAccount(namedMessage);
+    economy.getAccount(numberedMessage);
+
+    for (const [message, args] of [
+        [namedMessage, ["monocromos", "2"]],
+        [numberedMessage, [String(item.position), "2"]]
+    ]) {
+        economy.adjustBalance(message, { userId: message.userId }, item.price * 2, "set");
+        message.command = "comprar";
+        message.args = args;
+        const response = await buyCommand.execute(message);
+        assert.match(response.text, /2 Monocromos comprados/);
+        assert.equal(economy.getAccount(message).account.monochromes, 2);
+        assert.equal(economy.getAccount(message).account.balance, 0);
+    }
+});
+
+test("Discord quantity picker offers 1x, 5x, 10x, and the amount needed to complete ten", async t => {
+    const chatId = `monochrome-picker-${process.pid}-${Date.now()}`;
+    const economyFile = path.join(__dirname, "..", "settings", "economy", `discord_${chatId}.json`);
+    t.after(async () => {
+        economy.invalidateScope("discord", chatId);
+        await fs.rm(economyFile, { force: true });
+    });
+    const message = {
+        platform: "discord",
+        chatId,
+        guildId: chatId,
+        chatType: "group",
+        isPrivate: false,
+        userId: "picker-buyer",
+        prefix: "!"
+    };
+    economy.setEnabled(message, true);
+    economy.getAccount(message);
+    economy.adjustBalance(message, { userId: message.userId }, 2 * economy.SIGNAL_SEARCH_LEVELS.especializada.price, "set");
+    economy.getAccount(message).account.monochromes = 8;
+
+    const createInteraction = customId => ({
+        customId,
+        channelId: chatId,
+        guildId: chatId,
+        user: { id: message.userId, username: message.userId },
+        member: { displayName: message.userId },
+        isButton: () => true,
+        reply: async payload => payload,
+        update: async payload => payload
+    });
+    const picker = await buyCommand.beginPurchase(createInteraction(), "monocromo");
+    const pickerButtons = picker.components[0].components.map(button => button.data);
+    assert.deepEqual(pickerButtons.map(button => button.label), [
+        "1x",
+        "5x",
+        "10x",
+        "Completar x10 (2x)",
+        "Cancelar"
+    ]);
+
+    const confirmation = await buyCommand.handleInteraction(
+        createInteraction(`comprar:discord:monoqty:${message.userId}:2`)
+    );
+    assert.match(confirmation.content, /2 monocromos/i);
+    const completed = await buyCommand.handleInteraction(
+        createInteraction(`comprar:discord:confirm:${message.userId}:monocromo:2`)
+    );
+    assert.match(completed.content, /2 Monocromos comprados/);
+    assert.equal(economy.getAccount(message).account.monochromes, 10);
+    assert.equal(economy.getAccount(message).account.balance, 0);
 });

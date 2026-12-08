@@ -94,8 +94,17 @@ async function sendCharacters(message, baseName, page = 1) {
 module.exports = {
     name: "catalogo",
     category: "economia/rpg",
-    description: "Consulta o catálogo de personagens RPG e permite escolher seu personagem inicial.",
-    usage: "{prefix}catalogo [help]",
+    description: `📚 Consulta as bases e os personagens do catálogo global; permite escolher seu personagem inicial gratuito.
+
+📌 Como navegar:
+• {prefix}catalogo — lista as bases.
+• {prefix}catalogo base <número ou nome> [página] — lista os personagens de uma base.
+• {prefix}catalogo personagem <id> — abre o card e mostra o ID, atributos e raridade.
+• Escolha no card um personagem comum como inicial. No WhatsApp, use {prefix}catalogo escolher <id>.
+• {prefix}catalogo help — mostra a sintaxe e exemplos.
+
+A escolha inicial pode ser feita uma única vez por grupo. Para ver apenas os personagens que já possui, use {prefix}meus_personagens.`,
+    usage: "{prefix}catalogo [help | base <número ou nome> [página] | personagem <id> | escolher <id>]",
     async execute(message) {
         // Em plataformas com interface rica (Discord, Telegram) delegamos ao fluxo original que gera embeds e botões.
         if (message.platform !== "whatsapp") {

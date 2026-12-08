@@ -156,6 +156,31 @@ function makeCatalog() {
     };
 }
 
+test("creating a challenge without a configured team explains the starter flow", async () => {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), "satbot-rpg-no-team-"));
+    const accounts = makeAccounts();
+    accounts.accounts.get("central-a").profile.teamCharacterIds = [];
+    const store = battleModule.createBattleStore({
+        filePath: path.join(directory, "batalhas.json"),
+        scheduleTimers: false
+    });
+    await initializeStore(store, accounts);
+
+    try {
+        assert.throws(() => store.createChallenge({
+            message: makeMessage("user-a"),
+            centralId: "central-a",
+            centralName: "Alpha",
+            opponentCentralId: "central-b",
+            opponentPlatformId: "user-b",
+            opponentName: "Beta",
+            catalog: makeCatalog()
+        }), /personagem inicial comum pelo catálogo e configure sua equipe/);
+    } finally {
+        await fs.rm(directory, { recursive: true, force: true });
+    }
+});
+
 function makeMessage(userId) {
     return {
         platform: "discord",

@@ -1,0 +1,55 @@
+🎮 TUTORIAL COMPLETO DO RPG
+
+O RPG funciona em grupos e servidores com o modo ativado. Cada jogador tem um progresso separado em cada grupo; o catálogo de personagens é compartilhado.
+
+🎁 1. Escolha seu personagem inicial
+• Use {prefix}catalogo para ver as bases disponíveis.
+• Abra uma base com {prefix}catalogo base <número ou nome> [página].
+• Abra um personagem pelo ID com {prefix}catalogo personagem <id>.
+• Escolha um personagem de raridade comum no card. No WhatsApp, use {prefix}catalogo escolher <id>.
+• A escolha inicial é gratuita e só pode ser feita uma vez em cada grupo.
+
+🧙 2. Veja seus personagens e o catálogo
+• {prefix}meus_personagens lista os personagens que você possui.
+• {prefix}rpgver <id ou nome> abre o card de um personagem.
+• A raridade e a disponibilidade para escolha inicial aparecem no card.
+• Atualmente, o RPG ainda não oferece um comando de jogador para desbloquear personagens adicionais. As batalhas concedem XP e pontos de Ascensão, não personagens.
+
+🧩 3. Monte sua equipe
+• Escolha de 1 a 3 personagens que você possui.
+• No Discord e no Telegram, use {prefix}equipe para ver a equipe atual e o botão de edição.
+• No WhatsApp, informe os IDs em ordem: {prefix}equipe <id1> [id2] [id3].
+• A ordem é importante: os personagens vivos revezam os turnos nessa ordem. O primeiro personagem vivo fica na linha de frente.
+
+⚔️ 4. Inicie uma batalha
+• As batalhas só podem ser iniciadas em um grupo ou servidor.
+• Desafie alguém mencionando a pessoa ou respondendo à mensagem dela: {prefix}desafiar <menção>.
+• Os dois jogadores precisam ter uma equipe configurada.
+• O desafiado usa {prefix}aceitar_desafio ou {prefix}recusar_desafio. O convite expira após 1 minuto sem resposta.
+
+🎯 5. Jogue os turnos
+• Quem tiver o personagem mais ágil começa; depois os jogadores alternam.
+• Use os botões no Discord/Telegram ou consulte os golpes disponíveis na mensagem da batalha.
+• Para atacar por texto, use {prefix}ataque <nome ou ID do golpe>.
+• Consulte a batalha ou convites com {prefix}status_batalha.
+• Cada turno dura até 60 segundos. Também é possível desistir com {prefix}desistir_desafio.
+
+📈 6. Ganhe XP e evolua
+• A vitória concede 10 XP e a derrota concede 1 XP ao XP local do grupo.
+• Cada novo nível de XP concede 1 ponto de Ascensão.
+• Veja seus pontos e personagens com {prefix}ascensao; use {prefix}ascensao <id> para gastar 1 ponto e subir um nível do personagem.
+• Cada nível aumenta em 5% os atributos-base do personagem. A Ascensão também pode ser usada pelo botão no card de um personagem seu.
+
+🧭 COMANDOS DO RPG
+{prefix}rpg — perfil, nível, XP, personagem inicial e progresso.
+{prefix}catalogo — bases, personagens e escolha inicial.
+{prefix}meus_personagens — seus personagens.
+{prefix}rpgver <id ou nome> — card e detalhes do personagem.
+{prefix}equipe [id1] [id2] [id3] — consultar ou organizar a equipe.
+{prefix}desafiar <menção> — desafiar alguém.
+{prefix}aceitar_desafio — aceitar um convite pendente.
+{prefix}recusar_desafio — recusar um convite pendente.
+{prefix}status_batalha — consultar batalha ou convites.
+{prefix}ataque <nome ou id> — usar um golpe no seu turno.
+{prefix}desistir_desafio — encerrar a batalha por desistência.
+{prefix}ascensao [id] — consultar ou gastar pontos de Ascensão.

@@ -99,7 +99,7 @@ module.exports = {
             }
             if (result.reason === "insufficient-balance") {
                 return message.reply({
-                    text: `❌ Saldo insuficiente. Após usar ${result.monochromesUsed || 0} monocromo(s), faltam ${economy.formatMoney(result.price)}; sua carteira tem ${economy.formatMoney(result.balance)}. O saldo do cofre não pode ser usado.`
+                    text: `❌ Saldo insuficiente: faltam ${economy.formatMoney(result.price)} na carteira. O saldo do cofre não pode ser usado.`
                 });
             }
             return message.reply({ text: "❌ Não foi possível fazer esta busca. Verifique o nível e a quantidade." });
@@ -198,8 +198,9 @@ function replyHelp(message, prefix) {
         .map(([rarity, pulls]) => `${LOCAL_RARITY_LABELS[rarity]} em até ${pulls} busca(s)`);
     const lines = [
         "📝 Escolha uma modalidade:",
-        `• Especializada: ${economy.formatMoney(specialized.price)} por busca`,
-        `  Monocromos disponíveis: ${state.monochromes}; cada um paga 1 busca (x10 usa até 10 e cobra em SatCoins o restante)`,
+        `🎟️ Monocromos: ${state.monochromes}`,
+        `• Especializada: ${formatSignalSearchPrice(state.monochromes > 0 ? 0 : specialized.price)} por busca`,
+        `  x10: ${formatSignalSearchPrice(specialized.price * (10 - Math.min(state.monochromes, 10)))}`,
         `  Sorteia SatCoins, resets, cosméticos ${rpgAvailability}`,
         `  Prêmio épico garantido em até ${specialized.pullsUntilEpic} busca(s)`,
         `• Local: ${economy.formatMoney(local.price)} por busca · ${local.enabled ? "ativa" : "desativada"}`,
@@ -210,7 +211,7 @@ function replyHelp(message, prefix) {
         `${prefix}buscasinais itens`,
         `${prefix}buscasinais itens especializada|local`,
         "",
-        "🔟 Faça dez buscas de uma vez acrescentando x10; os Monocromos disponíveis pagam primeiro e o restante é cobrado em SatCoins.",
+        "🔟 A busca x10 usa seus Monocromos e cobra o restante da carteira.",
         "📌 O pagamento sai da carteira, nunca do cofre. As garantias são independentes por modalidade.",
         "Cosméticos repetidos e resets indisponíveis são convertidos em 50% do preço da loja.",
         "Personagem repetido concede 1 ponto de Ascensão para evoluir qualquer personagem neste grupo.",
@@ -270,8 +271,8 @@ function getPrizeCatalogSection(level, state, local) {
             : "• 25% — 🎨 cosmético ou pacote";
         return [
             "🛡️ ESPECIALIZADA",
-            `💸 Custo: ${economy.formatMoney(state.levels.especializada.price)} por busca`,
-            `🎟️ Cada Monocromo paga uma busca; no x10, os disponíveis são usados antes de cobrar o restante em SatCoins.`,
+            `💸 Próxima busca: ${formatSignalSearchPrice(state.monochromes > 0 ? 0 : state.levels.especializada.price)}`,
+            `🎟️ Monocromos: ${state.monochromes}`,
             "",
             "🎲 Chances por busca:",
             `• 55% — 💰 SatCoins: ${economy.formatMoney(economy.SIGNAL_SEARCH_LEVELS.especializada.cashMin)} a ${economy.formatMoney(economy.SIGNAL_SEARCH_LEVELS.especializada.cashMax)}`,
@@ -572,13 +573,15 @@ function resolveLocalHighlight(local) {
 
 function highlightsCaption(platform, prefix, localPrice, levels, monochromes) {
     const highlights = "Veja um destaque da Busca Especializada e um da Busca Local.";
-    const monochromeInfo = `🎟️ Monocromos disponíveis: ${Number(monochromes) || 0}. Cada um paga uma busca especializada.`;
+    const monochromeCount = Number(monochromes) || 0;
     const examples = levels.flatMap(level => {
-        const price = level === "local" ? localPrice : economy.SIGNAL_SEARCH_LEVELS.especializada.price;
-        return [
-            [`${prefix}buscasinais ${level}`, price],
-            [`${prefix}buscasinais ${level} x10`, price * 10]
-        ];
+        return [1, 10].map(quantity => [
+            `${prefix}buscasinais ${level}${quantity === 10 ? " x10" : ""}`,
+            level === "especializada"
+                ? economy.SIGNAL_SEARCH_LEVELS.especializada.price *
+                    (quantity - Math.min(monochromeCount, quantity))
+                : localPrice * quantity
+        ]);
     });
     const formatExample = ([command, amount]) => [
         platform === "telegram"
@@ -599,7 +602,7 @@ function highlightsCaption(platform, prefix, localPrice, levels, monochromes) {
         return [
             "<b>✦ Busca de Sinais</b>",
             highlights + " A Especializada também sorteia personagens; a Local tem prêmios definidos pelos administradores.",
-            monochromeInfo,
+            `🎟️ Monocromos: ${monochromeCount}`,
             "",
             ...infoCommands,
             "",
@@ -611,7 +614,7 @@ function highlightsCaption(platform, prefix, localPrice, levels, monochromes) {
         return [
             "## ✦ Busca de Sinais",
             highlights + " A Especializada também sorteia personagens; a Local tem prêmios definidos pelos administradores.",
-            monochromeInfo,
+            `🎟️ Monocromos: ${monochromeCount}`,
             "",
             ...infoCommands,
             "",
@@ -622,7 +625,7 @@ function highlightsCaption(platform, prefix, localPrice, levels, monochromes) {
     return [
         "*✦ Busca de Sinais*",
         highlights + " A Especializada também sorteia personagens; a Local tem prêmios definidos pelos administradores.",
-        monochromeInfo,
+        `🎟️ Monocromos: ${monochromeCount}`,
         "",
         ...infoCommands,
         "",
@@ -633,17 +636,18 @@ function highlightsCaption(platform, prefix, localPrice, levels, monochromes) {
 
 function createSignalChoicesPayload(message, status = null) {
     const levels = getSignalChoiceLevels(message);
-    const monochromes = economy.getSignalSearchState(message).monochromes;
+    const state = economy.getSignalSearchState(message);
+    const monochromes = state.monochromes;
     const description = [
         status,
-        `🎟️ Monocromos disponíveis: ${monochromes}; cada um paga uma busca especializada. No x10, o saldo disponível é usado antes de cobrar o restante em SatCoins.`,
+        `🎟️ Monocromos: ${monochromes}`,
         "",
         levels.length
             ? "Escolha a modalidade e a quantidade. Antes de cobrar, o bot mostrará quem está comprando e o custo total."
             : "Nenhuma modalidade de busca está ativada neste grupo ou servidor.",
         "",
         ...levels.map(level =>
-            `• ${getSignalLevelLabel(level)} — ${economy.formatMoney(getSignalUnitPrice(message, level))} por busca`
+            `• ${getSignalLevelLabel(level)} — x1: ${formatSignalSearchPrice(getSignalTotalPrice(message, level, 1))} · x10: ${formatSignalSearchPrice(getSignalTotalPrice(message, level, 10))}`
         ),
         message.platform === "discord" || message.platform === "telegram"
             ? "Os comandos de texto continuam disponíveis."
@@ -683,6 +687,13 @@ function getSignalUnitPrice(message, level) {
         : economy.SIGNAL_SEARCH_LEVELS[level].price;
 }
 
+function getSignalTotalPrice(message, level, quantity) {
+    const monochromes = level === "especializada"
+        ? economy.getSignalSearchState(message).monochromes
+        : 0;
+    return getSignalUnitPrice(message, level) * (quantity - Math.min(monochromes, quantity));
+}
+
 function getSignalLevelLabel(level) {
     return level === "local" ? "Busca Local" : economy.SIGNAL_SEARCH_LEVELS[level].label;
 }
@@ -694,13 +705,12 @@ function getSignalRewardSummary(level) {
 
 function createDiscordSignalChoices(message, levels = getSignalChoiceLevels(message)) {
     return levels.map(level => {
-        const unitPrice = getSignalUnitPrice(message, level);
         const row = new ActionRowBuilder();
         for (const quantity of [1, 10]) {
             row.addComponents(
                 new ButtonBuilder()
                     .setCustomId(`buscasinais:choose:${level}:${quantity}`)
-                    .setLabel(`${getSignalLevelLabel(level)} x${quantity} · ${formatSignalSearchPrice(unitPrice * quantity)}`)
+                    .setLabel(`${getSignalLevelLabel(level)} x${quantity} · ${formatSignalSearchPrice(getSignalTotalPrice(message, level, quantity))}`)
                     .setStyle(ButtonStyle.Primary)
             );
         }
@@ -717,9 +727,8 @@ function createDiscordSignalChoices(message, levels = getSignalChoiceLevels(mess
 function createTelegramSignalChoices(message, levels = getSignalChoiceLevels(message)) {
     return {
         inline_keyboard: levels.map(level => {
-            const unitPrice = getSignalUnitPrice(message, level);
             const buttons = [1, 10].map(quantity => ({
-                text: `${getSignalLevelLabel(level)} x${quantity} · ${formatSignalSearchPrice(unitPrice * quantity)}`,
+                text: `${getSignalLevelLabel(level)} x${quantity} · ${formatSignalSearchPrice(getSignalTotalPrice(message, level, quantity))}`,
                 callback_data: `buscasinais:choose:${level}:${quantity}`
             }));
             buttons.push({
@@ -805,27 +814,24 @@ async function beginSignalPurchase(interaction, level, quantity) {
             : interaction.reply({ content: "❌ A Busca Especializada está desativada neste servidor.", ephemeral: true });
     }
 
-    const unitPrice = getSignalUnitPrice(message, level);
     const state = economy.getSignalSearchState(message);
     const monochromesUsed = level === "especializada"
         ? Math.min(state.monochromes, quantity)
         : 0;
-    const totalPrice = unitPrice * (quantity - monochromesUsed);
+    const totalPrice = getSignalUnitPrice(message, level) * (quantity - monochromesUsed);
     if (!Number.isSafeInteger(totalPrice)) {
         return isTelegram
             ? interaction.answerCbQuery("O custo desta busca está inválido. Avise os administradores.", { show_alert: true })
             : interaction.reply({ content: "❌ O custo desta busca está inválido. Avise os administradores.", ephemeral: true });
     }
     const ownerId = String(message.userId);
-    const priceCode = unitPrice.toString(36);
+    const priceCode = getSignalUnitPrice(message, level).toString(36);
     const confirmation = [
         "✦ Confirmar busca de sinais",
         `👤 Comprador: ${getSignalBuyer(message)}`,
         `🔎 Modalidade: ${getSignalLevelLabel(level)}`,
         `🔢 Quantidade: ${quantity} busca${quantity === 1 ? "" : "s"}`,
-        ...(level === "especializada"
-            ? [`🎟️ Monocromos usados: ${monochromesUsed} · disponíveis: ${state.monochromes}`]
-            : []),
+        ...(level === "especializada" ? [`🎟️ Monocromos: ${state.monochromes}`] : []),
         `💰 Pagamento previsto em SatCoins: ${formatSignalSearchPrice(totalPrice)}`,
         `💳 Saldo na carteira: ${formatSignalSearchPrice(state.balance)}`,
         getSignalRewardSummary(level),
@@ -952,7 +958,7 @@ function getSignalSearchError(result, message, level) {
         return "❌ Não foi possível localizar sua conta nesta comunidade.";
     }
     if (result.reason === "insufficient-balance") {
-        return `❌ Saldo insuficiente. Após usar ${result.monochromesUsed || 0} Monocromo(s), faltam ${formatSignalSearchPrice(result.price)} e sua carteira tem ${formatSignalSearchPrice(result.balance)}.`;
+        return `❌ Saldo insuficiente: faltam ${formatSignalSearchPrice(result.price)} na carteira.`;
     }
     return `❌ Não foi possível fazer esta busca. Confira a modalidade com ${message.prefix}buscasinais ${level}.`;
 }
@@ -1037,7 +1043,7 @@ async function replyResults(message, result) {
     const lines = [
         `✦ ${title} concluída`,
         `Pago em SatCoins: ${economy.formatMoney(result.price)}`,
-        `Monocromos usados: ${result.monochromesUsed} · saldo: ${result.monochromes}`,
+        `🎟️ Monocromos: ${result.monochromes}`,
         "",
         ...result.rewards.map((reward, index) => rewardLine(reward, isBatch ? index : null)),
         "",
@@ -1051,9 +1057,9 @@ async function replyResults(message, result) {
             image,
             caption: nativeCaption(message.platform, [
                 [`**✦ ${title} concluída**`, `<b>✦ ${escapeHtml(title)} concluída</b>`, `*✦ ${title} concluída*`],
-                `${isBatch ? "10 sinais revelados" : "Sinal revelado"} · ${result.monochromesUsed} Monocromo(s) · Pago ${economy.formatMoney(result.price)}`,
+                `${isBatch ? "10 sinais revelados" : "Sinal revelado"} · Pago ${economy.formatMoney(result.price)}`,
                 `Saldo na carteira: ${economy.formatMoney(result.balance)}`,
-                `Monocromos restantes: ${result.monochromes}`,
+                `🎟️ Monocromos: ${result.monochromes}`,
                 `Épico garantido em até ${state.pullsUntilEpic} busca(s).`
             ]),
             parse_mode: message.platform === "telegram" ? "HTML" : undefined,

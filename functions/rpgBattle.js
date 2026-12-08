@@ -466,7 +466,15 @@ function createBattleStore({
         const profiles = profilesForScope(scope.groupKey);
         if (!profiles) throw new Error("Armazenamento RPG indisponível.");
         const challengerProfile = profiles.getRpgProfile(centralId);
-        const challengerTeam = getTeamSnapshot(challengerProfile, catalog);
+        let challengerTeam;
+        try {
+            challengerTeam = getTeamSnapshot(challengerProfile, catalog);
+        } catch (error) {
+            if (/^Monte uma equipe com 1 a 3 personagens/.test(error.message)) {
+                throw new Error("Você ainda não possui uma equipe configurada. Escolha um personagem inicial comum pelo catálogo e configure sua equipe antes de batalhar.");
+            }
+            throw error;
+        }
         if (!challengerAccount) throw new Error("Conta Central do desafiante não encontrada.");
 
         const id = crypto.randomUUID().replace(/-/g, "").slice(0, 10);

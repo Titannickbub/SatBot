@@ -19,6 +19,17 @@ const GUIDANCE = {
             { id: "catalogo:page:1", label: "📚 Abrir catálogo" }
         ]
     },
+    noTeam: {
+        commands: [
+            "catalogo",
+            "catalogo help",
+            "equipe <id1> [id2] [id3]"
+        ],
+        buttons: [
+            { id: "catalogo:page:1", label: "📚 Escolher personagem", style: ButtonStyle.Success },
+            { id: "equipe:open", label: "🧩 Montar equipe" }
+        ]
+    },
     battle: {
         commands: [
             "status_batalha",

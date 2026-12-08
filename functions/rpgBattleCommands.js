@@ -7,18 +7,80 @@ const battleStore = require("./rpgBattle");
 const {
     renderBattleBanner,
     renderVictoryBanner,
-    renderChallengeBanner
+    renderChallengeBanner,
+    renderTeamBanner
 } = require("./rpgBattleBanner");
 const catalogStore = require("./rpgMaker");
 const send = require("./send");
 const economy = require("./economy");
 const config = require("./config");
 const makeRpgErrorPayload = require("./rpgErrorPayload");
+const rpgPlayer = require("./rpgPlayer");
 
 const COMPONENT_CONTEXT = Symbol.for("satbot.componentMessageContext");
 
 function getCommandPrefix(message) {
     return String(message?.prefix || config.getPrefix());
+}
+
+async function makeCurrentTeamPayload(message, profile, catalog) {
+    const team = (profile.teamCharacterIds || []).map(characterId => {
+        const character = catalog.personagens.find(entry => entry.id === characterId);
+        const save = rpgPlayer.getCharacterSave(profile, characterId);
+        if (!character || !save) return null;
+        const stats = rpgPlayer.getCharacterStats(character, save);
+        return {
+            characterId,
+            name: character.nome,
+            level: save.level,
+            hp: stats.hp,
+            maxHp: stats.hp,
+            mana: stats.mana,
+            maxMana: stats.mana,
+            stamina: stats.stamina,
+            maxStamina: stats.stamina,
+            effects: []
+        };
+    }).filter(Boolean);
+    const image = await renderTeamBanner(team, { catalog });
+    const prefix = getCommandPrefix(message);
+    const caption = team.length
+        ? `Formação atual: ${team.length}/3 personagem(ns), na ordem em que agirão.`
+        : `Você ainda não salvou uma equipe. Escolha de 1 a 3 personagens seus com ${prefix}equipe <id1> [id2] [id3].`;
+    const controls = makeButtons(message.platform, [{
+        id: "equipe:open",
+        label: "🧩 Editar equipe",
+        style: ButtonStyle.Success
+    }]);
+
+    if (message.platform === "discord") {
+        const description = team.length
+            ? `${caption}\n\n${prefix}equipe <id1> [id2] [id3]`
+            : caption;
+        return {
+            embed: {
+                color: 0x2787d4,
+                title: "🧩 Sua equipe RPG",
+                description: escapeMarkdown(description),
+                image: { url: "attachment://equipe-rpg.png" }
+            },
+            files: [{ attachment: image, name: "equipe-rpg.png" }],
+            ...controls
+        };
+    }
+
+    const text = `*🧩 SUA EQUIPE RPG*\n\n${caption}\n\nPara alterar a formação:\n${prefix}equipe <id1> [id2] [id3]\n${prefix}meus_personagens`;
+    if (message.platform === "telegram") {
+        return {
+            image,
+            fileName: "equipe-rpg.png",
+            caption: `<b>🧩 SUA EQUIPE RPG</b>\n\n${escapeHtml(caption)}\n\nPara alterar a formação:\n<code>${escapeHtml(prefix)}equipe &lt;id1&gt; [id2] [id3]</code>\n<code>${escapeHtml(prefix)}meus_personagens</code>`,
+            text,
+            parse_mode: "HTML",
+            ...controls
+        };
+    }
+    return { image, fileName: "equipe-rpg.png", text, caption: text };
 }
 
 function getStores(message) {
@@ -637,12 +699,7 @@ async function executeAction(message, action, args = []) {
         const profile = rpgAccounts.getRpgProfile(central.id);
         if (!profile.characters.length) return message.reply(makeInitialCharacterGuide(message));
         if (!args.length) {
-            const payload = makeTeamWizardPayload(
-                message,
-                profile,
-                catalog,
-                profile.teamCharacterIds || []
-            );
+            const payload = await makeCurrentTeamPayload(message, profile, catalog);
             return message.reply(payload);
         }
         const teamIds = await store.setTeam(central.id, args, catalog, profileScopeId);
@@ -768,11 +825,11 @@ async function execute(message, action) {
     try {
         return await executeAction(message, action, message.args || []);
     } catch (error) {
-        const context = action === "team"
-            ? "team"
-            : action === "challenge"
-                ? "challenge"
-                : "battle";
+        const errorMessage = String(error?.message || error);
+        let context = "battle";
+        if (/equipe configurada/.test(errorMessage)) context = "noTeam";
+        else if (action === "team") context = "team";
+        else if (action === "challenge") context = "challenge";
         return message.reply(makeRpgErrorPayload(message, error, context));
     }
 }
@@ -1042,6 +1099,7 @@ module.exports = {
         challengeMention,
         makeNoticePayload,
         makeInitialCharacterGuide,
+        makeCurrentTeamPayload,
         makeTeamWizardPayload,
         encodeTeamIds,
         decodeTeamIds,

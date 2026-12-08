@@ -267,7 +267,7 @@ async function renderHighlightsBanner(cosmetics, specializedHighlight, localHigh
             imageData: localImage
         })
     ].join("");
-    const commands = `    <text x="64" y="625" fill="#e1d7f0" font-family="Arial,Segoe UI,sans-serif" font-size="18px" font-weight="700">Especializada: ${escapeXml(formatBannerMoney(economy.SIGNAL_SEARCH_LEVELS.especializada.price))} por tentativa</text>
+    const commands = `    <text x="64" y="625" fill="#e1d7f0" font-family="Arial,Segoe UI,sans-serif" font-size="18px" font-weight="700">Especializada: use 🎟️ Monocromos ou SatCoins</text>
     <text x="64" y="655" fill="#e1d7f0" font-family="Arial,Segoe UI,sans-serif" font-size="18px" font-weight="700">Local: configure com os administradores · Busca x10 disponível</text>`;
     return finishBanner(`${content}${cards}${commands}`, "Use o comando de Busca de Sinais para consultar prêmios e fazer suas buscas.", cosmetics);
 }
@@ -380,7 +380,7 @@ async function renderResultBanner(result, cosmetics) {
         ? result.state
         : result.state.levels[result.level];
     const payment = result.monochromesUsed
-        ? `${result.monochromesUsed} Monocromo(s) · ${formatBannerMoney(result.price)} em SatCoins`
+        ? `🎟️ x${result.monochromesUsed} · 💸 ${formatBannerMoney(result.price)}`
         : `Custo ${formatBannerMoney(result.price)}`;
     const subtitle = `${level.label} · ${isBatch ? "10 sinais" : "1 sinal"} · ${payment}`;
     const characterIds = [...new Set(result.rewards

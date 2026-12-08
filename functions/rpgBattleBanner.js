@@ -7,6 +7,7 @@ const BANNER_WIDTH = 860;
 const BANNER_HEIGHT = 980;
 const VICTORY_BANNER_HEIGHT = 610;
 const CHALLENGE_BANNER_HEIGHT = 620;
+const TEAM_BANNER_HEIGHT = 510;
 const CARD_WIDTH = 796;
 const CARD_HEIGHT = 118;
 const PORTRAIT_WIDTH = 94;
@@ -457,14 +458,42 @@ ${built.slotSvgs.join("")}
     return base.png().toBuffer();
 }
 
+async function renderTeamBanner(team, { catalog = null } = {}) {
+    const charactersById = buildCharactersMap(catalog);
+    const built = await buildTeamSlots({
+        team,
+        charactersById,
+        columnX: 32,
+        startY: 94,
+        sideColor: "#5aa9f5"
+    });
+    const svg = `<svg width="${BANNER_WIDTH}" height="${TEAM_BANNER_HEIGHT}" viewBox="0 0 ${BANNER_WIDTH} ${TEAM_BANNER_HEIGHT}" xmlns="http://www.w3.org/2000/svg">
+<defs>
+  <linearGradient id="team-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#102238"/><stop offset="0.55" stop-color="#0b1524"/><stop offset="1" stop-color="#181933"/></linearGradient>
+  <linearGradient id="team-panel" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#14283e"/><stop offset="1" stop-color="#0d1828"/></linearGradient>
+</defs>
+<rect width="${BANNER_WIDTH}" height="${TEAM_BANNER_HEIGHT}" fill="url(#team-bg)"/>
+<rect x="16" y="16" width="${BANNER_WIDTH - 32}" height="${TEAM_BANNER_HEIGHT - 32}" rx="24" fill="url(#team-panel)" fill-opacity="0.9" stroke="#426384" stroke-opacity="0.55" stroke-width="2"/>
+<text x="430" y="53" fill="#f3f8ff" font-family="Arial,Segoe UI,sans-serif" font-size="24px" font-weight="900" text-anchor="middle" letter-spacing="1">🧩 EQUIPE RPG</text>
+<text x="430" y="76" fill="#93b9d2" font-family="Arial,Segoe UI,sans-serif" font-size="14px" font-weight="700" text-anchor="middle">${escapeXml(`${team.length}/3 PERSONAGENS  •  ORDEM DA EQUIPE`)}</text>
+${built.slotSvgs.join("")}
+<text x="430" y="488" fill="#6f8ca8" font-family="Arial,Segoe UI,sans-serif" font-size="12px" font-weight="700" text-anchor="middle">FORMAÇÃO ORDENADA  •  ATÉ TRÊS PERSONAGENS</text>
+</svg>`;
+    const base = sharp(Buffer.from(svg));
+    if (built.composites.length) base.composite(built.composites);
+    return base.png().toBuffer();
+}
+
 module.exports = {
     BANNER_WIDTH,
     BANNER_HEIGHT,
     VICTORY_BANNER_HEIGHT,
     CHALLENGE_BANNER_HEIGHT,
+    TEAM_BANNER_HEIGHT,
     renderBattleBanner,
     renderVictoryBanner,
     renderChallengeBanner,
+    renderTeamBanner,
     _internals: {
         resolvePortraitPath,
         renderStatBar

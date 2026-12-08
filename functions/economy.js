@@ -2619,13 +2619,14 @@ function updateCommunityStoreOrder(message, orderId, status) {
     };
 }
 
-function buyStoreItem(message, selection) {
+function buyStoreItem(message, selection, quantity = 1) {
     const { account, scope } = getAccount(message);
     const item = resolveStoreItem(selection);
     const result = {
         purchased: false,
         reason: null,
         item,
+        quantity,
         balance: account.balance,
         monochromes: account.monochromes,
         scope
@@ -2637,21 +2638,35 @@ function buyStoreItem(message, selection) {
     }
 
     if (item.key === MONOCHROME_STORE_KEY) {
-        if (account.balance < item.price) {
+        const totalPrice = item.price * quantity;
+        result.totalPrice = totalPrice;
+        if (!Number.isSafeInteger(quantity) || quantity < 1 ||
+            !Number.isSafeInteger(totalPrice) ||
+            !Number.isSafeInteger(account.monochromes + quantity)) {
+            result.reason = "invalid_quantity";
+            return result;
+        }
+        if (account.balance < totalPrice) {
             result.reason = "insufficient_balance";
             return result;
         }
-        account.balance -= item.price;
-        account.monochromes += 1;
-        recordDailyProfit(account, "loja", -item.price);
+        account.balance -= totalPrice;
+        account.monochromes += quantity;
+        recordDailyProfit(account, "loja", -totalPrice);
         saveScope(scope, loadScope(scope));
         return {
             ...result,
             purchased: true,
             activatesReset: false,
+            totalPrice,
             balance: account.balance,
             monochromes: account.monochromes
         };
+    }
+
+    if (quantity !== 1) {
+        result.reason = "invalid_quantity";
+        return result;
     }
 
     if (item.key === "shield") {
