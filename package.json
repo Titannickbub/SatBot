@@ -1,7 +1,7 @@
 {
   "name": "SatBot",
-  "version": "1.3.46",
-  "description": "rpg fix",
+  "version": "1.3.47",
+  "description": "nofap delete, perfil_text fix, menu fix",
   "main": "index.js",
   "scripts": {
     "test": "node --test",

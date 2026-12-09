@@ -4,7 +4,7 @@ const { isOwner } = require("../../functions/owners");
 const DESCRIPTION = `🧹 Remove os registros locais de membros que já saíram deste grupo ou servidor.
 
 🔐 Disponível para administradores do chat e superusuários.
-⚠️ A limpeza é permanente e pode apagar saldo, escudos, XP, atividade, advertências, casamentos e participação no Setembro.
+⚠️ A limpeza é permanente e pode apagar saldo, escudos, XP, atividade, advertências e casamentos.
 ✅ O comando sem confirmação apenas exibe este aviso.
 
 Confirme a limpeza:
@@ -29,8 +29,7 @@ function formatReport(report) {
         economy: "economia/escudos",
         xp: "XP",
         marriages: "casamentos/pedidos",
-        warnings: "advertências",
-        september: "participação no Setembro"
+        warnings: "advertências"
     };
     const records = Object.entries(report.removedRecords)
         .map(([type, count]) => `${labels[type] || type}: ${count}`)

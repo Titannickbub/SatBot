@@ -342,7 +342,6 @@ function _chatSettingsSummary(message) {
     const settings = _getCurrentChatSettings(message);
     const autoIA = getAutoIAMode(message);
     const autodownload = settings.autodownload;
-    const nofap = settings.setembroNofap;
     const autorepoConfig = autorepoHelper.loadGroup(message);
     const autorepoStatus = autorepoConfig && autorepoConfig.enabled !== false
         ? `✅ Ativo (${(autorepoConfig.responses || []).length} locais)`
@@ -352,8 +351,7 @@ function _chatSettingsSummary(message) {
         "🔎 Outras configurações:",
         `  Auto-IA: ${autoIA === "off" ? "❌ Desativado" : `✅ Ativo (${autoIA})`}`,
         `  Autoresposta: ${autorepoStatus}`,
-        `  Auto-download: ${autodownload?.enabled ? `✅ Ativo${autodownload.deletelink ? " (apagar link: Sim)" : ""}` : "❌ Desativado"}`,
-        `  Setembro/NoFap no chat: ${nofap?.enabled ? `✅ Ativo (${Object.keys(nofap.participants || {}).length} participantes)` : "❌ Desativado"}`
+        `  Auto-download: ${autodownload?.enabled ? `✅ Ativo${autodownload.deletelink ? " (apagar link: Sim)" : ""}` : "❌ Desativado"}`
     ];
 }
 

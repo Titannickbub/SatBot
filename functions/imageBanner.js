@@ -116,7 +116,7 @@ function frozenOutlinePreviewOverlay(color) {
 function card(x, y, width, label, value, detail, valueColor = "#f5f7fb", theme, outlineColor) {
     const outlineWidth = outlineColor === "url(#rainbow)" ? 8 : outlineColor ? 4 : 2;
     return [
-        `<rect x="${x}" y="${y}" width="${width}" height="130" rx="18" fill="${theme?.stops[1] || "#202a40"}" stroke="${outlineColor || theme?.accent || "#334566"}" stroke-width="${outlineWidth}"/>`,
+        `<rect x="${x}" y="${y}" width="${width}" height="130" rx="18" fill="${theme?.stops[1] || "#1b1424"}" stroke="${outlineColor || theme?.accent || "#4b315e"}" stroke-width="${outlineWidth}"/>`,
         text(label, x + 22, y + 32, 14, "#9da8bd", 700),
         text(value, x + 22, y + 76, 28, valueColor, 800),
         text(detail, x + 22, y + 108, 14, "#b8c3d9")
@@ -124,8 +124,8 @@ function card(x, y, width, label, value, detail, valueColor = "#f5f7fb", theme, 
 }
 
 function walletCard(x, y, width, walletBalance, vaultBalance, position, theme, outlineColor) {
-    const fill = theme?.stops[1] || "#202a40";
-    const border = outlineColor || theme?.accent || "#334566";
+    const fill = theme?.stops[1] || "#1b1424";
+    const border = outlineColor || theme?.accent || "#4b315e";
     const cornerX = x + width - 190;
     const rainbowOutline = outlineColor === "url(#rainbow)";
     return [
@@ -142,11 +142,11 @@ function walletCard(x, y, width, walletBalance, vaultBalance, position, theme, o
 
 function baseSvg(width, height, title, subtitle, body, titleX = 70, theme, outlineColor) {
     const botName = config.getBotName();
-    const stops = theme?.stops || ["#27365d", "#111827", "#090b10"];
-    const panelFill = theme ? `${stops[2]}dd` : "#111521dd";
+    const stops = theme?.stops || ["#421c5a", "#1a1223", "#09070f"];
+    const panelFill = theme ? `${stops[2]}dd` : "#120d19dd";
     const rainbow = Boolean(theme?.rainbow);
-    const panelStroke = outlineColor || theme?.accent || "#334366";
-    const brandColor = rainbow ? "url(#rainbow)" : theme?.accent || "#7ea7ff";
+    const panelStroke = outlineColor || theme?.accent || "#4b315e";
+    const brandColor = rainbow ? "url(#rainbow)" : theme?.accent || "#d34df0";
     return `<svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" xmlns="http://www.w3.org/2000/svg">
 <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${stops[0]}"/><stop offset="0.55" stop-color="${stops[1]}"/><stop offset="1" stop-color="${stops[2]}"/></linearGradient><linearGradient id="rainbow" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff1744"/><stop offset=".17" stop-color="#ff9100"/><stop offset=".34" stop-color="#ffea00"/><stop offset=".51" stop-color="#00e676"/><stop offset=".68" stop-color="#00b0ff"/><stop offset=".85" stop-color="#651fff"/><stop offset="1" stop-color="#ff1744"/></linearGradient></defs>
 <rect width="${width}" height="${height}" fill="${rainbow ? "url(#rainbow)" : "url(#bg)"}"/>
@@ -273,14 +273,14 @@ async function renderProfile(message) {
     const communityVipColor = profile.communityVip?.active ? "#ffd37f" : "#9da8bd";
     const marriageCard = marriages.length > 1
         ? [
-            `<rect x="600" y="445" width="530" height="130" rx="18" fill="${backgroundTheme?.stops[1] || "#202a40"}" stroke="${outlineColor || backgroundTheme?.accent || "#334566"}" stroke-width="${outlineColor === "url(#rainbow)" ? 8 : outlineColor ? 4 : 2}"/>`,
+            `<rect x="600" y="445" width="530" height="130" rx="18" fill="${backgroundTheme?.stops[1] || "#1b1424"}" stroke="${outlineColor || backgroundTheme?.accent || "#4b315e"}" stroke-width="${outlineColor === "url(#rainbow)" ? 8 : outlineColor ? 4 : 2}"/>`,
             text("CASAMENTO", 622, 477, 14, "#9da8bd", 700)
         ].join("")
         : currentMarriage && !currentMarriage.selfMarriage
             ? [
-                `<rect x="600" y="445" width="530" height="130" rx="18" fill="${marriageTheme?.stops[1] || "#202a40"}" stroke="${marriageOutlineColor || marriageTheme?.accent || "#334566"}" stroke-width="${marriageOutlineColor === "url(#rainbow)" ? 8 : marriageOutlineColor ? 4 : 2}"/>`,
+                `<rect x="600" y="445" width="530" height="130" rx="18" fill="${marriageTheme?.stops[1] || "#1b1424"}" stroke="${marriageOutlineColor || marriageTheme?.accent || "#4b315e"}" stroke-width="${marriageOutlineColor === "url(#rainbow)" ? 8 : marriageOutlineColor ? 4 : 2}"/>`,
                 text("CASAMENTO", 622, 477, 14, "#9da8bd", 700),
-                `<circle cx="660" cy="526" r="42" fill="${marriageTheme?.stops[2] || "#0e1422"}" ${partnerCircle ? `stroke="${partnerCircle.rainbow ? "url(#rainbow)" : partnerCircle.color}" stroke-width="3"` : 'stroke="none" stroke-width="0"'}/>`,
+                `<circle cx="660" cy="526" r="42" fill="${marriageTheme?.stops[2] || "#100b17"}" ${partnerCircle ? `stroke="${partnerCircle.rainbow ? "url(#rainbow)" : partnerCircle.color}" stroke-width="3"` : 'stroke="none" stroke-width="0"'}/>`,
                 text(fitCoupleName(currentMarriage.partnerName, 22), 716, 530, 19, "#f5f7fb", 800),
                 text(marriageDetail, 716, 557, 12, "#b8c3d9")
             ].join("")
@@ -288,7 +288,7 @@ async function renderProfile(message) {
     const body = [
         `<rect x="850" y="106" width="280" height="46" rx="14" fill="#ffffff0b" stroke="${communityVipColor}66" stroke-width="2"/>`,
         text(communityVipLabel, 990, 135, 14, communityVipColor, 800, "middle"),
-        `<rect x="70" y="205" width="1060" height="64" rx="14" fill="${backgroundTheme?.stops[2] || "#0e1422"}" stroke="${outlineColor || "none"}" stroke-width="${outlineColor === "url(#rainbow)" ? 6 : outlineColor ? 4 : 0}"/>`,
+        `<rect x="70" y="205" width="1060" height="64" rx="14" fill="${backgroundTheme?.stops[2] || "#100b17"}" stroke="${outlineColor || "none"}" stroke-width="${outlineColor === "url(#rainbow)" ? 6 : outlineColor ? 4 : 0}"/>`,
         text(`${profile.groupName} • ${profile.platform} • ID ${profile.userId}`, 94, 245, 16, "#b7c5e7"),
         walletCard(70, 295, 510, profile.economy.walletBalance, profile.economy.vaultBalance, profile.economy.position, backgroundTheme, outlineColor),
         card(600, 295, 530, "XP • NÍVEL", `${profile.xp.value} XP • Nível ${profile.xp.level}`, `Posição no XP: ${xpPosition}`, "#f5f7fb", backgroundTheme, outlineColor),
@@ -431,7 +431,7 @@ async function renderProfileCirclePreview(circleKey) {
     const body = [
         `<rect x="70" y="215" width="1060" height="340" rx="24" fill="#111827" stroke="#334366" stroke-width="2"/>`,
         text("PRÉVIA DO CÍRCULO DE PERFIL", 105, 270, 16, circle.rainbow ? "#ff70cf" : circle.color, 800),
-        `<circle cx="600" cy="405" r="95" fill="#202a40" stroke="none" stroke-width="0"/>`,
+        `<circle cx="600" cy="405" r="95" fill="#1b1424" stroke="none" stroke-width="0"/>`,
         profileCircleFrame(600, 405, 95, circle, circle.rainbow ? 10 : 8),
         text("U", 600, 425, 58, "#f5f7fb", 800, "middle"),
         text(circle.label, 600, 535, 22, "#f5f7fb", 800, "middle")
@@ -638,7 +638,7 @@ async function renderRanking(message, type, order = "rich") {
     const cardOverlays = [];
     const cardSvg = cards.map(({ entry, background, outline, circle, effect }, index) => {
         const x = startX + index * (cardWidth + cardGap);
-        const colors = ["#667c27", "#a9345c", "#9b4939", "#315d83", "#6d4c8d"];
+        const colors = ["#d34df0", "#b34cdb", "#9250d0", "#7654c6", "#5d459c"];
         const color = colors[index];
         const theme = profileCosmetics.getProfileBackground(background);
         const profileOutline = profileCosmetics.getProfileOutline(outline);
@@ -667,9 +667,9 @@ async function renderRanking(message, type, order = "rich") {
                         ? (entry.includesVault ? "MENOR PATRIMÔNIO TOTAL" : "MENOR SALDO DE CARTEIRA")
                         : (entry.includesVault ? "PATRIMÔNIO TOTAL" : "SALDO DE CARTEIRA");
         const cardMarkup = [
-            `<rect x="${x}" y="${cardY}" width="${cardWidth}" height="${cardHeight}" rx="22" fill="${theme?.stops[1] || "#161b24"}" stroke="${outlineColor}" stroke-width="${outlineWidth}"/>`,
+            `<rect x="${x}" y="${cardY}" width="${cardWidth}" height="${cardHeight}" rx="22" fill="${theme?.stops[1] || "#1b1424"}" stroke="${outlineColor}" stroke-width="${outlineWidth}"/>`,
             `<path d="M${x + 2} ${cardY + 22} Q${x + 2} ${cardY + 2} ${x + 22} ${cardY + 2} H${x + cardWidth - 22} Q${x + cardWidth - 2} ${cardY + 2} ${x + cardWidth - 2} ${cardY + 22} V${cardY + 178} H${x + 2} Z" fill="${theme?.stops[0] || color}" opacity="0.76"/>`,
-            `<circle cx="${x + cardWidth / 2}" cy="${cardY + 91}" r="68" fill="#0c1018" stroke="none" stroke-width="0"/>`,
+            `<circle cx="${x + cardWidth / 2}" cy="${cardY + 91}" r="68" fill="#100b17" stroke="none" stroke-width="0"/>`,
             text(entry ? position : `#${index + 1}`, x + 18, cardY + 220, 20, "#f4d66b", 800),
             text(clippedName, x + cardWidth / 2, cardY + 265, 20, "#f5f7fb", 800, "middle"),
             text(metric, x + cardWidth / 2, cardY + 327, 25, "#f5f7fb", 800, "middle"),
@@ -698,7 +698,7 @@ async function renderRanking(message, type, order = "rich") {
         return cardMarkup;
     }).join("");
     const body = [
-        `<rect x="35" y="180" width="1330" height="470" rx="28" fill="#0b0e14" stroke="#343b48" stroke-width="2"/>`,
+        `<rect x="35" y="180" width="1330" height="470" rx="28" fill="#100b17" stroke="#482b59" stroke-width="2"/>`,
         cardSvg
     ].join("");
     const composites = cards
@@ -882,7 +882,7 @@ async function renderShieldBanner(message) {
     const shieldActive = shieldCharges > 0;
     const background = profileCosmetics.getProfileBackground(
         economy.getProfileCosmetics(message, String(message.userId)).background
-    ) || { stops: ["#27365d", "#111827", "#090b10"], accent: "#7ea7ff" };
+    ) || { stops: ["#421c5a", "#1a1223", "#09070f"], accent: "#d34df0" };
     const displayName = fitCoupleName(
         account?.displayName || account?.username || message.displayName || message.username || message.userId,
         30

@@ -1,19 +1,27 @@
 module.exports = {
     name: "unir_contas",
     category: "contas/conectar",
-    description: `🔗 Conecta contas de plataformas diferentes à mesma Conta Central. A conta que gerou o código permanece como principal, mantendo seu ID e login.
+    description: `🔗 Conecta contas de plataformas diferentes à mesma Conta Central. A conta que gerou o código permanece como principal, mantendo seu ID e login. Use este comando somente no privado do bot; ele continua disponível com Anti-PV e OnlyChats ativos.
 
-📝 Gere um código temporário em uma conta:
-{prefix}unir_contas codigo
+📝 Gere um código temporário em uma conta (aceita "codigo" ou "código"):
+{prefix}unir_contas código
 
-Na outra plataforma, confirme a união com esse código:
+Na outra plataforma, também no privado do bot, confirme a união com esse código:
 {prefix}unir_contas login <codigo>
 
 Se executar o comando sem opções, esta ajuda será exibida. O código é temporário e de uso único.`,
-    usage: "{prefix}unir_contas [codigo | login <codigo>]",
+    usage: "{prefix}unir_contas [codigo/código | login <codigo>]",
     async execute(message) {
+        if (!message?.isPrivate && message?.chatType !== "private") {
+            return message.reply({ text: "🔒 Por segurança, use o comando unir_contas somente no privado do bot." });
+        }
+
         const args = message.args || [];
-        const action = String(args[0] || "").trim().toLowerCase();
+        const action = String(args[0] || "")
+            .trim()
+            .normalize("NFD")
+            .replace(/[\u0300-\u036f]/g, "")
+            .toLowerCase();
         const store = (message.functions && message.functions.centralAccounts) || global.centralAccounts;
 
         if (!action) {

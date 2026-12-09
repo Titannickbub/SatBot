@@ -45,6 +45,7 @@ O modo reply envia a mensagem de aviso configurada. O modo ignore silencia sem r
 {prefix}onlychats add server 123456789 Servidor Principal
 
 Se o ID for omitido, o sistema detecta automaticamente o contexto atual (servidor, chat, categoria ou tópico).
+IDs já cadastrados são atualizados em vez de duplicados; entradas repetidas salvas anteriormente são removidas automaticamente.
 
 🎯 6. Libere comandos específicos em chats bloqueados:
 {prefix}onlychats add comando ping

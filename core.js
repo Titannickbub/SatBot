@@ -18,6 +18,7 @@ const platformRegistry = {};
 const functions = {};
 const middlewares = [];
 const COMPONENT_MESSAGE_CONTEXT = Symbol.for("satbot.componentMessageContext");
+const SENSITIVE_COMMAND_NAMES = new Set(["redefinir_senha", "unir_contas"]);
 
 function normalizeCommandName(value) {
     return String(value || "")
@@ -401,7 +402,11 @@ async function handleMessage(message) {
     const configuredPrefix = config.prefix || "!";
     const incomingText = String(message.text || "");
     const incomingCommand = incomingText.trim().split(/\s+/, 1)[0].toLowerCase();
-    const isSensitiveCommand = incomingCommand === `${configuredPrefix}redefinir_senha`.toLowerCase();
+    const commandPrefix = configuredPrefix.toLowerCase();
+    const incomingCommandName = incomingCommand.startsWith(commandPrefix)
+        ? incomingCommand.slice(commandPrefix.length)
+        : "";
+    const isSensitiveCommand = SENSITIVE_COMMAND_NAMES.has(incomingCommandName);
     message.isSensitiveCommand = isSensitiveCommand;
 
     const reactionEmoji =
@@ -417,7 +422,7 @@ async function handleMessage(message) {
     } else if (hasReaction) {
         incomingDescription = `reação: ${reactionEmoji}`;
     } else if (isSensitiveCommand) {
-        incomingDescription = `${configuredPrefix}redefinir_senha [credenciais ocultas]`;
+        incomingDescription = `${configuredPrefix}${incomingCommandName} [dados sensíveis ocultos]`;
     } else if (mediaType && incomingText) {
         incomingDescription = `${incomingText} [mídia: ${mediaType}]`;
     } else if (mediaType) {

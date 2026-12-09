@@ -6,6 +6,8 @@
 !/commands/**
 !/docs/
 !/docs/**
+!/assets/
+!/assets/satbot-favicon.png
 !/functions/
 !/functions/**
 !/middlewares/

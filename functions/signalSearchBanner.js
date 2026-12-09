@@ -114,10 +114,10 @@ function resolveTheme(cosmetics = {}) {
     const background = economy.PROFILE_BACKGROUNDS[cosmetics.background] || null;
     const outline = economy.PROFILE_OUTLINES[cosmetics.outline] || null;
     return {
-        stops: background?.stops || ["#27365d", "#111827", "#090b10"],
+        stops: background?.stops || ["#421c5a", "#1a1223", "#09070f"],
         backgroundRainbow: Boolean(background?.rainbow),
-        accent: background?.rainbow ? "#ff70cf" : background?.accent || outline?.color || "#7ea7ff",
-        outlineColor: outline?.color || background?.accent || "#38445c",
+        accent: background?.rainbow ? "#ff70cf" : background?.accent || outline?.color || "#d34df0",
+        outlineColor: outline?.color || background?.accent || "#4b315e",
         outlineRainbow: Boolean(outline?.rainbow)
     };
 }
@@ -131,10 +131,10 @@ function bannerFrame(kicker, title, subtitle, cosmetics) {
   <linearGradient id="profileBackground" x1="0" y1="0" x2="1" y2="1"><stop stop-color="${theme.stops[0]}"/><stop offset=".58" stop-color="${theme.stops[1]}"/><stop offset="1" stop-color="${theme.stops[2]}"/></linearGradient>
   <linearGradient id="profileRainbow" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#ff1744"/><stop offset=".17" stop-color="#ff9100"/><stop offset=".34" stop-color="#ffea00"/><stop offset=".51" stop-color="#00e676"/><stop offset=".68" stop-color="#00b0ff"/><stop offset=".84" stop-color="#651fff"/><stop offset="1" stop-color="#ff1744"/></linearGradient>
   <linearGradient id="profileOutline" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#ff1744"/><stop offset=".17" stop-color="#ff9100"/><stop offset=".34" stop-color="#ffea00"/><stop offset=".51" stop-color="#00e676"/><stop offset=".68" stop-color="#00b0ff"/><stop offset=".84" stop-color="#651fff"/><stop offset="1" stop-color="#ff1744"/></linearGradient>
-  <linearGradient id="cardCommon" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#173b56"/><stop offset=".58" stop-color="#101a2d"/><stop offset="1" stop-color="#101423"/></linearGradient>
+  <linearGradient id="cardCommon" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#3b1a4b"/><stop offset=".58" stop-color="#1b1227"/><stop offset="1" stop-color="#110c18"/></linearGradient>
   <linearGradient id="cardEpic" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#633c79"/><stop offset=".58" stop-color="#261f43"/><stop offset="1" stop-color="#151426"/></linearGradient>
   <linearGradient id="cardRainbow" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#ff1744"/><stop offset=".17" stop-color="#ff9100"/><stop offset=".34" stop-color="#ffea00"/><stop offset=".51" stop-color="#00e676"/><stop offset=".68" stop-color="#00b0ff"/><stop offset=".84" stop-color="#651fff"/><stop offset="1" stop-color="#ff1744"/></linearGradient>
-  <linearGradient id="background" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#17223a"/><stop offset=".58" stop-color="#101522"/><stop offset="1" stop-color="#090d16"/></linearGradient>
+  <linearGradient id="background" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#281438"/><stop offset=".58" stop-color="#110c18"/><stop offset="1" stop-color="#09070f"/></linearGradient>
   <linearGradient id="rainbow" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#ff1744"/><stop offset=".17" stop-color="#ff9100"/><stop offset=".34" stop-color="#ffea00"/><stop offset=".51" stop-color="#00e676"/><stop offset=".68" stop-color="#00b0ff"/><stop offset=".84" stop-color="#651fff"/><stop offset="1" stop-color="#ff1744"/></linearGradient>
   <radialGradient id="glow"><stop stop-color="#9257ff" stop-opacity=".34"/><stop offset="1" stop-color="#9257ff" stop-opacity="0"/></radialGradient>
 </defs>

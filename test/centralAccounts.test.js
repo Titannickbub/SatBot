@@ -96,7 +96,7 @@ test("linking and unlinking platforms retains the central account identity and l
     }
 });
 
-test("legacy global RPG data is discarded from central accounts on startup", async () => {
+test("legacy profile data is discarded from central accounts on startup", async () => {
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), "satbot-central-rpg-progression-"));
     const previousData = centralAccounts.data;
     const previousFilePath = centralAccounts.filePath;
@@ -110,6 +110,7 @@ test("legacy global RPG data is discarded from central accounts on startup", asy
                     id: "account",
                     platformAccounts: [],
                     rpg: { xp: 99, characters: [{ characterId: 1 }] },
+                    nofap: { startedAt: "2026-01-01T00:00:00.000Z" },
                     webAuth: { username: "preserved" }
                 }
             },
@@ -119,6 +120,7 @@ test("legacy global RPG data is discarded from central accounts on startup", asy
 
         const saved = JSON.parse(await fs.readFile(filePath, "utf8"));
         assert.equal(saved.centralAccounts.account.rpg, undefined);
+        assert.equal(saved.centralAccounts.account.nofap, undefined);
         assert.deepEqual(saved.centralAccounts.account.webAuth, { username: "preserved" });
     } finally {
         centralAccounts.data = previousData;

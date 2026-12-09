@@ -45,17 +45,17 @@ async function renderWalletBanner({
     const claimColor = canClaimDaily ? "#9bf2ce" : "#a5b5bd";
     const svg = `<svg width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}" xmlns="http://www.w3.org/2000/svg">
 <defs>
-  <linearGradient id="wallet-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#203949"/><stop offset=".56" stop-color="#172b3b"/><stop offset="1" stop-color="#111c2b"/></linearGradient>
-  <linearGradient id="wallet-card" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#213b4b"/><stop offset="1" stop-color="#142535"/></linearGradient>
-  <linearGradient id="wallet-accent" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a6f5d3"/><stop offset="1" stop-color="#52d7aa"/></linearGradient>
-  <radialGradient id="wallet-glow"><stop offset="0" stop-color="#54d5ae" stop-opacity=".17"/><stop offset="1" stop-color="#54d5ae" stop-opacity="0"/></radialGradient>
+  <linearGradient id="wallet-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#321745"/><stop offset=".56" stop-color="#1b1228"/><stop offset="1" stop-color="#100b17"/></linearGradient>
+  <linearGradient id="wallet-card" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2a1738"/><stop offset="1" stop-color="#151020"/></linearGradient>
+  <linearGradient id="wallet-accent" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e79af7"/><stop offset="1" stop-color="#bd42e9"/></linearGradient>
+  <radialGradient id="wallet-glow"><stop offset="0" stop-color="#bd42e9" stop-opacity=".2"/><stop offset="1" stop-color="#bd42e9" stop-opacity="0"/></radialGradient>
   <linearGradient id="chip" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f3d18c"/><stop offset="1" stop-color="#c99e58"/></linearGradient>
 </defs>
-<rect width="${WIDTH}" height="${HEIGHT}" fill="#10222c"/>
-<circle cx="1080" cy="-12" r="260" fill="#264b48" opacity=".25"/>
-<circle cx="10" cy="600" r="190" fill="#394d79" opacity=".23"/>
+<rect width="${WIDTH}" height="${HEIGHT}" fill="#100b17"/>
+<circle cx="1080" cy="-12" r="260" fill="#53236a" opacity=".25"/>
+<circle cx="10" cy="600" r="190" fill="#39235c" opacity=".23"/>
 <rect x="66" y="46" width="1080" height="548" rx="34" fill="#080f19" opacity=".55"/>
-<rect x="54" y="38" width="1080" height="548" rx="34" fill="url(#wallet-card)" stroke="#42645d" stroke-width="2"/>
+<rect x="54" y="38" width="1080" height="548" rx="34" fill="url(#wallet-card)" stroke="#68427b" stroke-width="2"/>
 <rect x="56" y="40" width="1076" height="92" rx="32" fill="#ffffff" opacity=".035"/>
 <circle cx="1015" cy="136" r="240" fill="url(#wallet-glow)"/>
 <rect x="94" y="80" width="8" height="34" rx="4" fill="url(#wallet-accent)"/>
@@ -64,7 +64,7 @@ async function renderWalletBanner({
 <text x="1084" y="97" fill="#b6c7c8" font-family="Arial,Segoe UI,sans-serif" font-size="12px" font-weight="700" text-anchor="end">${escapeXml(String(platform || "").toUpperCase())}</text>
 <circle cx="1065" cy="92" r="5" fill="#73e3bb"/>
 <rect x="94" y="147" width="992" height="1" fill="#ffffff" opacity=".12"/>
-<circle cx="196" cy="263" r="77" fill="#12312f" stroke="#80e9c3" stroke-width="3"/>
+<circle cx="196" cy="263" r="77" fill="#251532" stroke="#c85ae8" stroke-width="3"/>
 <circle cx="196" cy="263" r="68" fill="#2a4653"/>
 <circle cx="196" cy="242" r="23" fill="#8ea5a9"/>
 <path d="M145 309c4-30 24-47 51-47s47 17 51 47c-13 16-30 24-51 24s-38-8-51-24Z" fill="#8ea5a9"/>
@@ -79,7 +79,7 @@ async function renderWalletBanner({
 <text x="145" y="392" fill="#9bb9b5" font-family="Arial,Segoe UI,sans-serif" font-size="14px" font-weight="800" letter-spacing="2">CARTEIRA DISPONÍVEL</text>
 <text x="145" y="460" fill="#f2f7f5" font-family="Arial,Segoe UI,sans-serif" font-size="${balanceFontSize}px" font-weight="800">${escapeXml(formattedBalance)}</text>
 <text x="149" y="489" fill="#81e7bf" font-family="Arial,Segoe UI,sans-serif" font-size="15px" font-weight="800" letter-spacing="3">SATCOINS</text>
-<rect x="650" y="365" width="420" height="132" rx="18" fill="#101d29" stroke="#42645d" stroke-width="1"/>
+<rect x="650" y="365" width="420" height="132" rx="18" fill="#140f1e" stroke="#68427b" stroke-width="1"/>
 <text x="680" y="397" fill="#9bb9b5" font-family="Arial,Segoe UI,sans-serif" font-size="14px" font-weight="800" letter-spacing="2">COFRE PROTEGIDO</text>
 <text x="680" y="450" fill="#f2f7f5" font-family="Arial,Segoe UI,sans-serif" font-size="${vaultFontSize}px" font-weight="800">${escapeXml(formattedVaultBalance)}</text>
 <text x="683" y="478" fill="#81e7bf" font-family="Arial,Segoe UI,sans-serif" font-size="12px" font-weight="800" letter-spacing="2">INUTILIZÁVEL ATÉ O SAQUE</text>
@@ -102,7 +102,7 @@ async function renderWalletBanner({
             .toBuffer();
         layers.push({ input: avatarBuffer, left: 124, top: 191 });
         layers.push({
-            input: Buffer.from('<svg width="156" height="156" xmlns="http://www.w3.org/2000/svg"><circle cx="78" cy="78" r="75" fill="none" stroke="#80e9c3" stroke-width="3"/></svg>'),
+            input: Buffer.from('<svg width="156" height="156" xmlns="http://www.w3.org/2000/svg"><circle cx="78" cy="78" r="75" fill="none" stroke="#c85ae8" stroke-width="3"/></svg>'),
             left: 118,
             top: 185
         });
@@ -113,7 +113,7 @@ async function renderWalletBanner({
             width: WIDTH,
             height: HEIGHT,
             channels: 4,
-            background: "#10222c"
+            background: "#100b17"
         }
     }).composite(layers).png().toBuffer();
 }

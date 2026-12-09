@@ -25,14 +25,18 @@ class CentralAccountsStore {
       await this._ensureDirForFile();
       await this._atomicWrite(JSON.stringify(this.data, null, 2));
     }
-    let removedRpgProfiles = false;
+    let removedLegacyData = false;
     for (const central of Object.values(this.data.centralAccounts)) {
       if (central && Object.prototype.hasOwnProperty.call(central, 'rpg')) {
         delete central.rpg;
-        removedRpgProfiles = true;
+        removedLegacyData = true;
+      }
+      if (central && Object.prototype.hasOwnProperty.call(central, 'nofap')) {
+        delete central.nofap;
+        removedLegacyData = true;
       }
     }
-    if (removedRpgProfiles) {
+    if (removedLegacyData) {
       this._markDirty();
       await this.saveNow();
     }
@@ -513,35 +517,12 @@ class CentralAccountsStore {
 
   async cleanupMergeCodes() { const now = Date.now(); let removed = 0; for (const [code, entry] of Object.entries(this.data.mergeCodes)) { if (new Date(entry.expiresAt).getTime() < now) { delete this.data.mergeCodes[code]; removed++; } } if (removed) this._markDirty(); return removed; }
 
-  getNofap(centralId) {
-    const central = this.getCentralById(centralId);
-    return central?.nofap || null;
-  }
-
-  async setNofap(centralId, nofapData) {
-    const central = this.getCentralById(centralId);
-    if (!central) throw new Error('central not found');
-    central.nofap = { ...(central.nofap || {}), ...(nofapData || {}) };
-    central.lastActivityAt = this._nowISO();
-    this._markDirty();
-    return central.nofap;
-  }
-
   async setLastInteraction(centralId, timestamp = null) {
     const central = this.getCentralById(centralId);
     if (!central) return null;
     const iso = timestamp ? new Date(timestamp).toISOString() : this._nowISO();
     central.lastInteractionAt = iso;
     central.lastActivityAt = iso;
-    this._markDirty();
-    return central;
-  }
-
-  async resetNofap(centralId) {
-    const central = this.getCentralById(centralId);
-    if (!central) throw new Error('central not found');
-    central.nofap = null;
-    central.lastActivityAt = this._nowISO();
     this._markDirty();
     return central;
   }

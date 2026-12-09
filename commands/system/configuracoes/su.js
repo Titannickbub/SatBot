@@ -149,8 +149,6 @@ Formato:
 */
 const { resolvePlatformProfile } = require("../../../functions/profiles");
 const suTokenCommand = require("./su-token");
-const nofapHelper = require("../../../functions/nofapHelper");
-const { ensureParticipant } = require("../../../functions/nofapGroupHelper");
 const maintenance = require("../../../functions/maintenanceHelper");
 
 const SUPPORT_OWNERS = Object.freeze([
@@ -197,8 +195,13 @@ const DESCRIPTION = `👑 Administra os Super Usuários (donos) com controle tot
 {prefix}su onlychats list
 {prefix}su onlychats add 123456789
 
-📅 8. Corrigir data do NoFap/Setembro:
-{prefix}su nofap @usuario 01/09/2026 12:00
+📋 8. Mostrar comandos incompatíveis no menu:
+{prefix}su mi on
+{prefix}su inc off
+{prefix}su mostrar_incompativeis off
+
+Por padrão o menu oculta comandos incompatíveis com a plataforma atual.
+Ative esta opção para exibir todos os comandos e seus indicadores de compatibilidade.
 
 🔄 9. Reiniciar o bot:
 {prefix}su restart
@@ -228,6 +231,8 @@ module.exports = {
         "{prefix}su suporte revogar",
         "{prefix}su whatsapp qr",
         "{prefix}su token discord TOKEN",
+        "{prefix}su mi on",
+        "{prefix}su mi off",
         "{prefix}su atualizar_chats confirmar",
         "{prefix}su restart"
     ],
@@ -357,6 +362,17 @@ module.exports = {
 
         }
 
+        if ([
+            "mostrar_incompativeis",
+            "mostrar_imcompativeis",
+            "mostrarincompativeis",
+            "mostrarimcompativeis",
+            "mi",
+            "inc"
+        ].includes(sub)) {
+            return await setIncompatibleMenuVisibility(message, args[1]);
+        }
+
         if (sub === "list") {
 
             return await listOwners(
@@ -371,10 +387,6 @@ module.exports = {
 
         if (sub === "whatsapp") {
             return await requestWhatsAppLogin(message, args.slice(1));
-        }
-
-        if (sub === "nofap") {
-            return await correctNofapDate(message, args.slice(1));
         }
 
         if (sub === "onlychats") {
@@ -528,6 +540,35 @@ function formatChatMaintenanceReport(report) {
     ].filter(Boolean).join("\n");
 }
 
+async function setIncompatibleMenuVisibility(message, value) {
+    const configFn = message.functions.config || require("../../../functions/config");
+    const action = String(value || "status").toLowerCase();
+    const current = configFn.getConfig().showIncompatibleMenuCommands === true;
+    if (["status", "estado"].includes(action)) {
+        return message.reply({
+            text: `📋 Comandos incompatíveis no menu: ${current ? "✅ Ativado" : "❌ Desativado"}.\nUso: ${message.prefix || "!"}su mi <on|off>`
+        });
+    }
+
+    const enabled = ["on", "ativar", "ligar", "sim"].includes(action)
+        ? true
+        : ["off", "desativar", "desligar", "nao", "não"].includes(action)
+            ? false
+            : null;
+    if (enabled === null) {
+        return message.reply({
+            text: `❌ Uso: ${message.prefix || "!"}su mi <on|off>`
+        });
+    }
+
+    configFn.setShowIncompatibleMenuCommands(enabled);
+    return message.reply({
+        text: enabled
+            ? "✅ O menu agora mostra comandos de todas as plataformas."
+            : "✅ O menu agora oculta comandos incompatíveis com a plataforma atual."
+    });
+}
+
 async function help(message) {
     const text = DESCRIPTION.replaceAll("{prefix}", message.prefix || "!");
     await message.reply({ text });
@@ -551,88 +592,6 @@ async function requestWhatsAppLogin(message, args) {
             : "✅ Login por número solicitado. Reiniciando; o código será enviado aqui."
     });
     setTimeout(() => process.exit(0), 1000);
-}
-
-async function correctNofapDate(message, args) {
-    if (!message.chatId || message.isPrivate) {
-        return message.reply({ text: "❌ Use este comando dentro do grupo/servidor do participante." });
-    }
-
-    const targetArg = String(args[0] || "").trim();
-    const dateArg = String(args[1] || "").trim();
-    const timeArg = String(args[2] || "00:00").trim();
-    const match = dateArg.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
-    const timeMatch = timeArg.match(/^([01]\d|2[0-3]):([0-5]\d)$/);
-
-    if (!targetArg || !match || !timeMatch) {
-        return message.reply({
-            text: `❌ Uso: ${message.prefix}su nofap <ID|@menção> <dd/mm/yyyy [hh:mm]>`
-        });
-    }
-
-    const [, day, month, year] = match;
-    const startedAt = new Date(`${year}-${month}-${day}T${timeMatch[1]}:${timeMatch[2]}:00.000Z`);
-    if (Number.isNaN(startedAt.getTime()) ||
-        startedAt.getUTCFullYear() !== Number(year) ||
-        startedAt.getUTCMonth() + 1 !== Number(month) ||
-        startedAt.getUTCDate() !== Number(day) ||
-        startedAt > new Date()) {
-        return message.reply({ text: "❌ Informe uma data passada e válida." });
-    }
-
-    const store = message.functions?.centralAccounts || global.centralAccounts;
-    if (!store || typeof store.getCentralById !== "function") {
-        return message.reply({ text: "❌ O módulo de contas centrais não está disponível." });
-    }
-
-    const targetId = targetArg.replace(/[<@!>]/g, "");
-    let central = store.getCentralById(targetId);
-    if (!central && Array.isArray(message.mentionedJids)) {
-        const mentionedId = String(message.mentionedJids[0] || "");
-        central = findCentralByPlatformId(store, message.platform, mentionedId);
-    }
-    if (!central) {
-        central = findCentralByPlatformId(store, message.platform, targetId);
-    }
-    if (!central) {
-        return message.reply({ text: "❌ Conta central do participante não encontrada." });
-    }
-
-    const isoDate = startedAt.toISOString();
-    await store.setNofap(central.id, {
-        startedAt: isoDate,
-        lastUpdatedAt: new Date().toISOString()
-    });
-    const status = nofapHelper.getNofapStatus(central.id);
-    const participant = ensureParticipant(message.platform, message.chatId, central.id, {
-        name: central.name || central.username || "Usuário",
-        platform: message.platform,
-        platformId: targetId,
-        joinedAt: isoDate,
-        startedAt: isoDate,
-        lastInteraction: new Date().toISOString(),
-        active: true
-    });
-
-    return message.reply({
-        text: [
-            "✅ Data do NoFap/Setembro corrigida.",
-            `👤 Participante: ${participant?.name || "usuário"}`,
-            `📅 Início ajustado para: ${startedAt.toLocaleString("pt-BR", { timeZone: "UTC" })}`,
-            `⏳ Sequência atual: ${status.currentDays} dias`
-        ].join("\n")
-    });
-}
-
-function findCentralByPlatformId(store, platform, platformId) {
-    const target = String(platformId || "");
-    if (!target) return null;
-    const accounts = store.data?.centralAccounts || {};
-    return Object.values(accounts).find((central) =>
-        central.platformAccounts?.some((account) =>
-            account.platform === platform && String(account.platformId) === target
-        )
-    ) || null;
 }
 
 async function listOwners(

@@ -20,8 +20,7 @@ function createLocalPanelData() {
     localProfile: {
       xp: { available: false },
       activity: { available: false },
-      marriages: [],
-      september: null
+      marriages: []
     },
     communityVip: {
       active: false,
@@ -47,6 +46,31 @@ test("offline member panel shows saved data and keeps the local superuser link",
   assert.match(html, /\/tarefas-economia\?plataforma=whatsapp/);
   assert.match(html, /Loja &amp; tarefas/);
   assert.doesNotMatch(html, /\/painel-admin\?plataforma=whatsapp/);
+});
+
+test("local profile and bank headers retain selected background and outline cosmetics", () => {
+  const profileBackground = Object.keys(economy.PROFILE_BACKGROUNDS)[0];
+  const profileOutline = Object.keys(economy.PROFILE_OUTLINES)[0];
+  assert.ok(profileBackground);
+  assert.ok(profileOutline);
+  const data = {
+    ...createLocalPanelData(),
+    profileBackground,
+    profileOutline
+  };
+
+  const profileHtml = webServer.renderLocalAccount(data);
+  assert.match(profileHtml, /<body class="profile-themed-background profile-outline" data-profile-background="true">/);
+  assert.match(profileHtml, /<header class="local-hero profile-themed-background profile-outline">/);
+
+  const bankHtml = webServer.renderLocalBank({
+    ...data,
+    economyEnabled: false,
+    dailyProfits: null,
+    dailyProfitTotal: 0
+  });
+  assert.match(bankHtml, /<body class="profile-themed-background profile-outline" data-profile-background="true">/);
+  assert.match(bankHtml, /<header class="local-hero profile-themed-background profile-outline">/);
 });
 
 test("economy task page shows tasks, casino betting, and resumable circular cooldown", () => {

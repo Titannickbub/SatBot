@@ -15,8 +15,6 @@ const webEconomyTaskCommands = Object.freeze({
 });
 const xp = require("./xp");
 const centralAccounts = require("./centralAccounts");
-const nofapHelper = require("./nofapHelper");
-const nofapGroupHelper = require("./nofapGroupHelper");
 const vipHelper = require("./vipHelper");
 const communityVipService = require("./communityVip");
 const marriage = require("./marriageService");
@@ -65,6 +63,7 @@ const whatsappConnection = require("./whatsappConnection");
 const profileAvatarCache = require("./profileAvatarCache");
 
 const DEFAULT_PORT = 32013;
+const FAVICON_PATH = path.join(__dirname, "..", "assets", "satbot-favicon.png");
 const activeEconomyTaskExecutions = new Map();
 const WEB_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 const REMEMBERED_WEB_SESSION_TTL_DAYS = 30;
@@ -153,8 +152,43 @@ const SILENT_SUCCESS_PATHS = new Set([
   "/avatar",
   "/sinal.mp3",
   "/sinal2.mp3",
-  "/favicon.ico"
+  "/favicon.ico",
+  "/favicon.png"
 ]);
+
+const DEFAULT_BRAND_STYLES = `<meta name="theme-color" content="#100817"><link rel="icon" type="image/png" href="/favicon.png"><style id="satbot-default-brand-theme">
+:root{--satbot-accent:#cf4cf2;--satbot-accent-alt:#a43bc7;--line:#482b59;--accent:#cf4cf2}
+body:not([style]):not([data-profile-background]){background:radial-gradient(ellipse at 50% 0,#2b153d 0,transparent 48%),linear-gradient(155deg,#100b17,#09070e 72%,#110918)!important}
+.card:not(.profile-themed-background):not(.profile-outline):not(.profile-circle):not([style]){border-color:#482b59!important;background:linear-gradient(145deg,#21162c,#130e1a)!important}
+.card:not(.profile-themed-background):not(.profile-outline):not(.profile-circle):not([style]) .grid article{border-color:#482b59!important;background:#1a1223!important}
+.panel:not([style]):not(.profile-themed-background):not(.profile-outline),.hero:not([style]):not(.profile-themed-background):not(.profile-outline),.feature:not([style]):not(.profile-themed-background):not(.profile-outline),.release-card:not([style]):not(.profile-themed-background):not(.profile-outline),.summary-card:not([style]):not(.profile-themed-background):not(.profile-outline),.bubble-card:not([style]):not(.profile-themed-background):not(.profile-outline),.release-hero:not([style]):not(.profile-themed-background):not(.profile-outline),.tasks-hero:not([style]):not(.profile-themed-background):not(.profile-outline),.local-hero:not([style]):not(.profile-themed-background):not(.profile-outline){border-color:#482b59!important;background:linear-gradient(145deg,#21162c,#130e1a)!important}
+.brand-mark,.orbit-core{background:linear-gradient(135deg,#d34df0,#a43bc7)!important;box-shadow:0 10px 28px #bd42f044!important}
+.primary,.button.primary,.task-button,.task-result-continue,.tab[aria-selected="true"],.nav-pill.active{border-color:#ce4bec!important;background:linear-gradient(120deg,#c744e8,#a43bc7)!important;color:#fff!important}
+.button:hover{border-color:#d34df0!important;background-color:#d34df018!important}
+:focus-visible{outline-color:#d45af2!important}
+.eyebrow,.release-eyebrow,.top-link,.back,.nav-pill,.bubble-open{color:#db83f2!important}
+.eyebrow:before{background:#d34df0!important;box-shadow:0 0 13px #d34df0!important}
+.hero h1 span{color:#d779ee!important}
+.orbit{background:radial-gradient(circle,#d34df027 0,#a43bc718 48%,transparent 70%)!important;box-shadow:0 0 80px #bd42f022!important}
+.orbit-chip{border-color:#754a8d!important;background:#21162c!important;color:#edd4f5!important}
+.feature-icon{border-color:#d34df044!important;background:#d34df01a!important;color:#edb9f4!important}
+dialog{border-color:#68427b!important;background:linear-gradient(145deg,#2a1738,#130e1a)!important}
+input:not([type="checkbox"]){border-color:#553c66!important;background:#130e1a!important}
+input:focus{border-color:#d34df0!important;box-shadow:0 0 0 3px #d34df025!important}
+.remember-row input{accent-color:#cf4cf2!important}
+.help-copy code{background:#130e1a!important;color:#edb9f4!important}
+a:not(.button):not(.nav-pill):not(.group-action-button):hover{color:#e184fa!important}
+.card:not(.profile-themed-background):not(.profile-outline):not(.profile-circle):not([style]) .brand{color:#d34df0!important}
+.card:not(.profile-themed-background):not(.profile-outline):not(.profile-circle):not([style]) .avatar{background:linear-gradient(135deg,#d34df0,#a43bc7)!important}
+.rank-row:not([style]){border-color:#482b59!important;background:#1a1223!important}
+.rank-row:not([style]):hover,.rank-row:not([style]):focus-visible{border-color:#d34df0!important}
+.rank-row:not([style]) strong{color:#d26aef!important}
+.rank-avatar:not(.has-circle){background:#21162c!important}
+</style>`;
+
+function injectDefaultBrandStyles(html) {
+  return html.replace(/<\/head>/i, `${DEFAULT_BRAND_STYLES}</head>`);
+}
 
 function defaultWebResultLabel(statusCode) {
   if (statusCode >= 500) return "erro";
@@ -2915,23 +2949,7 @@ async function getLocalAccountData(central, platform, groupId, { allowOffline = 
         files: profile.activity.files,
         position: profile.activity.position
       },
-      marriages: profile.marriages,
-      september: (() => {
-        const challenge = groupSettings.loadSettings(platform, groupId, "group")
-          .settings?.setembroNofap;
-        const participant = challenge?.participants?.[central.id];
-        if (!challenge || challenge.enabled === false) return null;
-        return {
-          year: Number(challenge.year) || new Date().getFullYear(),
-          participant: participant ? {
-            active: participant.active !== false,
-            currentDays: profile.nofap.currentDays,
-            title: profile.nofap.title,
-            recordDays: profile.nofap.recordDays,
-            resetCount: Number(participant.resetCount) || 0
-          } : null
-        };
-      })()
+      marriages: profile.marriages
     }
   };
 }
@@ -3565,6 +3583,12 @@ function renderEconomyTasks(data) {
 function renderLocalAccount(data) {
   const safeBotName = escapeHtml(config.getBotName());
   const cosmeticThemeStyles = getCosmeticPanelStyles(data.profileBackground, "local", data.profileOutline);
+  const hasProfileBackground = Boolean(economy.PROFILE_BACKGROUNDS[data.profileBackground]);
+  const hasProfileOutline = Boolean(economy.PROFILE_OUTLINES[data.profileOutline]);
+  const profileThemeClasses = [
+    hasProfileBackground ? "profile-themed-background" : "",
+    hasProfileOutline ? "profile-outline" : ""
+  ].filter(Boolean).join(" ");
   const profileCircle = economy.PROFILE_CIRCLES[data.profileCircle] || null;
   const avatarFrameClasses = [
     "local-avatar-frame",
@@ -3578,6 +3602,8 @@ function renderLocalAccount(data) {
     ? `<span class="local-avatar-frost-marks" aria-hidden="true">${["top", "upper-right", "right", "lower-right", "bottom", "lower-left", "left", "upper-left"].map(position => `<span class="local-avatar-frost-mark local-avatar-frost-${position}">❄</span>`).join("")}</span>`
     : "";
   const pageClass = data.profileEffect ? "profile-frozen" : "";
+  const bodyClasses = [pageClass, profileThemeClasses].filter(Boolean).join(" ");
+  const localHeroClasses = ["local-hero", profileThemeClasses].filter(Boolean).join(" ");
   const groupType = data.platform === "discord" ? "Servidor" : "Grupo";
   const currency = amount => economy.formatMoney(Number(amount) || 0);
   const accountStats = `<div class="local-stats">
@@ -3603,20 +3629,8 @@ function renderLocalAccount(data) {
     const partner = item.selfMarriage ? "consigo mesmo(a)" : item.partnerName || "parceiro(a)";
     return `<article class="local-stat"><small>Casamento</small><strong>${escapeHtml(partner)}</strong><span>Há ${escapeHtml(item.duration)} · desde ${escapeHtml(new Date(item.marriedAt).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }))}</span></article>`;
   });
-  if (data.localProfile.september) {
-    const participant = data.localProfile.september.participant;
-    const status = !participant
-      ? "Você ainda não entrou"
-      : participant.active
-        ? `${participant.currentDays} dias · ${participant.title}`
-        : "Você saiu do desafio";
-    const details = participant
-      ? `Desafio ${data.localProfile.september.year} · Recorde: ${participant.recordDays} dias · Resets no grupo: ${participant.resetCount}`
-      : `Desafio ${data.localProfile.september.year} · Use ${config.getPrefix()}setembro entrar no grupo para participar`;
-    marriageCards.push(`<article class="local-stat"><small>Setembro · desafio deste grupo</small><strong>${escapeHtml(status)}</strong><span>${escapeHtml(details)}</span></article>`);
-  }
   const localProfileSection = localProfileCards.length || marriageCards.length
-    ? `<section class="local-panel"><h2>Seu perfil neste grupo</h2><p class="muted">Dados locais de experiência e atividade${marriageCards.length ? ", além dos recursos pessoais disponíveis" : ""}.</p><div class="local-stats">${localProfileCards.join("")}${marriageCards.join("")}</div></section>`
+    ? `<section class="local-panel"><h2>Seu perfil neste grupo</h2><p class="muted">Dados locais de experiência, atividade e relacionamentos.</p><div class="local-stats">${localProfileCards.join("")}${marriageCards.join("")}</div></section>`
     : "";
   const communityVipStatus = !data.communityVip.active
     ? "Sem VIP local"
@@ -3746,9 +3760,9 @@ function renderLocalAccount(data) {
     @media(max-width:640px){.local-hero{align-items:flex-start;flex-direction:column}.local-hero-main{align-items:flex-start}.local-hero-actions{width:100%}.local-hero-action-links{width:100%}.admin-panel-button{width:100%}.local-vip-overview{align-items:flex-start;flex-wrap:wrap}.local-vip-overview-info{min-width:calc(100% - 55px)}.local-vip-overview a{margin-left:38px}}
     @media(max-width:480px){.local-page{padding:20px 0 38px}.local-hero{padding:20px}.local-avatar-frame{width:68px;height:68px;border-radius:21px}.local-avatar{width:56px;height:56px;border-radius:12px}.local-panel{padding:18px}.local-stats{grid-template-columns:1fr}.daily-list{grid-template-columns:1fr}}
     ${cosmeticThemeStyles}
-  </style></head><body class="${pageClass}"><main class="local-page">
+  </style></head><body class="${bodyClasses}"${hasProfileBackground ? ' data-profile-background="true"' : ""}><main class="local-page">
     <nav class="local-topbar"><a href="/dashboard">← Conta Central</a><span>${safeBotName} · Painel local</span></nav>
-    <header class="local-hero"><div class="local-hero-main"><span class="${avatarFrameClasses}" ${avatarFrameStyle}><img class="local-avatar" src="${escapeHtml(data.avatarUrl || "/semfoto.jpg")}" alt="Foto de perfil de ${escapeHtml(data.userName)}" onerror="this.onerror=null;this.src='/semfoto.jpg'">${avatarFrostMarks}</span><div><div class="eyebrow">Painel da conta local</div><h1>${escapeHtml(data.userName)}</h1><p>${groupType}: ${escapeHtml(data.groupName)} · ${escapeHtml(data.platform)}</p></div></div>${data.canManage || data.isSuperUser ? `<div class="local-hero-actions"><div class="local-hero-action-links">${adminPanelLink}${superUserLink}</div></div>` : ""}</header>
+    <header class="${localHeroClasses}"><div class="local-hero-main"><span class="${avatarFrameClasses}" ${avatarFrameStyle}><img class="local-avatar" src="${escapeHtml(data.avatarUrl || "/semfoto.jpg")}" alt="Foto de perfil de ${escapeHtml(data.userName)}" onerror="this.onerror=null;this.src='/semfoto.jpg'">${avatarFrostMarks}</span><div><div class="eyebrow">Painel da conta local</div><h1>${escapeHtml(data.userName)}</h1><p>${groupType}: ${escapeHtml(data.groupName)} · ${escapeHtml(data.platform)}</p></div></div>${data.canManage || data.isSuperUser ? `<div class="local-hero-actions"><div class="local-hero-action-links">${adminPanelLink}${superUserLink}</div></div>` : ""}</header>
     ${offlineNotice}
     <aside class="local-vip-overview" aria-label="Status do VIP local"><span class="local-vip-overview-icon" aria-hidden="true">👑</span><div class="local-vip-overview-info"><small>VIP local neste ${groupType.toLowerCase()}</small><strong>${communityVipStatus}</strong></div><a href="#localVipSection">Ver benefícios e ofertas</a></aside>
     <section class="local-section" aria-labelledby="displaySectionTitle">
@@ -3816,6 +3830,13 @@ function renderLocalBank(data) {
   const currency = amount => economy.formatMoney(Number(amount) || 0);
   const profileLink = `/painel-local?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}`;
   const cosmeticThemeStyles = getCosmeticPanelStyles(data.profileBackground, "local", data.profileOutline);
+  const hasProfileBackground = Boolean(economy.PROFILE_BACKGROUNDS[data.profileBackground]);
+  const hasProfileOutline = Boolean(economy.PROFILE_OUTLINES[data.profileOutline]);
+  const profileThemeClasses = [
+    hasProfileBackground ? "profile-themed-background" : "",
+    hasProfileOutline ? "profile-outline" : ""
+  ].filter(Boolean).join(" ");
+  const localHeroClasses = ["local-hero", profileThemeClasses].filter(Boolean).join(" ");
   const profitLabels = [
     ["resgate", "Resgate diário"], ["trabalho", "Trabalho"], ["pesca", "Pesca"],
     ["mineracao", "Mineração"], ["cassino", "Cassino"],
@@ -3893,9 +3914,9 @@ function renderLocalBank(data) {
     .bank-back{display:inline-flex;margin-top:18px;color:#b9c6ff;text-decoration:none;font-size:13px;font-weight:700}
     ${cosmeticThemeStyles}
     @media(max-width:640px){.local-page{padding:20px 0 38px}.bank-balances{grid-template-columns:1fr}.bank-transactions{grid-template-columns:1fr}.local-hero{padding:18px}.local-panel{padding:17px}}
-  </style></head><body><main class="local-page">
+  </style></head><body class="${profileThemeClasses}"${hasProfileBackground ? ' data-profile-background="true"' : ""}><main class="local-page">
     <nav class="local-topbar"><a href="${profileLink}">← Voltar ao perfil</a><span>${safeBotName} · Banco local</span></nav>
-    <header class="local-hero"><span class="local-avatar-frame"><img class="local-avatar" src="${escapeHtml(data.avatarUrl || "/semfoto.jpg")}" alt="Foto de perfil de ${escapeHtml(data.userName)}" onerror="this.onerror=null;this.src='/semfoto.jpg'"></span><div><div class="bank-eyebrow">Banco SatCoins</div><h1>Olá, ${escapeHtml(data.userName)}</h1><p>${groupType}: ${escapeHtml(data.groupName)} · ${escapeHtml(data.platform)}</p></div></header>
+    <header class="${localHeroClasses}"><span class="local-avatar-frame"><img class="local-avatar" src="${escapeHtml(data.avatarUrl || "/semfoto.jpg")}" alt="Foto de perfil de ${escapeHtml(data.userName)}" onerror="this.onerror=null;this.src='/semfoto.jpg'"></span><div><div class="bank-eyebrow">Banco SatCoins</div><h1>Olá, ${escapeHtml(data.userName)}</h1><p>${groupType}: ${escapeHtml(data.groupName)} · ${escapeHtml(data.platform)}</p></div></header>
     ${offlineNotice}
     <section class="bank-balances" aria-label="Saldos da conta">
       <article class="local-stat"><small>Carteira</small><strong id="bankWalletBalance">${currency(data.account.balance)}</strong><span>Disponível para usar</span></article>
@@ -5221,8 +5242,8 @@ function getCosmeticPanelStyles(backgroundKey, panelType, outlineKey) {
   const background = economy.PROFILE_BACKGROUNDS[backgroundKey];
   const outline = economy.PROFILE_OUTLINES[outlineKey];
   if (!background && !outline) return "";
-  const [start, middle, end] = background?.stops || ["#27365d", "#111827", "#090b10"];
-  const accent = background?.accent || "#7ea7ff";
+  const [start, middle, end] = background?.stops || ["#421c5a", "#1a1223", "#09070f"];
+  const accent = background?.accent || "#cf4cf2";
   const borderColor = outline?.color || accent;
   const rainbowGradient = "linear-gradient(110deg,#ff1744,#ff9100,#ffea00,#00e676,#00b0ff,#651fff,#ff1744)";
   const rainbowAnimation = background?.rainbow || outline?.rainbow
@@ -7790,9 +7811,6 @@ async function readProfile(url, { allowEmpty = false } = {}) {
   const activityResult = activity.ranking(message);
   const activityUser = activityResult?.users?.find(user => String(user.userId) === String(userId)) || null;
   const central = centralAccounts.findByPlatform(platform, userId);
-  const nofap = central
-    ? nofapHelper.getNofapStatus(central.id)
-    : { active: false, currentDays: 0, recordDays: 0, totalResets: 0, title: "🌱 Iniciante" };
   const marriageStatuses = marriage.getMarriages(message, userId).map(currentMarriage => ({
     ...currentMarriage,
     duration: marriage.formatDuration(currentMarriage.marriedAt)
@@ -7853,7 +7871,6 @@ async function readProfile(url, { allowEmpty = false } = {}) {
       permanent: Boolean(communityVipMember?.permanent),
       expiresAt: communityVipMember?.expiresAt || null
     },
-    nofap,
     marriage: marriageStatus,
     marriages: marriageStatuses
   };
@@ -8253,7 +8270,6 @@ function renderHome(botName, central = null, loginError = "", hasSession = Boole
   const safeBotName = escapeHtml(botName);
   if (central) {
     const vipHelper = require("./vipHelper");
-    const nofapStatus = nofapHelper.getNofapStatus(central.id);
     const vipStatus = vipHelper.getVipStatus(central.id);
     const vipLabel = vipStatus.permanent
       ? "Permanente"
@@ -8350,12 +8366,6 @@ function renderHome(botName, central = null, loginError = "", hasSession = Boole
     .vip-mark{display:grid;place-items:center;width:48px;height:48px;margin-bottom:18px;border:1px solid #f6c46a35;border-radius:15px;background:#f6c46a12;color:#ffd37f;font-size:23px}
     .vip-status{margin-top:18px;color:#e6c77f;font-size:21px;font-weight:800}
     .vip-note{margin-top:7px;color:var(--muted);font-size:12px;line-height:1.6}
-    .nofap-overview{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:16px;margin-top:16px;padding:20px;border:1px solid #67d9ad30;border-radius:18px;background:radial-gradient(ellipse at top right,#43c99014,transparent 55%),linear-gradient(145deg,#171d2b,#131925)}
-    .nofap-overview .vip-mark{margin:0;border-color:#67d9ad35;background:#43c99012;color:#8df0bf}
-    .nofap-overview h2{margin:0;font-size:16px}
-    .nofap-overview p{margin:5px 0 0;color:var(--muted);font-size:12px;line-height:1.5}
-    .nofap-overview strong{color:#9cf0cf;font-size:18px;text-align:right}
-    .nofap-overview small{display:block;margin-top:5px;color:var(--muted);font-size:11px;font-weight:500}
     .account-menu{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
     .account-action{display:flex;min-height:130px;flex-direction:column;align-items:flex-start;text-align:left;gap:10px;padding:18px;border:1px solid var(--line);border-radius:16px;background:linear-gradient(145deg,#171d2b,#131925);color:var(--text);cursor:pointer;transition:transform .18s ease,border-color .18s ease}
     .account-action:hover{transform:translateY(-2px);border-color:#8599ff88}
@@ -8394,7 +8404,6 @@ function renderHome(botName, central = null, loginError = "", hasSession = Boole
     .password-recovery p{color:var(--muted);font-size:12px;line-height:1.7}
     footer{display:flex;justify-content:space-between;gap:12px;margin-top:28px;color:#71809d;font-size:12px}
     @media(max-width:720px){.dashboard{padding:22px 0 38px}.welcome{padding:26px}.stats{grid-template-columns:1fr}.account-layout{grid-template-columns:1fr}.account-menu{grid-template-columns:1fr}.account-action{min-height:0}.topbar{align-items:flex-start}.top-actions{gap:7px}.secure-badge{display:none}}
-    @media(max-width:480px){.nofap-overview{grid-template-columns:auto 1fr}.nofap-overview strong{grid-column:2;text-align:left}}
     @media(max-width:420px){body{padding:0 18px}.topbar{padding-bottom:18px}.brand-mark{width:38px;height:38px}.top-actions{gap:6px}.button{padding:9px 11px;font-size:12px}.welcome{padding:23px 20px}.platform-card .connected{font-size:0}.platform-card .connected:before,.platform-card .platform-status:before{width:8px;height:8px}}
   </style>
 </head>
@@ -8425,11 +8434,6 @@ function renderHome(botName, central = null, loginError = "", hasSession = Boole
           <div><span class="vip-mark" aria-hidden="true">✧</span><h2>Benefício VIP</h2><p class="panel-intro">Seu status atual no SatBot.</p></div>
           <div><div class="vip-status">${escapeHtml(vipLabel)}</div><p class="vip-note">Os benefícios da Conta Central acompanham você nas plataformas conectadas.</p></div>
         </article>
-    </section>
-    <section class="nofap-overview" aria-label="Seu status pessoal NoFap">
-      <span class="vip-mark" aria-hidden="true">✦</span>
-      <div><h2>Seu NoFap</h2><p>Contagem pessoal da Conta Central, válida em todas as plataformas.</p></div>
-      <strong>${nofapStatus.active ? `${nofapStatus.currentDays} dias · ${escapeHtml(nofapStatus.title)}` : "Não iniciado"}<small>Recorde pessoal: ${nofapStatus.recordDays} dias · Resets: ${nofapStatus.totalResets}</small><small>${nofapStatus.startedAt ? `Iniciado em: ${formatDate(nofapStatus.startedAt)}` : "Sem sequência ativa"}${nofapStatus.lastResetAt ? ` · Último reset: ${formatDate(nofapStatus.lastResetAt)}` : ""}</small></strong>
     </section>
     <div class="section-heading"><div><h2>Gerenciar Conta Central</h2><p>Altere seus dados e conecte outras contas.</p></div></div>
     <section class="account-menu" aria-label="Opções da Conta Central">
@@ -8801,9 +8805,6 @@ function renderProfile(profile) {
   const economyPosition = profile.economy.position ? `#${profile.economy.position}` : "Não classificado";
   const xpPosition = profile.xp.position ? `#${profile.xp.position}` : "Não classificado";
   const activityPosition = profile.activity.position ? `#${profile.activity.position}` : "Não classificado";
-  const nofapText = profile.nofap.active
-    ? `${profile.nofap.currentDays} dias • ${profile.nofap.title}`
-    : "Inativo";
   const marriages = Array.isArray(profile.marriages) && profile.marriages.length
     ? profile.marriages
     : profile.marriage ? [profile.marriage] : [];
@@ -8910,7 +8911,6 @@ function renderProfile(profile) {
       <article><div class="label">XP</div><div class="value">${profile.xp.value}</div><div class="meta">Posição no XP: ${xpPosition}</div></article>
       <article><div class="label">ATIVIDADE</div><div class="value">${profile.activity.total}</div><div class="meta">Posição na atividade: ${activityPosition}<br>💬 ${profile.activity.messages} • ⚙️ ${profile.activity.commands} • 🎨 ${profile.activity.stickers} • 📎 ${profile.activity.files}</div></article>
       <article><div class="label">NÍVEL XP</div><div class="value">${profile.xp.level}</div><div class="meta">Ranking de experiência</div></article>
-      <article><div class="label">NOFAP</div><div class="value small">${escapeHtml(nofapText)}</div><div class="meta">Recorde: ${profile.nofap.recordDays || 0} dias • Resets: ${profile.nofap.totalResets || 0}</div></article>
       <article><div class="label">CASAMENTO</div><div class="value small">${escapeHtml(marriageText)}</div><div class="meta">${escapeHtml(marriageMeta)}</div></article>
     </section>
     <footer>Perfil local do grupo/servidor • ${escapeHtml(botName)}</footer>
@@ -9203,6 +9203,14 @@ function start(options = {}) {
       requestUrl = new URL("/", `http://${request.headers.host || "localhost"}`);
     }
 
+    const originalEnd = response.end.bind(response);
+    response.end = (...args) => {
+      if (typeof args[0] === "string" && /<html\b/i.test(args[0]) && /<head\b/i.test(args[0])) {
+        args[0] = injectDefaultBrandStyles(args[0]);
+      }
+      return originalEnd(...args);
+    };
+
     const webLog = {
       startedAt: Date.now(),
       method: request.method || "GET",
@@ -9226,6 +9234,24 @@ function start(options = {}) {
     response.on("finish", () => emitWebAccessLog(webLog, response.statusCode));
 
     try {
+
+    if (request.method === "GET" &&
+        (requestUrl.pathname === "/favicon.png" || requestUrl.pathname === "/favicon.ico")) {
+      try {
+        const favicon = fs.readFileSync(FAVICON_PATH);
+        response.writeHead(200, {
+          "Content-Type": "image/png",
+          "Content-Length": favicon.length,
+          "Cache-Control": "public, max-age=86400",
+          "X-Content-Type-Options": "nosniff"
+        });
+        response.end(favicon);
+      } catch (error) {
+        console.error("[WEB] Falha ao carregar o favicon do SatBot:", error.message || error);
+        sendJson(response, 500, { error: "Não foi possível carregar o ícone do site." });
+      }
+      return;
+    }
 
     if (request.method === "GET" && requestUrl.pathname === "/api/ping") {
       const uptimeSeconds = Math.floor(process.uptime());
@@ -9398,7 +9424,6 @@ function start(options = {}) {
 
       try {
         const vipStatus = vipHelper.getVipStatus(central.id);
-        const nofapStatus = nofapHelper.getNofapStatus(central.id);
         sendJson(response, 200, {
           account: {
             id: central.id,
@@ -9419,8 +9444,7 @@ function start(options = {}) {
               startedAt: vipStatus.startedAt,
               expiresAt: vipStatus.expiresAt,
               remainingText: vipStatus.remainingText
-            },
-            nofap: nofapStatus
+            }
           }
         });
       } catch (error) {
@@ -12138,14 +12162,6 @@ function start(options = {}) {
         const activityData = activity.ranking(message);
         const activityUser = activityData?.users?.find(user => String(user.userId) === data.platformId);
         const activityEnabled = activityData?.enabled === true;
-        const challenge = data.localProfile.september;
-        const participant = challenge?.participant;
-        let nofapPosition = null;
-        if (challenge && participant?.active) {
-          nofapPosition = nofapGroupHelper.getGroupRankings(platform, groupId)
-            .find(member => String(member.centralId) === central.id)?.position || null;
-        }
-
         let groupType = platform === "discord" ? "server" : "group";
         if (platform === "telegram") {
           const bot = global.telegramBot;
@@ -12282,13 +12298,6 @@ function start(options = {}) {
             }))
           },
           permissions: { canManageVip: data.canManageVip },
-          nofap: {
-            enabled: Boolean(challenge),
-            active: Boolean(challenge && participant?.active),
-            currentDays: challenge && participant?.active ? participant.currentDays : 0,
-            resets: challenge && participant?.active ? participant.resetCount : 0,
-            position: challenge && participant?.active ? nofapPosition : null
-          },
           cosmetics
         });
       } catch (error) {

@@ -87,15 +87,6 @@ Exemplo de resposta (HTTP 200)
       "startedAt": "2026-11-01T18:20:00.000Z",
       "expiresAt": "2026-11-17T23:20:00.000Z",
       "remainingText": "5 dias, 2 horas (expira em 17/11/2026 20:20)"
-    },
-    "nofap": {
-      "active": true,
-      "startedAt": "2026-11-05T18:20:00.000Z",
-      "currentDays": 7,
-      "recordDays": 12,
-      "totalResets": 2,
-      "lastResetAt": "2026-11-05T18:20:00.000Z",
-      "title": "🌱 Iniciante"
     }
   }
 }
@@ -114,9 +105,6 @@ Campos retornados
 - vip: active indica se o VIP está ativo; permanent informa se é permanente.
   startedAt e expiresAt são datas ISO 8601 ou null; remainingText é um texto
   pronto para exibição.
-- nofap: situação pessoal, início da sequência, dias atuais, recorde, resets,
-  último reset e título. Sem sequência, active é false, startedAt e lastResetAt
-  podem ser null e os contadores são 0.
 
 Sem sessão válida, a rota responde HTTP 401:
 {"error":"Sua sessão expirou. Entre novamente para continuar."}
@@ -224,13 +212,6 @@ Exemplo de resposta (HTTP 200)
   "permissions": {
     "canManageVip": false
   },
-  "nofap": {
-    "enabled": true,
-    "active": true,
-    "currentDays": 12,
-    "resets": 2,
-    "position": 4
-  },
   "cosmetics": {
     "enabled": true,
     "applied": true,
@@ -282,11 +263,6 @@ Dados e renderização
 - permissions.canManageVip informa se a conta vinculada tem permissão para
   gerenciar o VIP local: Gerenciar Servidor ou Gerenciar Cargos no Discord,
   administrador no Telegram e administrador do grupo no WhatsApp.
-- nofap representa o desafio NoFap do grupo. enabled indica que o desafio está
-  configurado e ativo; active indica que o usuário participa. currentDays é a
-  sequência pessoal atual, resets é a contagem de resets no desafio e
-  position é sua colocação. Sem desafio ou participação, dias e resets são 0
-  e position é null.
 - cosmetics.enabled indica que os metadados de cosméticos estão disponíveis;
   applied informa se há algum item aplicado. Itens sem seleção são null.
   Use background.stops e accent para compor o gradiente; se rainbow for true,

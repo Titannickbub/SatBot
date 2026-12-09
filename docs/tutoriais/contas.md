@@ -37,10 +37,10 @@ em texto, use `!perfil_text`.
 
 ### `!perfil_text` — perfil em texto
 
-Mostra o perfil em texto, acompanhado da foto quando disponível. Pode incluir
-nome, ID, saldos da carteira e do cofre, atividade, XP e nível e status do
-NoFap. A disponibilidade de cada informação depende dos sistemas configurados
-no chat.
+Mostra o perfil em blocos, acompanhado da foto quando disponível: identificação
+(nome, ID e grupo), economia (carteira, cofre e rank), progresso (XP, nível e
+rank), atividade e rank, casamentos, VIP local e cosméticos. Sistemas
+desativados ou sem dados são identificados no próprio perfil.
 
 ```text
 !perfil_text
@@ -131,10 +131,12 @@ Alias: `!centralnome`.
 
 Use duas etapas. Gere um código na conta/plataforma que deseja vincular; em
 seguida, na outra conta/plataforma, use o código para confirmar a união.
-O código é temporário, de uso único e expira após 24 horas.
+O código é temporário, de uso único e expira após 24 horas. Execute os dois
+passos no privado do bot. O comando pode ser usado mesmo com Anti-PV e
+OnlyChats ativos, mas continua bloqueado fora do privado.
 
 ```text
-!unir_contas codigo
+!unir_contas código
 ```
 
 O bot retorna o código. Na outra plataforma, confirme:

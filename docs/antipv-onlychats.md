@@ -171,6 +171,9 @@ opcionalmente, um nome para facilitar a identificação na lista:
 !onlychats add server <ID> <nome>
 ```
 
+IDs já cadastrados são atualizados em vez de duplicados. Entradas repetidas
+salvas anteriormente são removidas automaticamente ao carregar a configuração.
+
 Veja os itens cadastrados com `!onlychats list`. Para remover um item, use o
 tipo e o ID (ou, no caso de comandos, o nome):
 

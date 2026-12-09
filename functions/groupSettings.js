@@ -12,6 +12,42 @@ function ensureDirectoryExistence() {
     }
 }
 
+function removeRetiredChallengeData(value) {
+    if (!value || typeof value !== "object") return false;
+    let changed = false;
+    if (Array.isArray(value)) {
+        for (const item of value) {
+            if (removeRetiredChallengeData(item)) changed = true;
+        }
+        return changed;
+    }
+
+    for (const key of Object.keys(value)) {
+        if (/nofap/i.test(key)) {
+            delete value[key];
+            changed = true;
+        } else if (removeRetiredChallengeData(value[key])) {
+            changed = true;
+        }
+    }
+    return changed;
+}
+
+function purgeRetiredChallengeData() {
+    ensureDirectoryExistence();
+    for (const filename of fs.readdirSync(groupsDir).filter(file => file.endsWith(".json"))) {
+        const filePath = path.join(groupsDir, filename);
+        try {
+            const data = JSON.parse(fs.readFileSync(filePath, "utf8"));
+            if (removeRetiredChallengeData(data)) {
+                fs.writeFileSync(filePath, JSON.stringify(data, null, 4), "utf8");
+            }
+        } catch (error) {
+            console.error(`[groupSettings] Não foi possível remover dados antigos de ${filename}:`, error);
+        }
+    }
+}
+
 /**
  * Sanitiza o ID para evitar caracteres inválidos no sistema de arquivos do Windows.
  */
@@ -268,6 +304,7 @@ function saveSettings(platform, id, type, data, context = {}) {
 
     try {
         const normalizedData = ensureSettingsMetadata(data, platform, type, context);
+        removeRetiredChallengeData(normalizedData);
         fs.writeFileSync(filePath, JSON.stringify(normalizedData, null, 4), "utf8");
         return true;
     } catch (err) {
@@ -734,6 +771,8 @@ function syncWhatsAppHierarchy(groupId, communityId = null, groupName = null, co
         }, groupContext);
     }
 }
+
+purgeRetiredChallengeData();
 
 module.exports = {
     loadSettings,
