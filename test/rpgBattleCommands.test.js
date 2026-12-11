@@ -175,7 +175,7 @@ test("battle payload marks and mentions the player whose turn it is per platform
                 team: [{
                     characterId: 0,
                     name: "Fighter",
-                    level: 1,
+                    level: 3,
                     hp: 80,
                     maxHp: 100,
                     mana: 45,
@@ -215,8 +215,15 @@ test("battle payload marks and mentions the player whose turn it is per platform
             availableMoves: [{
                 id: 7,
                 nome: "Corte de vento",
-                dano: 18,
+                dano: 20,
+                damageAtLevel: 22,
                 custo: { mana: 3, stamina: 2, hp: 1 }
+            }, {
+                id: 8,
+                nome: "Golpe extra",
+                dano: 4,
+                damageAtLevel: 4,
+                custo: { mana: 1, stamina: 1, hp: 0 }
             }]
         })
     };
@@ -250,6 +257,11 @@ test("battle payload marks and mentions the player whose turn it is per platform
     assert.match(discord.embed.description, /Alvo: Target/);
     assert.match(discord.embed.description, /\*\*📜 Ações da rodada\*\*/);
     assert.match(discord.embed.description, /\*\*⚔️ Golpes disponíveis\*\*/);
+    assert.match(
+        discord.embed.description,
+        /Corte de vento\n💥 Dano ajustado ao nível 3: 22\n🔷 Mana: 3\n🟡 Stamina: 2\n❤️ HP: 1\n\n🔹 8 · Golpe extra\n💥 Dano ajustado ao nível 3: 4/
+    );
+    assert.doesNotMatch(discord.embed.description, /💥 Dano: 20/);
     assert.match(discord.embed.description, /🔷 Mana: 3/);
     assert.match(discord.embed.description, /Correção de golpes: Fighter aprendeu Corte de vento/);
     assert.match(discord.embed.description, /✨ Fighter atingiu Target/);
@@ -272,6 +284,7 @@ test("battle payload marks and mentions the player whose turn it is per platform
     assert.match(telegram.caption, /Alvo: Target/);
     assert.match(telegram.caption, /<b>📜 Ações da rodada<\/b>/);
     assert.match(telegram.caption, /<b>⚔️ Golpes disponíveis<\/b>/);
+    assert.match(telegram.caption, /Dano ajustado ao nível 3: 22\n🔷 Mana: 3\n🟡 Stamina: 2\n❤️ HP: 1\n\n🔹 8 · Golpe extra/);
     assert.match(telegram.caption, /🔷 Mana: 3/);
     assert.match(telegram.caption, /Correção de golpes: Fighter aprendeu Corte de vento/);
     assert.match(telegram.caption, /✨ Fighter atingiu Target/);
@@ -286,6 +299,11 @@ test("battle payload marks and mentions the player whose turn it is per platform
     assert.match(whatsapp.caption, /0\. 🏳️ Desistir da batalha/);
     assert.match(whatsapp.caption, /apenas quem está na vez pode agir/);
     assert.match(whatsapp.caption, /ataque <nome ou id>/);
+    assert.match(
+        whatsapp.caption,
+        /Corte de vento \(ID 7\)\n💥 Dano ajustado ao nível 3: 22\n🔷 Mana: 3\n🟡 Stamina: 2\n❤️ HP: 1\n\n2\. ⚔️ Golpe extra/
+    );
+    assert.doesNotMatch(whatsapp.caption, /💥 Dano: 20/);
     assert.match(whatsapp.caption, /🔷 Mana: 3/);
     assert.match(whatsapp.caption, /Correção de golpes: Fighter aprendeu Corte de vento/);
     assert.match(whatsapp.caption, /✨ Fighter atingiu Target/);

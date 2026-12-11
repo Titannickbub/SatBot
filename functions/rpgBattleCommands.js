@@ -317,7 +317,8 @@ async function makeBattlePayload(message, battle, store, extraEvents = [], catal
                 message.platform === "whatsapp" ? "🔢 Ações disponíveis" : "⚔️ Golpes disponíveis",
                 "heading"
             );
-            for (const [index, move] of turn.availableMoves.slice(0, 24).entries()) {
+            const availableMoves = turn.availableMoves.slice(0, 24);
+            for (const [index, move] of availableMoves.entries()) {
                 addLine(
                     message.platform === "whatsapp"
                         ? `${index + 1}. ⚔️ ${move.nome} (ID ${move.id})`
@@ -325,9 +326,13 @@ async function makeBattlePayload(message, battle, store, extraEvents = [], catal
                     "move"
                 );
                 addLine(
-                    `💥 Dano: ${move.dano}  |  🔷 Mana: ${move.custo.mana}  ·  🟡 Stamina: ${move.custo.stamina}  ·  ❤️ HP: ${move.custo.hp}`,
-                    "moveDetails"
+                    `💥 Dano ajustado ao nível ${turn.actor.fighter.level}: ${move.damageAtLevel}`,
+                    "moveDamage"
                 );
+                addLine(`🔷 Mana: ${move.custo.mana}`, "moveDetails");
+                addLine(`🟡 Stamina: ${move.custo.stamina}`, "moveDetails");
+                addLine(`❤️ HP: ${move.custo.hp}`, "moveDetails");
+                if (index < availableMoves.length - 1) addBlank();
                 choices.push({
                     id: `equipe:attack:${battle.id}:${move.id}`,
                     label: `${move.id} · ${move.nome}`

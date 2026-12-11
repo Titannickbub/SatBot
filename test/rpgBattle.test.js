@@ -346,6 +346,17 @@ test("teams keep their selected order, apply damage and effects, and award battl
 
         assert.equal(battle.roundOrder[0].side, 0);
         assert.equal(battle.roundOrder[0].characterIndex, 0);
+        const preview = store.getTurnState(battle);
+        assert.equal(
+            preview.availableMoves.find(move => move.id === 0).damageAtLevel,
+            10
+        );
+        const leveledBattle = structuredClone(battle);
+        leveledBattle.players[0].team[0].level = 3;
+        assert.equal(
+            store.getTurnState(leveledBattle).availableMoves.find(move => move.id === 0).damageAtLevel,
+            11
+        );
         await assert.rejects(store.attack({
             battleId: battle.id,
             centralId: "central-b",
@@ -427,6 +438,53 @@ test("battles past the SatCoins stock still award XP to both players", async () 
         assert.equal(accounts.accounts.get("central-b").profile.xp, 1);
         assert.deepEqual(completed.satcoinRewards.map(reward => reward.amount), [0, 0]);
         assert.deepEqual(completed.satcoinRewards.map(reward => reward.remaining), [0, 0]);
+    } finally {
+        store.stop();
+        await fs.rm(directory, { recursive: true, force: true });
+    }
+});
+
+test("battle move damage grows by five percent per level above level one", async () => {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), "satbot-rpg-level-damage-"));
+    const accounts = makeAccounts();
+    accounts.accounts.get("central-a").profile.characters[0].level = 3;
+    const catalog = makeCatalog();
+    const store = battleModule.createBattleStore({
+        filePath: path.join(directory, "batalhas.json"),
+        scheduleTimers: false
+    });
+    await initializeStore(store, accounts);
+
+    try {
+        await store.setTeam("central-a", [0], catalog, "discord:guild-1");
+        await store.setTeam("central-b", [1], catalog, "discord:guild-1");
+        const challenge = store.createChallenge({
+            message: makeMessage("user-a"),
+            centralId: "central-a",
+            centralName: "Alpha",
+            opponentCentralId: "central-b",
+            opponentPlatformId: "user-b",
+            opponentName: "Beta",
+            catalog
+        });
+        const battle = await store.acceptChallenge({
+            challengeId: challenge.id,
+            message: makeMessage("user-b"),
+            centralId: "central-b",
+            centralName: "Beta",
+            catalog
+        });
+
+        assert.equal(
+            store.getTurnState(battle).availableMoves.find(move => move.id === 0).damageAtLevel,
+            11
+        );
+        const attack = await store.attack({
+            battleId: battle.id,
+            centralId: "central-a",
+            moveId: 0
+        });
+        assert.match(attack.events[0], /Dano: 22/);
     } finally {
         store.stop();
         await fs.rm(directory, { recursive: true, force: true });

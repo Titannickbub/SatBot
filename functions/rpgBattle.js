@@ -165,6 +165,18 @@ function damageForType(amount, typeId, target) {
     return Math.floor(amount * multiplier);
 }
 
+function getMoveDamageAtLevel(baseDamage, level) {
+    const growthPercent = 100 + 5 * (level - 1);
+    if (!Number.isSafeInteger(growthPercent)) {
+        throw new Error("O nível do personagem ultrapassou o limite de cálculo de dano.");
+    }
+    const damage = Math.floor(baseDamage * growthPercent / 100);
+    if (!Number.isSafeInteger(damage)) {
+        throw new Error("O dano do golpe excede o limite de cálculo.");
+    }
+    return damage;
+}
+
 function frontCharacter(team) {
     return team.find(fighter => fighter.hp > 0) || null;
 }
@@ -797,7 +809,10 @@ function createBattleStore({
         return {
             actor,
             target,
-            availableMoves: availableMoves(actor.fighter)
+            availableMoves: availableMoves(actor.fighter).map(move => ({
+                ...move,
+                damageAtLevel: getMoveDamageAtLevel(move.dano, actor.fighter.level)
+            }))
         };
     }
 
@@ -852,7 +867,14 @@ function createBattleStore({
         attacker.hp = Math.max(0, attacker.hp - move.custo.hp);
         attacker.mana -= move.custo.mana;
         attacker.stamina -= move.custo.stamina;
-        const damage = Math.min(target.hp, damageForType(move.dano, move.tipoFraquezaId, target));
+        const damage = Math.min(
+            target.hp,
+            damageForType(
+                getMoveDamageAtLevel(move.dano, attacker.level),
+                move.tipoFraquezaId,
+                target
+            )
+        );
         target.hp -= damage;
         const phrase = move.frases[Math.floor(Math.random() * move.frases.length)]
             .replace(/\{personagem\}/g, attacker.name)

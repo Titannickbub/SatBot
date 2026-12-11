@@ -2798,6 +2798,11 @@ function updateCommunityStoreOrder(message, orderId, status) {
     };
 }
 
+function getMonochromePurchaseTotal(quantity, unitPrice) {
+    const regularTotal = quantity * unitPrice;
+    return quantity >= 10 ? Math.round(regularTotal * 0.9) : regularTotal;
+}
+
 function buyStoreItem(message, selection, quantity = 1) {
     const { account, scope } = getAccount(message);
     const item = resolveStoreItem(selection);
@@ -2817,11 +2822,14 @@ function buyStoreItem(message, selection, quantity = 1) {
     }
 
     if (item.key === MONOCHROME_STORE_KEY) {
-        const totalPrice = item.price * quantity;
-        result.totalPrice = totalPrice;
         if (!Number.isSafeInteger(quantity) || quantity < 1 ||
-            !Number.isSafeInteger(totalPrice) ||
             !Number.isSafeInteger(account.monochromes + quantity)) {
+            result.reason = "invalid_quantity";
+            return result;
+        }
+        const totalPrice = getMonochromePurchaseTotal(quantity, item.price);
+        result.totalPrice = totalPrice;
+        if (!Number.isSafeInteger(totalPrice)) {
             result.reason = "invalid_quantity";
             return result;
         }
@@ -2838,6 +2846,7 @@ function buyStoreItem(message, selection, quantity = 1) {
             purchased: true,
             activatesReset: false,
             totalPrice,
+            discount: quantity >= 10 ? 10 : 0,
             balance: account.balance,
             monochromes: account.monochromes
         };
@@ -3812,6 +3821,7 @@ module.exports = {
     canRob,
     getStoreItems,
     buyStoreItem,
+    getMonochromePurchaseTotal,
     SIGNAL_SEARCH_LEVELS,
     SIGNAL_SEARCH_BUNDLES,
     getSpecializedSignalSearchHighlight,

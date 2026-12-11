@@ -41,4 +41,50 @@ test("superuser dashboard links to global signal search settings", () => {
     assert.match(settings, /\/api\/account\/su\/signal-search/);
     assert.match(settings, /showStyledConfirm/);
     assert.match(settings, /showStyledPrompt/);
+
+    const suggestions = rentalDashboard.render("suggestions", {
+        platform: "discord",
+        suggestionSettings: { enabled: true, channels: {} },
+        suggestions: [{
+            id: 12,
+            type: "suggestion",
+            status: "pending",
+            platform: "discord",
+            userId: "suggestion-author",
+            name: "Autor",
+            chatId: "test-channel",
+            createdAt: Date.now(),
+            text: "Sugestão de teste"
+        }, {
+            id: 13,
+            type: "bug",
+            status: "pending",
+            platform: "discord",
+            userId: "bug-author",
+            name: "Autor",
+            chatId: "test-channel",
+            createdAt: Date.now(),
+            text: "Bug de teste"
+        }, {
+            id: 14,
+            status: "pending",
+            platform: "discord",
+            userId: "legacy-author",
+            name: "Autor",
+            chatId: "test-channel",
+            createdAt: Date.now(),
+            text: "Registro antigo"
+        }]
+    });
+    assert.match(suggestions, /Confirmar o envio da resposta padrão ao autor/);
+    assert.match(suggestions, /mensagem personalizada para acrescentar à resposta padrão/);
+    assert.match(suggestions, /customMessage/);
+    assert.match(suggestions, /data-suggestion-type="suggestion"/);
+    assert.match(suggestions, /data-suggestion-type="bug"/);
+    assert.match(suggestions, /data-suggestion-type="unclassified"/);
+    assert.match(suggestions, /id="suggestionTypeFilter"/);
+    assert.match(suggestions, /suggestionFilterEmpty/);
+    for (const [, script] of suggestions.matchAll(/<script>([\s\S]*?)<\/script>/g)) {
+        assert.doesNotThrow(() => new Function(script));
+    }
 });

@@ -220,6 +220,31 @@ test("the buy command accepts a quantity by item name or shop position", async t
     }
 });
 
+test("buying at least ten Monochromes gives a 10% discount", async t => {
+    const chatId = `monochrome-discount-${process.pid}-${Date.now()}`;
+    registerCleanup(t, chatId);
+    const item = economy.getStoreItems().find(candidate => candidate.key === "monocromo");
+    const nineBuyer = createMessage(chatId, "nine-buyer");
+    const tenBuyer = createMessage(chatId, "ten-buyer");
+    economy.setEnabled(nineBuyer, true);
+
+    for (const [message, quantity] of [[nineBuyer, 9], [tenBuyer, 10]]) {
+        economy.getAccount(message);
+        const total = economy.getMonochromePurchaseTotal(quantity, item.price);
+        economy.adjustBalance(message, { userId: message.userId }, total, "set");
+        const purchase = economy.buyStoreItem(message, "monocromo", quantity);
+
+        assert.equal(purchase.purchased, true);
+        assert.equal(purchase.totalPrice, total);
+        assert.equal(purchase.discount || 0, quantity >= 10 ? 10 : 0);
+        assert.equal(purchase.balance, 0);
+        assert.equal(purchase.monochromes, quantity);
+    }
+
+    assert.equal(economy.getMonochromePurchaseTotal(9, item.price), item.price * 9);
+    assert.equal(economy.getMonochromePurchaseTotal(10, item.price), item.price * 9);
+});
+
 test("Discord quantity picker offers 1x, 5x, 10x, and the amount needed to complete ten", async t => {
     const chatId = `monochrome-picker-${process.pid}-${Date.now()}`;
     const economyFile = path.join(__dirname, "..", "settings", "economy", `discord_${chatId}.json`);

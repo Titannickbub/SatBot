@@ -7,7 +7,9 @@ const SETTINGS_DIR = path.join(__dirname, "..", "settings");
 const STORE_PATH = path.join(SETTINGS_DIR, "suggestions.json");
 const MEDIA_DIR = path.join(SETTINGS_DIR, "suggestions_media");
 const MAX_TEXT_LENGTH = 4000;
+const MAX_RESPONSE_MESSAGE_LENGTH = 1000;
 const MAX_MEDIA_SIZE = 10 * 1024 * 1024;
+const SUGGESTION_TYPES = Object.freeze(["bug", "suggestion"]);
 const PLATFORMS = new Set(["whatsapp", "telegram", "discord"]);
 const IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/jpg", "image/gif", "image/webp", "image/bmp"]);
 const DEFAULT_DATA = {
@@ -56,6 +58,20 @@ function assertPlatform(platform) {
     const normalized = String(platform || "").toLowerCase();
     if (!PLATFORMS.has(normalized)) throw new Error("Plataforma inválida.");
     return normalized;
+}
+
+function normalizeSuggestionType(type = "bug") {
+    const normalized = String(type || "bug").trim().toLowerCase();
+    if (SUGGESTION_TYPES.includes(normalized)) return normalized;
+    if (normalized === "report") return "bug";
+    if (normalized === "sugestao") return "suggestion";
+    throw new Error("Tipo inválido. Use bug ou sugestao.");
+}
+
+function getSuggestionTypeLabel(type) {
+    if (type === "bug") return "Bug";
+    if (type === "suggestion") return "Sugestão";
+    return "Sem categoria";
 }
 
 function getSettings() {
@@ -174,9 +190,10 @@ function saveMedia(id, image) {
     return { fileName, filePath };
 }
 
-async function submit(message) {
+async function submit(message, type = "bug") {
     if (!getSettings().enabled) throw new Error("O envio de sugestões está desativado.");
     const platform = assertPlatform(message.platform);
+    const suggestionType = normalizeSuggestionType(type);
     if (!String(message.userId || "").trim() || !String(message.chatId || "").trim()) {
         throw new Error("Não foi possível identificar seu usuário ou o chat de origem.");
     }
@@ -194,6 +211,7 @@ async function submit(message) {
     const createdAt = Date.now();
     const suggestion = {
         id,
+        type: suggestionType,
         status: "pending",
         platform,
         userId: String(message.userId || ""),
@@ -239,6 +257,18 @@ function setStatus(id, status, actorId) {
     return suggestion;
 }
 
+function normalizeResponseMessage(message) {
+    if (message === undefined || message === null || message === "") return "";
+    if (typeof message !== "string") {
+        throw new Error("A mensagem personalizada precisa ser um texto.");
+    }
+    const normalized = message.trim();
+    if (normalized.length > MAX_RESPONSE_MESSAGE_LENGTH) {
+        throw new Error(`A mensagem personalizada deve ter até ${MAX_RESPONSE_MESSAGE_LENGTH} caracteres.`);
+    }
+    return normalized;
+}
+
 function remove(id) {
     const data = readData();
     const index = data.suggestions.findIndex(item => String(item.id) === String(id));
@@ -270,18 +300,28 @@ function mentionDetails(suggestion) {
     };
 }
 
-async function notifyAuthor(suggestion, status) {
+async function notifyAuthor(suggestion, status, customMessage = "") {
     const mention = mentionDetails(suggestion);
+    const normalizedCustomMessage = normalizeResponseMessage(customMessage);
     const responses = {
         accepted: `✅ Sua sugestão #${suggestion.id} foi aceita. Obrigado por contribuir!`,
         thanked: `🙏 Obrigado pela sua sugestão #${suggestion.id}! A equipe agradece sua contribuição.`,
         rejected: `ℹ️ Sua sugestão #${suggestion.id} não foi aprovada. Obrigado por enviar sua contribuição.`
     };
+    const response = responses[status];
+    if (!response) throw new Error("Ação de resposta inválida.");
+    const appendedMessage = normalizedCustomMessage
+        ? `\n\n${suggestion.platform === "telegram"
+            ? normalizedCustomMessage
+                .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;").replace(/'/g, "&#39;")
+            : normalizedCustomMessage}`
+        : "";
     await send.text(
         suggestion.platform,
         suggestion.chatId,
         suggestion.threadId,
-        `${mention.label} ${responses[status]}`,
+        `${mention.label} ${response}${appendedMessage}`,
         mention.options
     );
 }
@@ -292,6 +332,7 @@ function formatForChannel(suggestion) {
         .filter(Boolean).join(" ");
     return [
         `📨 Nova sugestão #${suggestion.id} · ${suggestion.platform}`,
+        `Tipo: ${getSuggestionTypeLabel(suggestion.type)}`,
         `Usuário: ${user} · ID: ${suggestion.userId}`,
         `Chat: ${suggestion.chatName} · ID: ${suggestion.chatId}${suggestion.threadId ? ` · Tópico: ${suggestion.threadId}` : ""}`,
         `Data: ${date}`,
@@ -328,6 +369,8 @@ module.exports = {
     MAX_TEXT_LENGTH,
     MAX_MEDIA_SIZE,
     assertPlatform,
+    normalizeSuggestionType,
+    getSuggestionTypeLabel,
     getSettings,
     updateSettings,
     list,
@@ -335,6 +378,7 @@ module.exports = {
     getMedia,
     submit,
     setStatus,
+    normalizeResponseMessage,
     remove,
     notifyAuthor,
     deliver,

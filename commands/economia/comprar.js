@@ -22,7 +22,7 @@ module.exports = {
 {prefix}comprar fundo azul
 {prefix}comprar linha azul
 
-Consulte a {prefix}loja para verificar a lista de produtos, números e preços atuais. Compras de Monocromos permitem informar a quantidade e os botões oferecem 1x, 5x, 10x e a quantidade necessária para completar 10.
+Consulte a {prefix}loja para verificar a lista de produtos, números e preços atuais. Compras de Monocromos permitem informar a quantidade e os botões oferecem 1x, 5x, 10x e a quantidade necessária para completar 10. Comprando 10 ou mais Monocromos de uma vez, você ganha 10% de desconto.
 Para comprar um item da loja configurada pelos administradores, use {prefix}loja2 e informe o ID (a partir de 1001) ou nome. Os pedidos aguardam entrega manual e podem ser cancelados pela equipe.
 Fundos cosméticos podem ser comprados pelo ID (a partir de 2000) ou com "fundo <cor>". Outlines das bolhas usam IDs a partir de 3000 ou "linha <cor>".
 Círculos de perfil usam IDs a partir de 4000 ou "circulo <cor>"; efeitos usam IDs a partir de 5000 ou "efeito <nome>".
@@ -669,6 +669,7 @@ function getStorePurchaseResultText(result, message) {
     if (result.item.key === "monocromo") {
         return [
             `✅ ${result.quantity} ${result.quantity === 1 ? "Monocromo comprado" : "Monocromos comprados"}.`,
+            ...(result.discount ? [`🎉 Desconto aplicado: ${result.discount}%.`] : []),
             `🎟️ Monocromos: ${result.monochromes}.`,
             `Valor pago: ${economy.formatMoney(result.totalPrice)}.`,
             `Saldo atual: ${economy.formatMoney(result.balance)}`
@@ -717,7 +718,7 @@ function getStorePurchaseErrorMessage(reason, message, item, quantity = 1) {
         const purchaseName = item?.key === "monocromo" ? "Monocromos" : "esse reset";
         const price = economy.formatMoney(
             item?.key === "monocromo"
-                ? item.price * quantity
+                ? economy.getMonochromePurchaseTotal(quantity, item.price)
                 : item.price
         );
         return `❌ Saldo insuficiente. Você precisa de ${price} para comprar ${purchaseName}.`;
@@ -729,11 +730,14 @@ function getStorePurchaseErrorMessage(reason, message, item, quantity = 1) {
 }
 
 function getPurchaseConfirmation(item, message, quantity = 1) {
-    const totalPrice = item.price * quantity;
+    const totalPrice = item.key === "monocromo"
+        ? economy.getMonochromePurchaseTotal(quantity, item.price)
+        : item.price * quantity;
     return [
         "🛒 Confirmar compra",
         `👤 Comprador: ${getPurchaseBuyer(message)}`,
         `📦 Item: ${quantity} ${item.name}${quantity === 1 ? "" : "s"}`,
+        ...(item.key === "monocromo" && quantity >= 10 ? ["🎉 Desconto: 10%"] : []),
         ...(item.key === "monocromo" ? [`🎟️ Monocromos: ${economy.getSignalSearchState(message).monochromes}.`] : []),
         `💰 Valor: ${economy.formatMoney(totalPrice)}`,
         "",
@@ -797,6 +801,7 @@ function sendMonochromeQuantityPicker(interaction, message, item, ownerId) {
         `Saldo: ${economy.formatMoney(economy.getBalance(message))}`,
         `Monocromos: ${monochromes}`,
         `Preço unitário: ${economy.formatMoney(item.price)}`,
+        "🎉 10% de desconto a partir de 10 Monocromos.",
         "",
         "Escolha a quantidade:"
     ].join("\n");

@@ -3253,7 +3253,7 @@ function renderEconomyTasks(data) {
       <div class="task-result-emblem" aria-hidden="true">🎟️</div>
       <div class="task-result-kicker">Loja da economia</div>
       <h2 id="monochromePurchaseTitle">Quantos Monocromos deseja comprar?</h2>
-      <p class="task-result-message">O preço é ${escapeHtml(economy.formatMoney(storeItems.find(item => item.key === "monocromo")?.price || 0))} por unidade.</p>
+      <p class="task-result-message">O preço é ${escapeHtml(economy.formatMoney(storeItems.find(item => item.key === "monocromo")?.price || 0))} por unidade. Comprando 10 ou mais, você ganha 10% de desconto.</p>
       <form class="casino-bet-form" id="monochromePurchaseForm">
         <label for="monochromePurchaseInput">Quantidade</label>
         <input class="casino-bet-input" id="monochromePurchaseInput" name="quantity" type="number" inputmode="numeric" min="1" step="1" value="1" required>
@@ -3523,7 +3523,7 @@ function renderEconomyTasks(data) {
           title:isMonochrome?"Monocromo comprado":isShield?"Escudo ativado":"Reset comprado",
           icon:isMonochrome?"🎟️":isShield?"🛡️":"🔄",
           message:isMonochrome
-            ?result.quantity+" Monocromo(s) comprado(s). Você agora possui "+monochromeCount+"."
+            ?result.quantity+" Monocromo(s) comprado(s)."+(result.discount?" Desconto de "+result.discount+"% aplicado.":"")+" Você agora possui "+monochromeCount+"."
             :isShield
               ?"Escudo Anti-Roubo ativado com "+shieldCharges+" carga(s)."
               :result.itemName+" foi ativado para hoje.",
@@ -3540,8 +3540,9 @@ function renderEconomyTasks(data) {
     const monochromePurchaseInput=document.getElementById("monochromePurchaseInput");
     function updateMonochromePurchaseTotal(){
       const quantity=Number(monochromePurchaseInput.value);
-      document.getElementById("monochromePurchaseTotal").textContent=Number.isSafeInteger(quantity)&&quantity>0&&Number.isSafeInteger(quantity*monochromePrice)
-        ?formatMoney(quantity*monochromePrice)
+      const totalPrice=quantity*monochromePrice*(quantity>=10?0.9:1);
+      document.getElementById("monochromePurchaseTotal").textContent=Number.isSafeInteger(quantity)&&quantity>0&&Number.isSafeInteger(totalPrice)
+        ?formatMoney(Math.round(totalPrice))+(quantity>=10?" (10% de desconto)":"")
         :"—";
     }
     monochromePurchaseInput.addEventListener("input",updateMonochromePurchaseTotal);
@@ -3550,7 +3551,7 @@ function renderEconomyTasks(data) {
     document.getElementById("monochromePurchaseForm").addEventListener("submit",event=>{
       event.preventDefault();
       const quantity=Number(monochromePurchaseInput.value);
-      const totalPrice=quantity*monochromePrice;
+      const totalPrice=Math.round(quantity*monochromePrice*(quantity>=10?0.9:1));
       const error=document.getElementById("monochromePurchaseError");
       if(!Number.isSafeInteger(quantity)||quantity<1||!Number.isSafeInteger(totalPrice)){
         error.textContent="Informe uma quantidade inteira válida.";
@@ -3775,7 +3776,7 @@ function renderLocalAccount(data) {
         </div>
         <div class="local-column">
           ${localVipSection}
-          <section class="local-panel"><h2>Minha economia local</h2><p class="muted">Sua carteira e seu cofre neste grupo ou servidor.</p>${accountStats}<a class="admin-panel-button" href="/painel-banco?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">Abrir meu banco</a><a class="admin-panel-button" href="/tarefas-economia?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">🎰 Abrir Loja &amp; tarefas</a></section>
+          <section class="local-panel"><h2>Minha economia local</h2><p class="muted">Sua carteira e seu cofre neste grupo ou servidor.</p>${accountStats}<a class="admin-panel-button" href="/painel-banco?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">Abrir meu banco</a></section>
         </div>
       </div>
     </section>
@@ -5146,7 +5147,7 @@ function renderShopCatalog(data, shopType) {
       </section>`).join("") : `<section class="catalog-category"><p class="catalog-empty">${botShop ? "Não há itens disponíveis." : "O Mercado Local ainda não tem itens cadastrados."}</p></section>`}
     <p id="shopFeedback" class="catalog-feedback" role="status" aria-live="polite"></p>
     <p class="catalog-footer">${botShop ? "A compra é aplicada imediatamente à sua economia local." : "Após a compra, seu pedido ficará pendente até a entrega manual pela equipe deste grupo/servidor."}</p>
-  </main><dialog id="purchaseDialog" class="purchase-dialog" aria-labelledby="purchaseDialogTitle" aria-describedby="purchaseDialogMessage"><div class="purchase-dialog-content"><h2 id="purchaseDialogTitle"></h2><p id="purchaseDialogMessage"></p><footer class="purchase-dialog-actions"><button type="button" id="closePurchaseDialog">Fechar</button></footer></div></dialog>${botShop ? `<dialog id="monochromeQuantityDialog" class="purchase-dialog" aria-labelledby="monochromeQuantityTitle"><form id="monochromeQuantityForm" class="purchase-dialog-content"><h2 id="monochromeQuantityTitle">Quantos Monocromos deseja comprar?</h2><p>O preço é ${economy.formatMoney(items.find(item => item.key === "monocromo")?.price || 0)} por unidade.</p><input class="purchase-quantity-input" id="monochromeQuantityInput" name="quantity" type="number" min="1" step="1" value="1" required><p class="purchase-quantity-total">Total: <strong id="monochromeQuantityTotal"></strong></p><p id="monochromeQuantityError" role="status" aria-live="polite"></p><footer class="purchase-dialog-actions"><button type="button" class="purchase-cancel" id="cancelMonochromePurchase">Cancelar</button><button type="submit">Continuar compra</button></footer></form></dialog>` : ""}<style>${cosmeticThemeStyles}</style><script>
+  </main><dialog id="purchaseDialog" class="purchase-dialog" aria-labelledby="purchaseDialogTitle" aria-describedby="purchaseDialogMessage"><div class="purchase-dialog-content"><h2 id="purchaseDialogTitle"></h2><p id="purchaseDialogMessage"></p><footer class="purchase-dialog-actions"><button type="button" id="closePurchaseDialog">Fechar</button></footer></div></dialog>${botShop ? `<dialog id="monochromeQuantityDialog" class="purchase-dialog" aria-labelledby="monochromeQuantityTitle"><form id="monochromeQuantityForm" class="purchase-dialog-content"><h2 id="monochromeQuantityTitle">Quantos Monocromos deseja comprar?</h2><p>O preço é ${economy.formatMoney(items.find(item => item.key === "monocromo")?.price || 0)} por unidade. Comprando 10 ou mais, você ganha 10% de desconto.</p><input class="purchase-quantity-input" id="monochromeQuantityInput" name="quantity" type="number" min="1" step="1" value="1" required><p class="purchase-quantity-total">Total: <strong id="monochromeQuantityTotal"></strong></p><p id="monochromeQuantityError" role="status" aria-live="polite"></p><footer class="purchase-dialog-actions"><button type="button" class="purchase-cancel" id="cancelMonochromePurchase">Cancelar</button><button type="submit">Continuar compra</button></footer></form></dialog>` : ""}<style>${cosmeticThemeStyles}</style><script>
     const shopContext=${JSON.stringify(shopContext)};
     const feedback=document.getElementById("shopFeedback");
     const purchaseDialog=document.getElementById("purchaseDialog");
@@ -5195,7 +5196,7 @@ function renderShopCatalog(data, shopType) {
               if(key==="all"||result.itemKey==="all")replacePurchaseButton(availableButton,"Indisponível hoje");
             });
           }
-          const purchaseLabel=result.itemKey==="monocromo"?result.quantity+" Monocromo(s) comprado(s) por "+result.price:result.itemName+" comprado por "+result.price;
+          const purchaseLabel=result.itemKey==="monocromo"?result.quantity+" Monocromo(s) comprado(s)"+(result.discount?" com "+result.discount+"% de desconto":"")+" por "+result.price:result.itemName+" comprado por "+result.price;
           const message=purchaseLabel+". Saldo atual: "+result.balance+(result.monochromes!==undefined?" · Monocromos: "+result.monochromes:"");
           showShopFeedback(message,false);showPurchaseResult("Compra concluída",message,false);
         }
@@ -5206,14 +5207,14 @@ function renderShopCatalog(data, shopType) {
       const quantityDialog=document.getElementById("monochromeQuantityDialog");
       const quantityInput=document.getElementById("monochromeQuantityInput");
       const updateQuantityTotal=()=>{
-        const quantity=Number(quantityInput.value);const total=quantity*monochromePrice;
-        document.getElementById("monochromeQuantityTotal").textContent=Number.isSafeInteger(quantity)&&quantity>0&&Number.isSafeInteger(total)?(total/100).toFixed(2).replace(/\\B(?=(\\d{3})+(?!\\d))/g," ")+"💷":"—";
+        const quantity=Number(quantityInput.value);const total=Math.round(quantity*monochromePrice*(quantity>=10?0.9:1));
+        document.getElementById("monochromeQuantityTotal").textContent=Number.isSafeInteger(quantity)&&quantity>0&&Number.isSafeInteger(total)?(total/100).toFixed(2).replace(/\\B(?=(\\d{3})+(?!\\d))/g," ")+"💷"+(quantity>=10?" (10% de desconto)":""):"—";
       };
       quantityInput.addEventListener("input",updateQuantityTotal);
       document.getElementById("cancelMonochromePurchase").addEventListener("click",()=>quantityDialog.close());
       document.getElementById("monochromeQuantityForm").addEventListener("submit",event=>{
         event.preventDefault();
-        const quantity=Number(quantityInput.value);const total=quantity*monochromePrice;
+        const quantity=Number(quantityInput.value);const total=Math.round(quantity*monochromePrice*(quantity>=10?0.9:1));
         const error=document.getElementById("monochromeQuantityError");
         if(!Number.isSafeInteger(quantity)||quantity<1||!Number.isSafeInteger(total)){error.textContent="Informe uma quantidade inteira válida.";return}
         if(total>shopBalanceValue){error.textContent="Saldo insuficiente para essa quantidade.";return}
@@ -9993,11 +9994,12 @@ function start(options = {}) {
                 "suggestion.thank": "thanked",
                 "suggestion.reject": "rejected"
               }[action];
+              const customMessage = suggestionService.normalizeResponseMessage(payload.customMessage);
               let warning = "";
               if (suggestion.status !== status) {
                 suggestionService.setStatus(payload.id, status, targetAccount.platformId);
                 try {
-                  await suggestionService.notifyAuthor(suggestion, status);
+                  await suggestionService.notifyAuthor(suggestion, status, customMessage);
                 } catch (error) {
                   warning = `Não foi possível avisar o autor: ${error.message || "falha no envio"}`;
                   console.error(`[WEB] Falha ao avisar o autor da sugestão ${payload.id}:`, error.message || error);
@@ -11441,6 +11443,7 @@ function start(options = {}) {
               itemKey: result.item.key,
               price: economy.formatMoney(result.totalPrice ?? result.item.price),
               quantity: result.quantity,
+              discount: result.discount || 0,
               shieldCharges: Number(economy.getAccount(message).account.shieldCharges) || 0,
               monochromes: Number(result.monochromes) || 0,
               taskStatuses: economy.getDailyTaskStatuses(message)

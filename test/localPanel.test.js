@@ -43,7 +43,7 @@ test("offline member panel shows saved data and keeps the local superuser link",
 
   assert.match(html, /WhatsApp está offline/);
   assert.match(html, /\/painel-su\?plataforma=whatsapp/);
-  assert.match(html, /\/tarefas-economia\?plataforma=whatsapp/);
+  assert.equal((html.match(/\/tarefas-economia\?plataforma=whatsapp/g) || []).length, 1);
   assert.match(html, /Loja &amp; tarefas/);
   assert.doesNotMatch(html, /\/painel-admin\?plataforma=whatsapp/);
 });

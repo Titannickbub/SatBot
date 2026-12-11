@@ -2,6 +2,8 @@ const packageInfo = require("../package.json");
 
 const releaseNotes = Object.freeze({
     features: Object.freeze([
+        "Painel web agora permite realizar as tarefas da economia.",
+        "Comando perfil_text atualizado.",
         "Figurinhas com áudio pelos comandos sa, fa e ra validadas para iOS.",
         "Adicionados comandos para consultar tarefas.",
         "Adicionados comandos e tutoriais para o modo RPG.",
