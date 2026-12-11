@@ -1,4 +1,5 @@
 const economy = require("../../functions/economy");
+const economyTaskFlow = require("../../functions/economyTaskFlow");
 
 const DEFAULT_BET = 1000;
 const FRUITS = ["🍒", "🍋", "🍉", "🍇", "🍊", "🍎", "🍓", "🥝"];
@@ -21,7 +22,7 @@ module.exports = {
     name: "cassino",
     aliases: ["casino", "slot"],
     category: "economia/trabalhos",
-    description: `🎰 Aposta satcoins no caça-níqueis de frutas para concorrer a prêmios e multiplicar suas moedas.
+    description: `🎰 Aposta satcoins no caça-níqueis de frutas para concorrer a prêmios e multiplicar suas moedas. O resultado chega após 5 segundos.
 
 📝 1. Gire a roleta informando o valor da aposta (padrão: 10 satcoins):
 {prefix}cassino
@@ -34,6 +35,9 @@ Combine 3 frutas iguais para ganhar o prêmio máximo: 11x a aposta (lucro líqu
     usage: "{prefix}cassino [numero]",
 
     async execute(message) {
+        if (typeof message.onWebTaskResult !== "function") {
+            return economyTaskFlow.startTask(message, "cassino");
+        }
         if (!economy.getScope(message)) {
             return message.reply({ text: "❌ O cassino só funciona em grupos ou servidores." });
         }

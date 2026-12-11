@@ -5,14 +5,9 @@ const crypto = require("crypto");
 const packageMetadata = require("../package.json");
 const sharp = require("sharp");
 const economy = require("./economy");
+const economyTaskFlow = require("./economyTaskFlow");
 const { injectBrowserDialogs } = require("./browserDialogs");
-const webEconomyTaskCommands = Object.freeze({
-  resgate: require("../commands/economia/resgatar"),
-  trabalho: require("../commands/economia/trabalhar"),
-  pesca: require("../commands/economia/pescar"),
-  mineracao: require("../commands/economia/minerar"),
-  cassino: require("../commands/economia/cassino")
-});
+const webEconomyTaskCommands = economyTaskFlow.taskCommands;
 const xp = require("./xp");
 const centralAccounts = require("./centralAccounts");
 const vipHelper = require("./vipHelper");
@@ -64,7 +59,6 @@ const profileAvatarCache = require("./profileAvatarCache");
 
 const DEFAULT_PORT = 32013;
 const FAVICON_PATH = path.join(__dirname, "..", "assets", "satbot-favicon.png");
-const activeEconomyTaskExecutions = new Map();
 const WEB_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 const REMEMBERED_WEB_SESSION_TTL_DAYS = 30;
 const WEB_LOGIN_LIMIT_MS = 15 * 60 * 1000;
@@ -265,60 +259,9 @@ function profileMessage(platform, groupId, userId) {
   };
 }
 
-function getEconomyTaskReplyText(payload) {
-  if (typeof payload === "string") return payload;
-  if (typeof payload?.text === "string") return payload.text;
-  if (typeof payload?.content === "string") return payload.content;
-  const embed = payload?.embed || payload?.embeds?.[0];
-  if (!embed) return "Tarefa concluída.";
-  return [
-    embed.title,
-    embed.description,
-    ...(Array.isArray(embed.fields)
-      ? embed.fields.map(field => `${field.name}: ${field.value}`)
-      : [])
-  ].filter(Boolean).join("\n");
-}
-
 async function executeWebEconomyTask(message, centralAccountId, taskState) {
-  const executionKey = `${message.platform}:${message.chatId}:${message.userId}:${taskState.id}`;
-  const activeExecution = activeEconomyTaskExecutions.get(executionKey);
-  if (activeExecution) return activeExecution;
-
-  const command = webEconomyTaskCommands[taskState.task];
-  if (!command) throw new Error("Tarefa econômica inválida.");
-  let replyPayload = null;
-  let webTaskResult = null;
-  const execution = (async () => {
-    const taskMessage = {
-      ...message,
-      args: taskState.task === "cassino" ? [(taskState.bet / 100).toFixed(2)] : message.args,
-      centralAccountId,
-      onWebTaskResult: result => {
-        webTaskResult = result;
-      },
-      reply: async payload => {
-        replyPayload = payload;
-        return payload;
-      }
-    };
-    const commandResult = await command.execute(taskMessage);
-    const completed = economy.completeWebTask(
-      message,
-      taskState.id,
-      webTaskResult || getEconomyTaskReplyText(replyPayload || commandResult)
-    );
-    if (!completed.completed) throw new Error("Não foi possível registrar o resultado da tarefa.");
-    return completed.state;
-  })();
-  activeEconomyTaskExecutions.set(executionKey, execution);
-  try {
-    return await execution;
-  } finally {
-    if (activeEconomyTaskExecutions.get(executionKey) === execution) {
-      activeEconomyTaskExecutions.delete(executionKey);
-    }
-  }
+  const result = await economyTaskFlow.executeTask(message, centralAccountId, taskState);
+  return result.state;
 }
 
 async function getDiscordAvatar(groupId, userId) {
@@ -9660,10 +9603,11 @@ function start(options = {}) {
               return;
             }
             const cooldownSeconds = Math.max(1, Number(config.getAntiSpamConfig().seconds) || 1);
+            const cooldownMs = cooldownSeconds * 1000;
             const state = economy.startWebTask(
               message,
               task,
-              cooldownSeconds * 1000,
+              cooldownMs,
               Date.now(),
               task === "cassino" ? { bet: parsedBet.amount } : {}
             );

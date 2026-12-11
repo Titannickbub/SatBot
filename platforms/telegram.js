@@ -519,6 +519,11 @@ async function start(onMessage, onComponentInteraction) {
                         "📥": "⚡", // Download vira o raio
                         "⏳": "⚡", // Ampulheta vira o raio
                         "⌛": "⚡", // Ampulheta vira o raio
+                        "💼": "⚡", // Trabalho usa a reação de processamento
+                        "🎣": "🤔", // Pesca usa a reação de busca
+                        "⛏️": "⚡", // Mineração usa a reação de processamento
+                        "🎁": "🎉", // Resgate usa a reação de comemoração
+                        "🎰": "🤯", // Cassino usa a reação de surpresa
                         "✅": "👍", // Check vira joinha
                         "❌": "👎"  // X vira desjoinha
                     };

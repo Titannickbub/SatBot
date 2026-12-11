@@ -1,5 +1,6 @@
 const economy = require("../../functions/economy");
 const xp = require("../../functions/xp");
+const economyTaskFlow = require("../../functions/economyTaskFlow");
 const { replyWorkActivity } = require("../../functions/workActivityReply");
 
 const JOBS = [
@@ -41,12 +42,15 @@ module.exports = {
 📝 1. Execute o comando dentro de um grupo ou servidor:
 {prefix}trabalhar
 
-O bot sorteia uma profissão e o desfecho do seu expediente, podendo render salários padrão, bônus por produtividade ou descontos por incidentes.
+O bot reage com um emoji de trabalho e, após 5 segundos, sorteia uma profissão e o desfecho do expediente. No Telegram e Discord, o resultado inclui um botão para repetir enquanto houver tentativas diárias restantes. Você pode receber salário, bônus por produtividade ou descontos por incidentes.
 
 ⏳ Limite de 2 tentativas diárias por usuário. Se esgotar, você pode comprar um reset na {prefix}loja.`,
     usage: "{prefix}trabalhar",
 
     async execute(message) {
+        if (typeof message.onWebTaskResult !== "function") {
+            return economyTaskFlow.startTask(message, "trabalho");
+        }
         if (!economy.getScope(message)) {
             return message.reply({ text: "❌ O trabalho só funciona em grupos ou servidores." });
         }

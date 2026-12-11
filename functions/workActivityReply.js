@@ -1,4 +1,15 @@
 const economy = require("./economy");
+const {
+    ActionRowBuilder,
+    ButtonBuilder,
+    ButtonStyle
+} = require("discord.js");
+
+const REPEAT_TASK_LABELS = {
+    trabalho: "Trabalhar de novo",
+    pesca: "Pescar de novo",
+    mineracao: "Minerar de novo"
+};
 
 function escapeHtml(value) {
     return String(value ?? "")
@@ -49,6 +60,7 @@ async function replyWorkActivity(message, {
 }) {
     const isLimited = remaining === null || remaining === undefined;
     const resetNotice = isLimited ? createResetNotice(activityLabel) : null;
+    const taskButtons = createTaskButtons(message, remaining);
     if (typeof message.onWebTaskResult === "function") {
         const numericAmount = Number(amount) || 0;
         message.onWebTaskResult({
@@ -103,7 +115,8 @@ async function replyWorkActivity(message, {
                 description: isLimited ? resetNotice : String(status || ""),
                 fields,
                 footer: { text: "Economia local deste servidor" }
-            }
+            },
+            ...(taskButtons.discord ? { components: taskButtons.discord } : {})
         });
     }
 
@@ -134,8 +147,47 @@ async function replyWorkActivity(message, {
 
     return message.reply({
         text: lines.filter(line => line !== null && line !== undefined).join("\n"),
-        ...(isTelegram ? { parse_mode: "HTML" } : {})
+        ...(isTelegram ? {
+            parse_mode: "HTML",
+            ...(taskButtons.telegram ? { reply_markup: taskButtons.telegram } : {})
+        } : {})
     });
+}
+
+function createTaskButtons(message, remaining) {
+    const task = message.taskAction;
+    const label = REPEAT_TASK_LABELS[task];
+    if (!label || Number(remaining) < 1 || !message.userId) {
+        return { discord: null, telegram: null };
+    }
+
+    const customId = `tarefas:run:${message.userId}:${task}`;
+    if (message.platform === "discord") {
+        return {
+            discord: [
+                new ActionRowBuilder().addComponents(
+                    new ButtonBuilder()
+                        .setCustomId(customId)
+                        .setLabel(label)
+                        .setStyle(ButtonStyle.Secondary)
+                        .setEmoji("🔁")
+                )
+            ],
+            telegram: null
+        };
+    }
+    if (message.platform === "telegram") {
+        return {
+            discord: null,
+            telegram: {
+                inline_keyboard: [[{
+                    text: `🔁 ${label}`,
+                    callback_data: customId
+                }]]
+            }
+        };
+    }
+    return { discord: null, telegram: null };
 }
 
 module.exports = { replyWorkActivity };

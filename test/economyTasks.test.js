@@ -3,10 +3,14 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const test = require("node:test");
 const economy = require("../functions/economy");
+const config = require("../functions/config");
 const tasksCommand = require("../commands/economia/tarefas");
 const profitCommand = require("../commands/economia/lucro");
 const dailyClaimCommand = require("../commands/economia/resgatar");
 const casinoCommand = require("../commands/economia/cassino");
+const workCommand = require("../commands/economia/trabalhar");
+const economyTaskFlow = require("../functions/economyTaskFlow");
+const antispamMiddleware = require("../middlewares/antispam");
 const { replyWorkActivity } = require("../functions/workActivityReply");
 
 function createMessage(platform, chatId, userId) {
@@ -117,17 +121,213 @@ test("task status command formats WhatsApp, Telegram, and Discord responses", as
             assert.match(response.embed.title, /Tarefas diárias/);
             assert.equal(response.embed.fields.length, 7);
             assert.ok(response.embed.fields.some(field => field.name === "💼 Trabalho" && field.value.includes("2/2 usos restantes")));
+            assert.equal(
+                response.components.reduce((count, row) => count + row.components.length, 0),
+                5
+            );
+            assert.equal(
+                response.components[0].components[1].data.custom_id,
+                `tarefas:run:${message.userId}:trabalho`
+            );
         } else if (platform === "telegram") {
             assert.equal(response.parse_mode, "HTML");
             assert.match(response.text, /<b>📋 TAREFAS DIÁRIAS<\/b>/);
             assert.match(response.text, /💼 Trabalho/);
             assert.match(response.text, /Reset em \d+h \d+m \d+s/);
+            assert.equal(
+                response.reply_markup.inline_keyboard.reduce((count, row) => count + row.length, 0),
+                5
+            );
+            assert.equal(
+                response.reply_markup.inline_keyboard[0][1].callback_data,
+                `tarefas:run:${message.userId}:trabalho`
+            );
         } else {
             assert.match(response.text, /\*📋 TAREFAS DIÁRIAS\*/);
             assert.match(response.text, /\*💼 Trabalho\*/);
             assert.match(response.text, /Reset em \d+h \d+m \d+s/);
+            assert.doesNotMatch(response.text, /Para iniciar|resultado chega/);
         }
     }
+});
+
+test("task buttons cannot be used by a different member", async () => {
+    let response;
+    const handled = await tasksCommand.handleInteraction(
+        {
+            customId: "tarefas:run:task-owner:trabalho",
+            reply: async payload => {
+                response = payload;
+                return payload;
+            }
+        },
+        { platform: "discord", userId: "another-member" }
+    );
+
+    assert.equal(handled, true);
+    assert.equal(response.ephemeral, true);
+    assert.match(response.content, /pertence a outra pessoa/i);
+});
+
+test("work result messages include a same-task repeat button on Telegram and Discord", async () => {
+    for (const platform of ["telegram", "discord"]) {
+        const message = createMessage(
+            platform,
+            `repeat-task-${platform}-${process.pid}-${Date.now()}`,
+            "repeat-task-user"
+        );
+        message.taskAction = "trabalho";
+        const response = await replyWorkActivity(message, {
+            title: "TRABALHO",
+            emoji: "💼",
+            status: "Você trabalhou.",
+            amount: 100,
+            balance: 100,
+            remaining: 1,
+            remainingLabel: "Trabalhos",
+            activityLabel: "trabalhos"
+        });
+
+        if (platform === "discord") {
+            assert.equal(
+                response.components[0].components[0].data.custom_id,
+                `tarefas:run:${message.userId}:trabalho`
+            );
+            assert.equal(
+                response.components[0].components[0].data.label,
+                "Trabalhar de novo"
+            );
+        } else {
+            assert.equal(
+                response.reply_markup.inline_keyboard[0][0].callback_data,
+                `tarefas:run:${message.userId}:trabalho`
+            );
+            assert.match(response.reply_markup.inline_keyboard[0][0].text, /Trabalhar de novo/);
+        }
+    }
+});
+
+test("work commands wait 5 seconds and execute once before antispam cooldown ends", async t => {
+    const chatId = `scheduled-task-${process.pid}-${Date.now()}`;
+    registerCleanup(t, "whatsapp", chatId);
+    const message = createMessage("whatsapp", chatId, "scheduled-task-user");
+    economy.setEnabled(message, true);
+    const account = economy.getAccount(message).account;
+    const replies = [];
+    const reactions = [];
+    let callback;
+    let delayMs;
+    let now = Date.now();
+    let scheduleCalls = 0;
+    message.reply = async payload => {
+        replies.push(payload);
+        return payload;
+    };
+    message.react = async (emoji, add) => reactions.push([emoji, add]);
+
+    await economyTaskFlow.startTask(message, "trabalho", {
+        now: () => now,
+        schedule: (next, delay) => {
+            scheduleCalls += 1;
+            callback = next;
+            delayMs = delay;
+            return { scheduleCalls };
+        }
+    });
+
+    assert.equal(delayMs, 5000);
+    assert.equal(account.workCount, 0);
+    assert.match(replies[0].text, /aguarde 5 segundos/i);
+    assert.deepEqual(reactions, [["💼", true]]);
+
+    await economyTaskFlow.startTask(message, "trabalho", {
+        now: () => now,
+        schedule: () => {
+            scheduleCalls += 1;
+            return { duplicate: true };
+        }
+    });
+    assert.equal(scheduleCalls, 1);
+
+    now += delayMs;
+    await callback();
+
+    assert.equal(account.workCount, 1);
+    assert.equal(economy.getWebTaskState(message).status, "completed");
+    assert.equal(replies.length, 3);
+    assert.deepEqual(reactions.slice(1), [["💼", false], ["✅", true]]);
+});
+
+test("the text !trabalhar command starts the five-second wait before applying rewards", async t => {
+    const chatId = `text-work-delay-${process.pid}-${Date.now()}`;
+    registerCleanup(t, "whatsapp", chatId);
+    const message = createMessage("whatsapp", chatId, "text-work-user");
+    economy.setEnabled(message, true);
+    const account = economy.getAccount(message).account;
+    const replies = [];
+    message.reply = async payload => {
+        replies.push(payload);
+        return payload;
+    };
+
+    const originalSetTimeout = global.setTimeout;
+    const originalNow = Date.now;
+    let callback;
+    let delayMs;
+    let now = originalNow();
+    global.setTimeout = (next, delay) => {
+        callback = next;
+        delayMs = delay;
+        return { timer: true };
+    };
+    Date.now = () => now;
+    try {
+        await workCommand.execute(message);
+        assert.equal(delayMs, 5000);
+        assert.equal(account.workCount, 0);
+        now += 5000;
+        await callback();
+    } finally {
+        global.setTimeout = originalSetTimeout;
+        Date.now = originalNow;
+    }
+
+    assert.equal(account.workCount, 1);
+    assert.equal(economy.getWebTaskState(message).status, "completed");
+    assert.equal(replies.length, 2);
+});
+
+test("antispam applies the configured cooldown to task buttons after their 5-second wait", async t => {
+    const previousConfig = config.getAntiSpamConfig();
+    const originalNow = Date.now;
+    config.setAntiSpamConfig({ enabled: true, seconds: 10, notify: true });
+    t.after(() => {
+        Date.now = originalNow;
+        config.setAntiSpamConfig(previousConfig);
+    });
+
+    let now = originalNow();
+    Date.now = () => now;
+    const replies = [];
+    const message = {
+        platform: "discord",
+        chatId: `antispam-task-${process.pid}-${now}`,
+        userId: "antispam-task-user",
+        command: "tarefas",
+        isComponentInteraction: true,
+        sender: {},
+        reply: async payload => {
+            replies.push(payload);
+            return payload;
+        }
+    };
+
+    assert.equal(await antispamMiddleware.execute(message), true);
+    now += 5000;
+    assert.equal(await antispamMiddleware.execute(message), false);
+    assert.match(replies[0].text, /5s/);
+    now += 5000;
+    assert.equal(await antispamMiddleware.execute(message), true);
 });
 
 test("web economy tasks keep their cooldown and completed result in the account", t => {

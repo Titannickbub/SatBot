@@ -1106,7 +1106,7 @@ async function handleComponentInteraction(interaction) {
         "menu", "open", "close", "temporary", "orders", "paid", "permanent", "pixhelp", "cancelorder", "reject", "rejectconfirm", "remove",
         "removeconfirm", "renewal", "select", "setplan", "subscriptions",
         "telegram", "tc", "tx", "cc", "cx", "accept", "decline", "attack",
-        "surrender", "thank", "delete"
+        "surrender", "thank", "delete", "run"
     ]);
     const action = componentParts.slice(1, 4)
         .filter(part => safeActionTokens.has(part))
@@ -1280,7 +1280,7 @@ async function handleComponentInteraction(interaction) {
 
     try {
         interaction[COMPONENT_MESSAGE_CONTEXT] = message;
-        const handled = (await command.handleInteraction(interaction)) !== false;
+        const handled = (await command.handleInteraction(interaction, message)) !== false;
         logComponentInteraction(message, commandName, action, handled ? "processado" : "não reconhecido");
         return handled;
     } catch (error) {

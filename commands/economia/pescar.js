@@ -1,5 +1,6 @@
 const economy = require("../../functions/economy");
 const xp = require("../../functions/xp");
+const economyTaskFlow = require("../../functions/economyTaskFlow");
 const { replyWorkActivity } = require("../../functions/workActivityReply");
 
 const EVENTS = {
@@ -40,12 +41,15 @@ module.exports = {
 📝 1. Execute o comando dentro de um grupo ou servidor:
 {prefix}pescar
 
-O bot sorteia o resultado da pescaria, podendo capturar peixes valiosos, receber recompensas de comerciantes ou encontrar lixo e perder anzóis.
+O bot reage com um emoji de pesca e, após 5 segundos, sorteia o resultado: peixes valiosos, recompensas de comerciantes ou imprevistos. No Telegram e Discord, o resultado inclui um botão para repetir enquanto houver tentativas diárias restantes.
 
 ⏳ Limite de 2 tentativas diárias por usuário. Se esgotar, você pode comprar um reset na {prefix}loja.`,
     usage: "{prefix}pescar",
 
     async execute(message) {
+        if (typeof message.onWebTaskResult !== "function") {
+            return economyTaskFlow.startTask(message, "pesca");
+        }
         if (!economy.getScope(message)) {
             return message.reply({ text: "❌ A pesca só funciona em grupos ou servidores." });
         }

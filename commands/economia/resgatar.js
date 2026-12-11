@@ -1,10 +1,11 @@
 const economy = require("../../functions/economy");
+const economyTaskFlow = require("../../functions/economyTaskFlow");
 
 module.exports = {
     name: "resgatar",
     aliases: ["daily", "diario", "diária"],
     category: "economia/trabalhos",
-    description: `🎁 Resgata a recompensa diária gratuita de SatCoins e o Monocromo condicional da Busca Especializada.
+    description: `🎁 Resgata a recompensa diária gratuita de SatCoins e o Monocromo condicional da Busca Especializada. A recompensa chega após 5 segundos.
 
 📝 1. Execute o comando para coletar seu bônus do dia:
 {prefix}resgatar
@@ -15,6 +16,9 @@ O bot credita o valor do bônus diário diretamente na sua carteira.
     usage: "{prefix}resgatar",
 
     async execute(message) {
+        if (typeof message.onWebTaskResult !== "function") {
+            return economyTaskFlow.startTask(message, "resgate");
+        }
         if (!economy.getScope(message)) {
             return message.reply({ text: "❌ O resgate só funciona em grupos ou servidores." });
         }
