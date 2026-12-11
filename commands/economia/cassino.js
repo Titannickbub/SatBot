@@ -126,7 +126,6 @@ async function replyResult(message, result) {
             remainingLabel: "Jogadas restantes hoje",
             remaining: result.remaining
         });
-        return result;
     }
 
     if (message.platform !== "discord" && result.reason === "limit") {

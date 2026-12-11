@@ -394,6 +394,48 @@ test("casino task persists its wager and reuses the command result flow", async 
     assert.equal(economy.getWebTaskState(message).id, task.id);
 });
 
+test("scheduled casino sends the result message after the five-second wait", async t => {
+    const chatId = `scheduled-casino-${process.pid}-${Date.now()}`;
+    registerCleanup(t, "whatsapp", chatId);
+    const message = createMessage("whatsapp", chatId, "scheduled-casino-user");
+    economy.setEnabled(message, true);
+    const account = economy.getAccount(message).account;
+    account.balance = 100000;
+
+    const replies = [];
+    const reactions = [];
+    let callback;
+    let delayMs;
+    let now = Date.now();
+    message.args = ["10"];
+    message.reply = async payload => {
+        replies.push(payload);
+        return payload;
+    };
+    message.react = async (emoji, add) => reactions.push([emoji, add]);
+
+    await economyTaskFlow.startTask(message, "cassino", {
+        now: () => now,
+        schedule: (next, delay) => {
+            callback = next;
+            delayMs = delay;
+            return { timer: true };
+        }
+    });
+
+    assert.equal(delayMs, 5000);
+    assert.match(replies[0].text, /aguarde 5 segundos/i);
+    assert.equal(account.casinoCount, 0);
+
+    now += delayMs;
+    await callback();
+
+    assert.equal(account.casinoCount, 1);
+    assert.equal(replies.length, 2);
+    assert.match(replies[1].text, /🎰 CASSINO/i);
+    assert.deepEqual(reactions.slice(1), [["🎰", false], ["✅", true]]);
+});
+
 test("basic economy task commands expose structured reward details to the web panel", async t => {
     const chatId = `web-task-result-${process.pid}-${Date.now()}`;
     registerCleanup(t, "whatsapp", chatId);
