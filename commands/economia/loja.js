@@ -107,7 +107,9 @@ O bot lista resets de atividades e batalhas RPG, além de itens de proteção co
                 : `🏷️ Nome: \`${escapeMarkdown(prefix)}comprar resetar trabalho\``,
             "",
             message.platform === "telegram" ? "📌 <b>REGRAS</b>" : "*📌 REGRAS*",
-            ...purchaseInstructions
+            ...purchaseInstructions.map(line =>
+                message.platform === "telegram" ? escapeHtml(line) : line
+            )
         ];
 
         return message.reply({

@@ -6,6 +6,7 @@ const economy = require("../functions/economy");
 const webServer = require("../functions/webServer");
 const signalSearchCommand = require("../commands/economia/buscasinais");
 const buyCommand = require("../commands/economia/comprar");
+const storeCommand = require("../commands/economia/loja");
 
 function createMessage(chatId, userId) {
     return {
@@ -76,6 +77,24 @@ test("the plain buscasinais command displays the current monochrome balance", as
     const help = await signalSearchCommand.execute(message);
     assert.match(help.text, /Especializada: 0\.00 SatCoins por busca/);
     assert.match(help.text, /x10: 3 000\.00 SatCoins/);
+});
+
+test("Telegram economy store escapes angle-bracket command placeholders in HTML", async t => {
+    const chatId = `telegram-store-html-${process.pid}-${Date.now()}`;
+    const economyFile = path.join(__dirname, "..", "settings", "economy", `telegram_${chatId}.json`);
+    t.after(async () => {
+        economy.invalidateScope("telegram", chatId);
+        await fs.rm(economyFile, { force: true });
+    });
+
+    const message = createMessage(chatId, "store-html-user");
+    message.platform = "telegram";
+    message.chatType = "supergroup";
+    const response = await storeCommand.execute(message);
+
+    assert.equal(response.parse_mode, "HTML");
+    assert.match(response.text, /monocromos &lt;quantidade&gt;/);
+    assert.doesNotMatch(response.text, /monocromos <quantidade>/);
 });
 
 test("specialized searches spend monochromes first and preserve them when SatCoins are insufficient", async t => {
