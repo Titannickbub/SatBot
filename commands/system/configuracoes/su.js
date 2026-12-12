@@ -150,6 +150,7 @@ Formato:
 const { resolvePlatformProfile } = require("../../../functions/profiles");
 const suTokenCommand = require("./su-token");
 const maintenance = require("../../../functions/maintenanceHelper");
+const restartNotice = require("../../../functions/restartNotice");
 
 const SUPPORT_OWNERS = Object.freeze([
     Object.freeze({ platform: "telegram", id: "6921096375" }),
@@ -498,14 +499,20 @@ if (sub === "restart") {
     const configFn = message.functions.config || require("../../../functions/config");
     const botName = typeof configFn.getBotName === "function" ? configFn.getBotName() : "Sat Bot";
 
+    try {
+        restartNotice.createToken(message, "restart");
+    } catch (error) {
+        return await message.reply({
+            text: `❌ Não foi possível preparar o reinício: ${error.message}`
+        });
+    }
+
     await message.reply({
         text: `🔄 Reiniciando ${botName}...`
     });
 
     setTimeout(() => {
-
         process.exit(0);
-
     }, 1000);
 
     return;

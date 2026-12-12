@@ -1,5 +1,6 @@
 const { isOwner } = require("../../functions/owners");
 const { runUpdater } = require("../../functions/autoUpdate");
+const restartNotice = require("../../functions/restartNotice");
 
 const DESCRIPTION = `🔄 Atualiza manualmente os arquivos do bot e reinicia o processo.
 
@@ -49,9 +50,17 @@ module.exports = {
         });
 
         global.__manualUpdateInProgress = true;
+        let noticeToken;
+        try {
+            noticeToken = restartNotice.createToken(message, "update");
+        } catch (error) {
+            global.__manualUpdateInProgress = false;
+            return message.reply({ text: `❌ Não foi possível preparar o retorno após a atualização: ${error.message}` });
+        }
         try {
             runUpdater(channel);
         } catch (error) {
+            restartNotice.clearPending(noticeToken);
             console.error(`[UPDATE] Falha ao atualizar pela branch ${channel}:`, error);
             try {
                 await message.reply({ text: `❌ Falha ao atualizar: ${error.message}` });
