@@ -92,6 +92,7 @@ test("local VIP offer duration parser accepts common formats", () => {
       customStickerTagVipOnly: false
     }
   });
+
   const start = html.indexOf("function durationMs(value)");
   const open = html.indexOf("{", start);
   let depth = 0;
@@ -109,6 +110,42 @@ test("local VIP offer duration parser accepts common formats", () => {
   assert.equal(durationMs("1d"), 24 * 60 * 60 * 1000);
   assert.equal(durationMs("2h30m"), 2.5 * 60 * 60 * 1000);
   assert.equal(durationMs("30 minutos"), 30 * 60 * 1000);
+});
+
+test("local VIP offer price parser keeps SatCoins as whole units", () => {
+  const html = webServer.renderCommunityVipAdmin({
+    platform: "whatsapp",
+    groupId: "group@g.us",
+    groupName: "Grupo de teste",
+    communityVip: {
+      members: {},
+      shopOffers: [],
+      manualOffers: [],
+      orders: [],
+      vipCommands: [],
+      discordRoleId: null,
+      followGlobalVip: false,
+      stickerDescription: "",
+      customStickerTagVipOnly: false
+    }
+  });
+  const start = html.indexOf("function parsePrice(value)");
+  const open = html.indexOf("{", start);
+  let depth = 0;
+  let end = -1;
+  for (let index = open; index < html.length; index += 1) {
+    if (html[index] === "{") depth += 1;
+    else if (html[index] === "}" && --depth === 0) {
+      end = index + 1;
+      break;
+    }
+  }
+  assert.ok(start >= 0 && end > start);
+  const parsePrice = new Function(`return ${html.slice(start, end)}`)();
+
+  assert.equal(parsePrice("700"), 70000);
+  assert.equal(parsePrice("700.00"), 70000);
+  assert.equal(parsePrice("700,50"), 70050);
 });
 
 test("local profile and bank headers retain selected background and outline cosmetics", () => {

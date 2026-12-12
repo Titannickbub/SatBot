@@ -27,8 +27,9 @@ function parsePrice(value, manual) {
         const [units, cents = ""] = text.replace(",", ".").split(".");
         return Number(units) * 100 + Number(cents.padEnd(2, "0"));
     }
-    if (!/^\d+$/.test(text)) return null;
-    return Number(text);
+    if (!/^\d+(?:[.,]\d{1,2})?$/.test(text)) return null;
+    const [units, cents = ""] = text.replace(",", ".").split(".");
+    return Number(units) * 100 + Number(cents.padEnd(2, "0"));
 }
 
 function targetId(message, raw) {
