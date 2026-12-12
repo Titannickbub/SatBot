@@ -862,6 +862,12 @@ async function start() {
     } catch (err) {
         console.error(`${_ts()} ❌[CORE] Falha ao iniciar o controle de aluguéis:`, err.message || err);
     }
+
+    try {
+        require("./functions/globalVipService").startMaintenance();
+    } catch (err) {
+        console.error(`${_ts()} ❌[CORE] Falha ao iniciar o controle de pagamentos VIP Global:`, err.message || err);
+    }
 }
 
 function hasComponentPermission(permissions, permission) {

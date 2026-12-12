@@ -75,6 +75,16 @@ function updateSettings(updates = {}) {
     return getPublicSettings();
 }
 
+function getSafeTicketUrl(value) {
+    if (typeof value !== "string" || !value) return null;
+    try {
+        const url = new URL(value);
+        return url.protocol === "https:" ? url.toString() : null;
+    } catch {
+        return null;
+    }
+}
+
 function requestMercadoPago(method, endpoint, body, idempotencyKey) {
     const settings = readSettings();
     if (!settings.accessToken) throw new Error("Token de acesso do Mercado Pago não configurado.");
@@ -134,19 +144,38 @@ function requestMercadoPago(method, endpoint, body, idempotencyKey) {
     });
 }
 
-async function createPixPayment({ platform, order, email, idempotencyKey }) {
+async function createPixPayment({
+    platform,
+    order,
+    email,
+    idempotencyKey,
+    externalReference,
+    description
+}) {
     const amount = Number(order.priceCents) / 100;
     if (!Number.isSafeInteger(order.priceCents) || order.priceCents <= 0 ||
         !Number.isFinite(amount)) {
         throw new Error("A cobrança automática exige um pedido com valor maior que zero.");
     }
+    const reference = externalReference === undefined
+        ? `satbot:${platform}:${order.id}`
+        : String(externalReference);
+    if (!/^satbot:[a-z0-9_-]+:[A-Za-z0-9_-]{1,120}$/i.test(reference)) {
+        throw new Error("Referência externa inválida para o pagamento.");
+    }
+    const paymentDescription = description === undefined
+        ? `Aluguel SatBot ${order.planName}`
+        : String(description).trim();
+    if (!paymentDescription || paymentDescription.length > 256) {
+        throw new Error("Descrição inválida para o pagamento.");
+    }
     const expiration = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
     const payment = await requestMercadoPago("POST", "/v1/payments", {
         transaction_amount: amount,
-        description: `Aluguel SatBot ${order.planName}`,
+        description: paymentDescription,
         payment_method_id: "pix",
         payer: { email },
-        external_reference: `satbot:${platform}:${order.id}`,
+        external_reference: reference,
         date_of_expiration: expiration
     }, idempotencyKey);
     const transaction = payment.point_of_interaction?.transaction_data;
@@ -162,7 +191,7 @@ async function createPixPayment({ platform, order, email, idempotencyKey }) {
     return {
         paymentId: String(payment.id),
         qrCode: transaction.qr_code,
-        ticketUrl: typeof transaction.ticket_url === "string" ? transaction.ticket_url : null,
+        ticketUrl: getSafeTicketUrl(transaction.ticket_url),
         expiresAt: Number.isFinite(expiresAt) ? expiresAt : Date.parse(expiration)
     };
 }

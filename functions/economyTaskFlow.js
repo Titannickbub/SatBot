@@ -5,7 +5,8 @@ const taskCommands = Object.freeze({
     get trabalho() { return require("../commands/economia/trabalhar"); },
     get pesca() { return require("../commands/economia/pescar"); },
     get mineracao() { return require("../commands/economia/minerar"); },
-    get cassino() { return require("../commands/economia/cassino"); }
+    get cassino() { return require("../commands/economia/cassino"); },
+    get roubo() { return require("../commands/economia/roubar"); }
 });
 
 const activeExecutions = new Map();
@@ -69,6 +70,7 @@ async function executeTask(message, centralAccountId, taskState, now = Date.now(
             taskAction: ["trabalho", "pesca", "mineracao"].includes(taskState.task)
                 ? taskState.task
                 : null,
+            taskTargetId: taskState.task === "roubo" ? taskState.targetId : null,
             centralAccountId,
             onWebTaskResult: result => {
                 taskResult = result;
@@ -110,7 +112,8 @@ function getTaskIcon(task) {
         trabalho: "💼",
         pesca: "🎣",
         mineracao: "⛏️",
-        cassino: "🎰"
+        cassino: "🎰",
+        roubo: "🥷"
     })[task] || "⏳";
 }
 

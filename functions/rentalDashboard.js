@@ -13,7 +13,8 @@ const PAGES = {
     subscriptions: { title: "Assinaturas", path: "/painel-su/assinaturas" },
     suggestions: { title: "Sugestões", path: "/painel-su/sugestoes" },
     onlychats: { title: "OnlyChats", path: "/painel-su/onlychats" },
-    signals: { title: "Busca de Sinais", path: "/painel-su/busca-sinais" }
+    signals: { title: "Busca de Sinais", path: "/painel-su/busca-sinais" },
+    vipglobal: { title: "VIP Global", path: "/painel-su/vip-global" }
 };
 
 function escapeHtml(value) {
@@ -86,7 +87,8 @@ function homeContent(data) {
         ["subscriptions", "♧", "Assinaturas", `${subscriptionCount} assinatura(s) e acessos permanentes gratuitos · consultar, editar, remover ou conceder.`],
         ["suggestions", "✉", "Sugestões", `${data.suggestions.filter(item => item.status === "pending").length} pendente(s) · consultar e responder.`],
         ["onlychats", "◉", "OnlyChats", "Configurar o bloqueio e as permissões permanentes."],
-        ["signals", "✦", "Busca de Sinais", "Configurar o destaque global da Busca Especializada."]
+        ["signals", "✦", "Busca de Sinais", "Configurar o destaque global da Busca Especializada."],
+        ["vipglobal", "👑", "VIP Global", "Criar planos, confirmar pagamentos e gerenciar assinaturas globais."]
     ];
     const rpgMakerCard = `<a class="bubble-card" href="/painel-rpg-maker?plataforma=${encodeURIComponent(data.platform)}"><span class="bubble-icon" aria-hidden="true">✦</span><strong>RPG Maker</strong><small>Criar e administrar atributos, golpes e personagens globais do RPG.</small><span class="bubble-open">Abrir →</span></a>`;
     const enabled = Object.entries(settings.enabledPlatforms || {})

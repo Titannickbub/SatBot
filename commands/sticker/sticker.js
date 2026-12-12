@@ -1,4 +1,5 @@
 const { createStickerBuffer, createTelegramSticker, formatStickerPlaceholders } = require("../../functions/stickerHelper");
+const { resolveStickerConfig } = require("../../functions/stickerConfigResolver");
 const telegramStickerHelper = require("../../functions/telegramStickerHelper");
 
 const AUDIO_CONTAIN_ALIASES = [
@@ -14,6 +15,12 @@ const ALL_AUDIO_ALIASES = [
     ...AUDIO_CONTAIN_ALIASES,
     ...AUDIO_FILL_ALIASES,
     ...AUDIO_COVER_ALIASES
+];
+const STICKER_COMMAND_ALIASES = [
+    "s", "fig", "figurinha",
+    "f", "fsticker", "ffig", "ffigurinha",
+    "r", "rsticker", "rfig", "rfigurinha",
+    ...ALL_AUDIO_ALIASES
 ];
 const STICKER_WORKFLOW_TTL_MS = 30 * 60 * 1000;
 const MAX_STICKER_WORKFLOWS = 2000;
@@ -76,13 +83,10 @@ function isVisualMedia(media) {
 
 module.exports = {
     name: "sticker",
-    aliases: [
-        "s", "fig", "figurinha",
-        "f", "fsticker", "ffig", "ffigurinha",
-        "r", "rsticker", "rfig", "rfigurinha",
-        ...ALL_AUDIO_ALIASES
-    ],
+    aliases: STICKER_COMMAND_ALIASES,
     description: `🎨 Como utilizar?
+
+Atalhos: ${["sticker", ...STICKER_COMMAND_ALIASES].map(alias => `{prefix}${alias}`).join(", ")}
 
 🎬 A partir de um vídeo
 
@@ -116,6 +120,7 @@ Os comandos abaixo permitem escolher como a mídia será adaptada ao formato qua
 • No WhatsApp, GIFs/vídeos podem ter até 10 segundos (vídeos mais longos usam automaticamente os 10 primeiros segundos). A figurinha animada pode ter até 500 KB (o bot comprime automaticamente). Se preferir outro trecho, use {prefix}cortar.
 • O áudio da figurinha sonora é recortado automaticamente para os primeiros 30 segundos.
 • {prefix}renomear ou {prefix}rename <pacote> / <autor> — altera as informações de uma figurinha citada (somente WhatsApp).
+• {prefix}stickerconfig — define seu autor e descrição padrão para figurinhas no WhatsApp.
 
 📦 PACOTES PESSOAIS — somente Telegram
 • {prefix}delfig ou {prefix}delsticker — responda à figurinha para removê-la do seu pacote.
@@ -269,13 +274,14 @@ Os comandos abaixo permitem escolher como a mídia será adaptada ao formato qua
             }
 
             const configFn = message.functions?.config || require("../../functions/config");
-            const stickerConfig = typeof configFn.getStickerConfig === "function"
+            const baseStickerConfig = typeof configFn.getStickerConfig === "function"
                 ? configFn.getStickerConfig()
                 : {
                     packName: configFn.getBotName?.() || "Sat Bot",
                     authorName: configFn.getBotName?.() || "Sat Bot",
                     description: "venha pro SatBot\nhttps://titannickbub.neocities.org/"
                 };
+            const stickerConfig = resolveStickerConfig(message, baseStickerConfig);
 
             const packName = formatStickerPlaceholders(stickerConfig.packName, message, configFn.getBotName?.());
             const authorName = formatStickerPlaceholders(stickerConfig.authorName, message, configFn.getBotName?.());

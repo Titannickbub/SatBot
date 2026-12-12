@@ -5,6 +5,7 @@ const crypto = require("crypto");
 const packageMetadata = require("../package.json");
 const sharp = require("sharp");
 const economy = require("./economy");
+const { renderTransferBanner } = require("./transferBanner");
 const economyTaskFlow = require("./economyTaskFlow");
 const { injectBrowserDialogs } = require("./browserDialogs");
 const webEconomyTaskCommands = economyTaskFlow.taskCommands;
@@ -53,6 +54,8 @@ const owners = require("./owners");
 const rentalHelper = require("./rentalHelper");
 const rentalDashboard = require("./rentalDashboard");
 const mercadoPago = require("./mercadoPago");
+const globalVipService = require("./globalVipService");
+const globalVipDashboard = require("./globalVipDashboard");
 const suggestionService = require("./suggestionService");
 const whatsappConnection = require("./whatsappConnection");
 const profileAvatarCache = require("./profileAvatarCache");
@@ -2950,7 +2953,8 @@ function renderEconomyTasks(data) {
     { key: "trabalho", title: "Trabalhar", icon: "💼", description: "Faça um trabalho e receba SatCoins e XP." },
     { key: "pesca", title: "Pescar", icon: "🎣", description: "Pesque para encontrar peixes, recompensas ou imprevistos." },
     { key: "mineracao", title: "Minerar", icon: "⛏️", description: "Explore a mina em busca de minérios e recompensas." },
-    { key: "cassino", title: "Cassino", icon: "🎰", description: "Escolha sua aposta e gire a máquina de frutas." }
+    { key: "cassino", title: "Cassino", icon: "🎰", description: "Escolha sua aposta e gire a máquina de frutas." },
+    { key: "roubo", title: "Roubo", icon: "🥷", description: "Escolha uma vítima entre as carteiras salvas ou informe um ID." }
   ];
   const resetRequirements = {
     work: ["trabalho"],
@@ -2992,7 +2996,9 @@ function renderEconomyTasks(data) {
     const buttonText = isActive
       ? "Em andamento"
       : status?.available
-        ? task.key === "cassino" ? "Apostar no cassino" : "Iniciar tarefa"
+        ? task.key === "cassino" ? "Apostar no cassino"
+          : task.key === "roubo" ? "Escolher vítima"
+            : "Iniciar tarefa"
         : "Indisponível";
     const resetKeyByTask = { trabalho: "work", pesca: "fishing", mineracao: "mining", cassino: "casino" };
     const resetLink = !status?.available && resetKeyByTask[task.key]
@@ -3043,6 +3049,7 @@ function renderEconomyTasks(data) {
   const contextJson = JSON.stringify({ platform: data.platform, groupId: data.groupId }).replace(/</g, "\\u003c");
   const stateJson = JSON.stringify(data.taskState || null).replace(/</g, "\\u003c");
   const taskStatusJson = JSON.stringify(data.taskStatuses || []).replace(/</g, "\\u003c");
+  const robberyTargetsJson = JSON.stringify(data.robberyTargets || []).replace(/</g, "\\u003c");
   const storeItemsJson = JSON.stringify(storeItems.map(item => ({
     key: item.key,
     price: Number(item.price) || 0,
@@ -3092,7 +3099,10 @@ function renderEconomyTasks(data) {
     .reset-button:not(:disabled){background:linear-gradient(120deg,#26a875,#188f68)}
     .reset-button:disabled{border:1px solid #ff786e44;background:#ff786e12;color:#ffb1ba;opacity:.85}
     .reset-empty{margin:0;padding:16px;border:1px dashed #ffffff25;border-radius:12px;color:#aab5cb;font-size:12px}
-    .task-wait{display:grid;justify-items:center;gap:13px;margin:18px 0;padding:25px 18px;border:1px solid #a99dff44;border-radius:18px;background:linear-gradient(145deg,#171d2b,#131925);text-align:center}
+    .task-wait-dialog{width:min(440px,calc(100% - 28px));max-width:440px;max-height:calc(100dvh - 28px);overflow:auto;padding:0;border:0;background:transparent;color:#f5f7fb}
+    .task-wait-dialog::backdrop{background:#070a13cc;backdrop-filter:blur(8px)}
+    .task-wait-dialog[open]{animation:task-result-pop .24s cubic-bezier(.2,.8,.2,1) both}
+    .task-wait{display:grid;justify-items:center;gap:13px;margin:0;padding:25px 18px;border:1px solid #a99dff66;border-radius:18px;background:linear-gradient(145deg,#202740,#171b29);text-align:center;box-shadow:0 28px 100px #050812aa}
     .task-wait[hidden]{display:none}
     .task-ring{position:relative;display:grid;width:132px;height:132px;place-items:center}
     .task-progress-svg{position:absolute;inset:0;transform:rotate(-90deg)}
@@ -3142,6 +3152,11 @@ function renderEconomyTasks(data) {
     .casino-bet-actions{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:7px}
     .casino-bet-actions button{min-height:42px}
     .casino-bet-cancel{border:1px solid #ffffff25;border-radius:11px;background:#ffffff08;color:#d4d9e8;font:inherit;font-weight:750;cursor:pointer}
+    .robbery-dialog{width:min(500px,calc(100% - 28px))}
+    .robbery-victim-preview{display:grid;gap:6px;margin:4px 0 0;padding:12px;border:1px solid #ffffff14;border-radius:11px;background:#ffffff06;color:#c1c9df;font-size:12px;line-height:1.5}
+    .robbery-victim-preview strong{color:#f4f2ff}
+    .robbery-victim-preview[hidden]{display:none}
+    .robbery-target-select{width:100%;min-height:48px;padding:11px 13px;border:1px solid #626c8c;border-radius:11px;background:#0e1422;color:#fff;font:inherit;font-size:14px}
     .monochrome-purchase-dialog{width:min(440px,calc(100% - 28px))}
     .monochrome-purchase-summary{margin:0;padding:12px;border:1px solid #ffffff14;border-radius:11px;background:#ffffff06;color:#c1c9df;font-size:12px}
     .monochrome-purchase-summary strong{color:#f4f2ff}
@@ -3149,9 +3164,10 @@ function renderEconomyTasks(data) {
     @media(max-width:600px){.tasks-page{padding:20px 0 38px}.task-card{align-items:flex-start;flex-wrap:wrap}.task-card-copy{width:calc(100% - 70px)}.task-button{width:100%}.reset-card{align-items:flex-start;flex-direction:column}.reset-card-action{width:100%;justify-content:space-between}.reset-button{width:auto}.task-balance{align-items:flex-start;flex-direction:column}}
   </style></head><body><main class="tasks-page">
     <nav class="tasks-topbar"><a href="${profileLink}">← Painel do usuário</a><span>${safeBotName} · ${escapeHtml(groupType)}: ${escapeHtml(data.groupName)}</span></nav>
-    <header class="tasks-hero"><h1>🎰 Loja &amp; tarefas</h1><p>Resgate, trabalhe, pesque, minere ou aposte no cassino. O resultado aparece após o intervalo configurado no antispam (${displayedCooldownSeconds} segundos). O tempo e a tarefa em andamento são salvos, então recarregar a página não pula a espera.</p></header>
+    <header class="tasks-hero"><h1>🎰 Loja &amp; tarefas</h1><p>Resgate, trabalhe, pesque, minere, aposte no cassino ou tente um roubo. O resultado aparece após o intervalo configurado no antispam (${displayedCooldownSeconds} segundos). O tempo e a tarefa em andamento são salvos, então recarregar a página não pula a espera.</p></header>
     <div class="task-balance"><span>Saldo disponível para tarefas e loja</span><strong id="taskPageBalance">${escapeHtml(economy.formatMoney(accountBalance))}</strong><span>🎟️ Monocromos: <strong id="taskPageMonochromes">${monochromeCount}</strong></span></div>
     <section class="task-list" aria-label="Tarefas econômicas">${taskCards}</section>
+    <dialog class="task-wait-dialog" id="taskWaitDialog" aria-labelledby="taskWaitTitle" aria-describedby="taskWaitMessage">
     <section class="task-wait" id="taskWait" aria-live="polite" hidden>
       <div class="task-ring" id="taskRing" role="progressbar" aria-label="Tempo de espera" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
         <svg class="task-progress-svg" viewBox="0 0 132 132" aria-hidden="true"><circle class="task-progress-track" cx="66" cy="66" r="58"></circle><circle class="task-progress-fill" id="taskProgressFill" cx="66" cy="66" r="58"></circle></svg>
@@ -3162,6 +3178,7 @@ function renderEconomyTasks(data) {
       </div>
       <h2 id="taskWaitTitle"></h2><p id="taskWaitMessage">Aguarde o círculo completar para receber o resultado.</p>
     </section>
+    </dialog>
     <p class="task-feedback" id="taskFeedback" role="status" aria-live="polite"></p>
     <section class="reset-store" id="reset-store" aria-labelledby="resetStoreTitle">
       <header class="reset-store-heading"><h2 id="resetStoreTitle">Loja da economia</h2><p>Todos os resets, o Escudo Anti-Roubo e os Monocromos estão reunidos aqui. Resets liberam para compra quando o limite diário acaba.</p></header>
@@ -3191,6 +3208,27 @@ function renderEconomyTasks(data) {
         <div class="casino-bet-actions"><button class="casino-bet-cancel" type="button" id="casinoBetCancel">Cancelar</button><button class="task-result-continue" type="submit">Girar</button></div>
       </form>
     </dialog>
+    <dialog class="task-result-dialog robbery-dialog" id="robberyDialog" aria-labelledby="robberyTitle">
+      <button type="button" class="task-result-close" id="robberyClose" aria-label="Fechar seleção">×</button>
+      <div class="task-result-emblem" aria-hidden="true">🥷</div>
+      <div class="task-result-kicker">Tarefa de roubo</div>
+      <h2 id="robberyTitle">Escolha a vítima</h2>
+      <p class="task-result-message">A lista vem das carteiras já salvas neste grupo. Também é possível sortear alguém ou informar o ID de uma carteira existente.</p>
+      <form class="casino-bet-form" id="robberyForm">
+        <label for="robberyTargetSelect">Vítima</label>
+        <select class="robbery-target-select" id="robberyTargetSelect" required>
+          <option value="random">Escolher aleatoriamente</option>
+          <option value="manual">Informar ID</option>
+        </select>
+        <div id="robberyManualIdField" hidden>
+          <label for="robberyTargetId">ID da carteira</label>
+          <input class="casino-bet-input" id="robberyTargetId" type="text" autocomplete="off" inputmode="text">
+        </div>
+        <p class="robbery-victim-preview" id="robberyVictimPreview" aria-live="polite"></p>
+        <p class="casino-bet-error" id="robberyError" role="status" aria-live="polite"></p>
+        <div class="casino-bet-actions"><button class="casino-bet-cancel" type="button" id="robberyCancel">Cancelar</button><button class="task-result-continue" type="submit">Iniciar roubo</button></div>
+      </form>
+    </dialog>
     <dialog class="task-result-dialog monochrome-purchase-dialog" id="monochromePurchaseDialog" aria-labelledby="monochromePurchaseTitle">
       <button type="button" class="task-result-close" id="monochromePurchaseClose" aria-label="Fechar compra">×</button>
       <div class="task-result-emblem" aria-hidden="true">🎟️</div>
@@ -3210,6 +3248,7 @@ function renderEconomyTasks(data) {
     const taskContext=${contextJson};
     const defaultCasinoBet=${JSON.stringify(defaultCasinoBet)};
     let taskStatuses=${taskStatusJson};
+    const robberyTargets=${robberyTargetsJson};
     const storeItems=${storeItemsJson};
     const taskActionsAvailable=${taskActionsAvailable ? "true" : "false"};
     const minimumShieldBalance=${minimumShieldBalance};
@@ -3227,7 +3266,8 @@ function renderEconomyTasks(data) {
       trabalho:{title:"Trabalhando",icon:"💼"},
       pesca:{title:"Pescando",icon:"🎣"},
       mineracao:{title:"Minerando",icon:"⛏️"},
-      cassino:{title:"Girando no cassino",icon:"🎰"}
+      cassino:{title:"Girando no cassino",icon:"🎰"},
+      roubo:{title:"Preparando o roubo",icon:"🥷"}
     };
     async function taskRequest(endpoint,payload){
       const response=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...taskContext,...payload})});
@@ -3243,7 +3283,7 @@ function renderEconomyTasks(data) {
         if(button&&label){
           const disabled=!taskActionsAvailable||!status.available||taskState?.status==="pending";
           button.disabled=disabled;
-          button.textContent=taskState?.task===status.key&&taskState.status==="pending"?"Em andamento":status.available?(status.key==="cassino"?"Apostar no cassino":"Iniciar tarefa"):"Indisponível";
+          button.textContent=taskState?.task===status.key&&taskState.status==="pending"?"Em andamento":status.available?(status.key==="cassino"?"Apostar no cassino":status.key==="roubo"?"Escolher vítima":"Iniciar tarefa"):"Indisponível";
           label.textContent=taskState?.task===status.key&&taskState.status==="pending"?"Tarefa em andamento":status.available?(status.remaining===1?"Último uso disponível hoje":status.remaining+"/"+status.limit+" usos disponíveis hoje"):status.key==="resgate"?"Recompensa diária resgatada":"Limite esgotado · reset disponível abaixo";
           label.className="task-status "+(status.available?"ready":"exhausted");
         }
@@ -3297,6 +3337,8 @@ function renderEconomyTasks(data) {
     }
     function showResult(result,taskId){
       document.getElementById("taskWait").hidden=true;
+      const waitDialog=document.getElementById("taskWaitDialog");
+      if(waitDialog.open)waitDialog.close();
       const details=typeof result==="string"?{title:"Resultado da tarefa",message:result}:result||{};
       displayedResultId=taskId;
       const dialog=document.getElementById("taskResultDialog");
@@ -3335,6 +3377,8 @@ function renderEconomyTasks(data) {
       const info=taskInfo[taskState.task];
       if(!info){animationFrame=null;return}
       document.getElementById("taskWait").hidden=false;
+      const waitDialog=document.getElementById("taskWaitDialog");
+      if(!waitDialog.open)waitDialog.showModal();
       const isCasino=taskState.task==="cassino";
       document.getElementById("taskRing").classList.toggle("is-casino",isCasino);
       document.getElementById("taskIcon").textContent=info.icon;
@@ -3398,6 +3442,7 @@ function renderEconomyTasks(data) {
         taskState=result.state;
         document.getElementById("taskFeedback").textContent="";
         if(document.getElementById("casinoBetDialog").open)document.getElementById("casinoBetDialog").close();
+        if(document.getElementById("robberyDialog").open)document.getElementById("robberyDialog").close();
         applyStatuses(taskStatuses);
         resumeTask();
       }catch(error){
@@ -3405,11 +3450,18 @@ function renderEconomyTasks(data) {
         if(error.state?.status==="pending"){
           taskState=error.state;
           if(document.getElementById("casinoBetDialog").open)document.getElementById("casinoBetDialog").close();
+          if(document.getElementById("robberyDialog").open)document.getElementById("robberyDialog").close();
           applyStatuses(taskStatuses);
           resumeTask();
           return;
         }
+        if(key==="roubo"){
+          robberyError.textContent=error.message||"Não foi possível iniciar o roubo.";
+          if(!error.taskStatuses)button.disabled=false;
+          return;
+        }
         if(document.getElementById("casinoBetDialog").open)document.getElementById("casinoBetDialog").close();
+        if(document.getElementById("robberyDialog").open)document.getElementById("robberyDialog").close();
         document.getElementById("taskFeedback").textContent=error.message;
         if(error.taskStatuses)applyStatuses(error.taskStatuses);
         else button.disabled=false;
@@ -3424,6 +3476,10 @@ function renderEconomyTasks(data) {
         document.getElementById("casinoBetError").textContent="";
         dialog.showModal();
         document.getElementById("casinoBetInput").focus();
+        return;
+      }
+      if(key==="roubo"){
+        openRobberyDialog();
         return;
       }
       startTask(key);
@@ -3446,6 +3502,93 @@ function renderEconomyTasks(data) {
       }
       startTask("cassino",{bet:betText});
     });
+    const robberyDialog=document.getElementById("robberyDialog");
+    const robberySelect=document.getElementById("robberyTargetSelect");
+    const robberyManualId=document.getElementById("robberyTargetId");
+    const robberyPreview=document.getElementById("robberyVictimPreview");
+    const robberyError=document.getElementById("robberyError");
+    robberyTargets
+      .filter(target=>target&&target.id)
+      .forEach(target=>{
+        const option=document.createElement("option");
+        option.value=String(target.id);
+        option.textContent=String(target.name||target.username||target.id)+" · "+String(target.id);
+        robberySelect.insertBefore(option,robberySelect.querySelector('option[value="manual"]'));
+      });
+    function findRobberyTarget(id){
+      const normalized=String(id||"").trim().toLowerCase();
+      const digits=normalized.replace(/\\D/g,"");
+      return robberyTargets.find(target=>String(target.id).toLowerCase()===normalized||
+        (digits&&String(target.id).replace(/\\D/g,"")===digits))||null;
+    }
+    function updateRobberyPreview(){
+      const manual=robberySelect.value==="manual";
+      document.getElementById("robberyManualIdField").hidden=!manual;
+      const target=manual?findRobberyTarget(robberyManualId.value):
+        robberyTargets.find(item=>String(item.id)===robberySelect.value);
+      robberyPreview.replaceChildren();
+      if(robberySelect.value==="random"){
+        robberyPreview.textContent=robberyTargets.length
+          ?"A vítima será sorteada entre as carteiras salvas, sem consultar a plataforma."
+          :"Não há outra carteira salva neste grupo para sortear.";
+        return;
+      }
+      if(!target){
+        robberyPreview.textContent=manual&&robberyManualId.value.trim()
+          ?"Esse ID não foi encontrado nas carteiras salvas deste grupo."
+          :"Informe o ID de uma carteira existente.";
+        return;
+      }
+      const name=document.createElement("strong");
+      name.textContent=String(target.name||target.username||target.id);
+      const identifier=document.createElement("span");
+      identifier.textContent="ID: "+String(target.id);
+      const wallet=document.createElement("span");
+      wallet.textContent="Carteira: "+String(target.wallet||"0.00💷")+" · Cofre: "+String(target.vault||"0.00💷");
+      robberyPreview.append(name,identifier,wallet);
+    }
+    function openRobberyDialog(){
+      robberySelect.value="random";
+      robberyManualId.value="";
+      robberyError.textContent="";
+      updateRobberyPreview();
+      robberyDialog.showModal();
+      robberySelect.focus();
+    }
+    robberySelect.addEventListener("change",()=>{
+      robberyError.textContent="";
+      updateRobberyPreview();
+    });
+    robberyManualId.addEventListener("input",()=>{
+      robberyError.textContent="";
+      updateRobberyPreview();
+    });
+    document.getElementById("robberyClose").addEventListener("click",()=>robberyDialog.close());
+    document.getElementById("robberyCancel").addEventListener("click",()=>robberyDialog.close());
+    document.getElementById("robberyForm").addEventListener("submit",event=>{
+      event.preventDefault();
+      const targetId=robberySelect.value==="random"
+        ?"random"
+        :robberySelect.value==="manual"
+          ?robberyManualId.value.trim()
+          :robberySelect.value;
+      if(!targetId){
+        robberyError.textContent="Informe o ID de uma carteira existente.";
+        return;
+      }
+      if(targetId==="random"&&!robberyTargets.length){
+        robberyError.textContent="Não há outra carteira salva neste grupo para sortear.";
+        return;
+      }
+      if(targetId!=="random"&&!findRobberyTarget(targetId)){
+        robberyError.textContent="Esse ID não foi encontrado nas carteiras salvas deste grupo.";
+        return;
+      }
+      robberyError.textContent="";
+      startTask("roubo",{targetId});
+    });
+    robberyDialog.addEventListener("close",()=>{if(taskState?.status!=="pending")document.querySelector('[data-task-button="roubo"]')?.focus()});
+    document.getElementById("taskWaitDialog").addEventListener("cancel",event=>event.preventDefault());
     async function purchaseEconomyItem(button,quantity=1){
       if(button.disabled)return;
       button.disabled=true;
@@ -3855,6 +3998,19 @@ function renderLocalBank(data) {
     .bank-form button:disabled{opacity:.6;cursor:wait}
     .local-feedback{min-height:20px;margin:2px 0 0;color:#9cf0cf;font-size:12px;line-height:1.5}
     .local-feedback.error{color:#ff9caa}
+    .bank-receipt-dialog{width:min(560px,calc(100% - 28px));max-width:560px;max-height:calc(100dvh - 28px);overflow:auto;padding:22px;border:1px solid #a99dff66;border-radius:22px;background:linear-gradient(145deg,#1b2031,#121824);color:#f5f7fb;box-shadow:0 28px 100px #050812aa}
+    .bank-receipt-dialog::backdrop{background:#070a13cc;backdrop-filter:blur(8px)}
+    .bank-receipt-dialog h2{margin:0 42px 8px 0;font-size:20px}
+    .bank-receipt-dialog p{color:#c1c9df;font-size:12px;line-height:1.6}
+    .bank-receipt-dialog p.error{color:#ff9caa}
+    .bank-receipt-close{float:right;width:36px;height:36px;border:1px solid #ffffff25;border-radius:50%;background:#ffffff08;color:#fff;font-size:20px;cursor:pointer}
+    .bank-receipt-image{display:block;width:100%;max-height:60dvh;object-fit:contain;margin:14px auto;border:1px solid #ffffff18;border-radius:13px;background:#0d1220}
+    .bank-receipt-image[hidden],.bank-receipt-fallback[hidden]{display:none}
+    .bank-receipt-fallback{margin:14px 0;padding:14px;border:1px solid #ffffff18;border-radius:12px;background:#ffffff06;white-space:pre-line}
+    .bank-receipt-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+    .bank-receipt-actions button,.bank-receipt-actions a{display:grid;min-height:44px;place-items:center;border:0;border-radius:11px;background:linear-gradient(120deg,#8877ff,#577cff);color:#fff;font:inherit;font-size:13px;font-weight:750;text-decoration:none;cursor:pointer}
+    .bank-receipt-actions button:disabled{opacity:.5;cursor:not-allowed}
+    .bank-receipt-disclaimer{margin:14px 0 0;padding:11px 12px;border-left:3px solid #f3c768;border-radius:4px 10px 10px 4px;background:#f3c76810;color:#ffe0af!important}
     .bank-back{display:inline-flex;margin-top:18px;color:#b9c6ff;text-decoration:none;font-size:13px;font-weight:700}
     ${cosmeticThemeStyles}
     @media(max-width:640px){.local-page{padding:20px 0 38px}.bank-balances{grid-template-columns:1fr}.bank-transactions{grid-template-columns:1fr}.local-hero{padding:18px}.local-panel{padding:17px}}
@@ -3885,7 +4041,21 @@ function renderLocalBank(data) {
       </div>
     </section>
     <a class="bank-back" href="${profileLink}">← Voltar ao painel de membros</a>
-  </main><script>
+  </main>
+  <dialog class="bank-receipt-dialog" id="bankTransferReceiptDialog" aria-labelledby="bankReceiptTitle">
+    <button class="bank-receipt-close" type="button" id="bankReceiptClose" aria-label="Fechar comprovante">×</button>
+    <h2 id="bankReceiptTitle">Transferência concluída</h2>
+    <p id="bankReceiptSummary"></p>
+    <img class="bank-receipt-image" id="bankReceiptImage" alt="Comprovante ilustrativo de transferência de SatCoins" hidden>
+    <p class="bank-receipt-fallback" id="bankReceiptFallback" hidden></p>
+    <p id="bankReceiptStatus" role="status" aria-live="polite"></p>
+    <div class="bank-receipt-actions">
+      <a id="bankReceiptDownload" href="#" download="comprovante-satbot.png" hidden>Baixar comprovante</a>
+      <button id="bankReceiptShare" type="button" disabled title="Este navegador não permite compartilhar imagens. Baixe o banner para compartilhá-lo manualmente.">Compartilhar</button>
+    </div>
+    <p class="bank-receipt-disclaimer">SatCoins são dinheiro fictício do SatBot, sem valor monetário real. Este comprovante registra apenas uma transferência na economia virtual e não é comprovante de pagamento real.</p>
+  </dialog>
+  <script>
     const bankContext=${JSON.stringify({ platform: data.platform, groupId: data.groupId })};
     async function submitBankAction(endpoint,payload){
       const response=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...bankContext,...payload})});
@@ -3901,6 +4071,64 @@ function renderLocalBank(data) {
       document.getElementById("bankVaultBalance").textContent=vaultBalance;
       document.getElementById("bankTotalBalance").textContent=totalBalance;
     }
+    let transferReceiptBlob=null;
+    let transferReceiptUrl=null;
+    function showTransferReceipt(receipt){
+      const dialog=document.getElementById("bankTransferReceiptDialog");
+      const image=document.getElementById("bankReceiptImage");
+      const fallback=document.getElementById("bankReceiptFallback");
+      const download=document.getElementById("bankReceiptDownload");
+      const share=document.getElementById("bankReceiptShare");
+      const status=document.getElementById("bankReceiptStatus");
+      const summary=document.getElementById("bankReceiptSummary");
+      const sender=receipt.senderName||"Conta SatBot";
+      const recipient=receipt.recipientName||"Conta SatBot";
+      const amount=receipt.amount||"—";
+      summary.textContent=amount+" transferidos de "+sender+" para "+recipient+".";
+      fallback.textContent=[
+        "Valor: "+amount+" SatCoins",
+        "De: "+sender+" (ID "+(receipt.senderId||"—")+")",
+        "Para: "+recipient+" (ID "+(receipt.recipientId||"—")+")",
+        "Referência: "+(receipt.reference||"—"),
+        "Data: "+(receipt.transferredAt?new Date(receipt.transferredAt).toLocaleString("pt-BR"):"—")
+      ].join("\\n");
+      status.textContent=receipt.bannerError||"Transferência confirmada na economia virtual do SatBot.";
+      status.classList.toggle("error",Boolean(receipt.bannerError));
+      image.hidden=true;
+      fallback.hidden=false;
+      download.hidden=true;
+      share.disabled=true;
+      transferReceiptBlob=null;
+      if(transferReceiptUrl){
+        URL.revokeObjectURL(transferReceiptUrl);
+        transferReceiptUrl=null;
+      }
+      if(receipt.banner){
+        try{
+          const binary=atob(receipt.banner);
+          const bytes=new Uint8Array(binary.length);
+          for(let index=0;index<binary.length;index++)bytes[index]=binary.charCodeAt(index);
+          transferReceiptBlob=new Blob([bytes],{type:"image/png"});
+          transferReceiptUrl=URL.createObjectURL(transferReceiptBlob);
+          image.src=transferReceiptUrl;
+          image.hidden=false;
+          fallback.hidden=true;
+          download.href=transferReceiptUrl;
+          download.download="comprovante-satbot-"+String(receipt.reference||"transferencia")+".png";
+          download.hidden=false;
+          share.disabled=typeof navigator.share!=="function"||typeof File!=="function";
+          share.title=share.disabled
+            ?"Este navegador não permite compartilhar imagens. Baixe o banner para compartilhá-lo manualmente."
+            :"Compartilhar o comprovante em imagem.";
+        }catch(error){
+          console.error("Não foi possível preparar a imagem do comprovante:",error);
+          transferReceiptBlob=null;
+          status.textContent="A transferência foi concluída, mas não foi possível preparar a imagem. Use os dados abaixo como recibo.";
+          status.classList.add("error");
+        }
+      }
+      if(!dialog.open)dialog.showModal();
+    }
     document.querySelectorAll("[data-bank-tab]").forEach(tab=>tab.addEventListener("click",()=>{
       document.querySelectorAll("[data-bank-tab]").forEach(item=>item.setAttribute("aria-selected",String(item===tab)));
       document.querySelectorAll("[data-bank-panel]").forEach(panel=>{panel.hidden=panel.dataset.bankPanel!==tab.dataset.bankTab});
@@ -3910,9 +4138,43 @@ function renderLocalBank(data) {
       if(!/^\\d+(?:\\.\\d{1,2})?$/.test(normalizedAmount)||Number(normalizedAmount)<10){bankFeedback("bankTransferFeedback","Informe um valor válido de pelo menos 10,00 SatCoins.",true);return}
       if(!await showStyledConfirm("Confirmar transferência de "+normalizedAmount+" SatCoins para o ID "+recipientId+"?"))return;
       button.disabled=true;bankFeedback("bankTransferFeedback","",false);
-      try{const result=await submitBankAction("/api/account/local/transfer",{recipientId,amount});updateBankBalances(result.balance,result.vaultBalance,result.totalBalance);bankFeedback("bankTransferFeedback","Transferência concluída. Valor: "+result.amount+" · Saldo restante: "+result.balance,false);form.reset()}
-      catch(error){bankFeedback("bankTransferFeedback",error.message,true)}finally{button.disabled=false}
+      try{
+        const result=await submitBankAction("/api/account/local/transfer",{recipientId,amount});
+        updateBankBalances(result.balance,result.vaultBalance,result.totalBalance);
+        bankFeedback("bankTransferFeedback","Transferência concluída. Valor: "+result.amount+" · Saldo restante: "+result.balance,false);
+        form.reset();
+        showTransferReceipt(result.receipt||{amount:result.amount,bannerError:"O comprovante não foi retornado pelo servidor."});
+      }catch(error){bankFeedback("bankTransferFeedback",error.message,true)}finally{button.disabled=false}
     });
+    document.getElementById("bankReceiptClose").addEventListener("click",()=>document.getElementById("bankTransferReceiptDialog").close());
+    document.getElementById("bankTransferReceiptDialog").addEventListener("close",()=>{
+      if(transferReceiptUrl)URL.revokeObjectURL(transferReceiptUrl);
+      transferReceiptUrl=null;
+      transferReceiptBlob=null;
+      document.getElementById("bankReceiptImage").removeAttribute("src");
+    });
+    document.getElementById("bankReceiptShare").addEventListener("click",async()=>{
+      if(!transferReceiptBlob||typeof navigator.share!=="function")return;
+      try{
+        const reference=document.getElementById("bankReceiptDownload").download.replace(/^comprovante-satbot-/,"").replace(/\\.png$/,"");
+        const file=new File([transferReceiptBlob],"comprovante-satbot-"+reference+".png",{type:"image/png"});
+        if(navigator.canShare&&!navigator.canShare({files:[file]})){
+          document.getElementById("bankReceiptStatus").textContent="Este navegador não compartilha imagens. Baixe o comprovante para enviá-lo manualmente.";
+          return;
+        }
+        await navigator.share({
+          files:[file],
+          title:"Comprovante de transferência SatBot",
+          text:"Transferência na economia virtual do SatBot. SatCoins são fictícios e não têm valor monetário real."
+        });
+      }catch(error){
+        if(error.name!=="AbortError"){
+          console.error("Não foi possível compartilhar o comprovante:",error);
+          bankFeedback("bankReceiptStatus","Não foi possível compartilhar a imagem. Baixe o comprovante para enviá-lo manualmente.",true);
+        }
+      }
+    });
+    document.getElementById("bankTransferReceiptDialog").addEventListener("cancel",()=>document.getElementById("bankTransferReceiptDialog").close());
     const bankVaultForm=document.getElementById("bankVaultForm");
     bankVaultForm?.addEventListener("submit",async event=>{
       event.preventDefault();const form=event.currentTarget,button=form.querySelector("button"),action=document.getElementById("bankVaultAction").value,amount=document.getElementById("bankVaultAmount").value.trim(),normalizedAmount=amount.replace(",",".");
@@ -6100,7 +6362,8 @@ function renderCommunityVipAdmin(data) {
     <section class="panel"><div><h2>Conceder VIP a um membro</h2><p class="muted">A duração é somada ao VIP atual; escolha permanente para remover a expiração.</p></div><form id="memberForm" class="offer-form"><div class="grid"><label>ID ou menção do membro<input name="userId" required maxlength="128" placeholder="ID da plataforma"></label><label>Duração<input name="duration" placeholder="30d, 2h30m"></label></div><label class="toggle"><input name="permanent" type="checkbox"> VIP permanente</label><div class="actions"><button class="primary" type="submit">Conceder VIP</button><button type="button" id="removeVip">Remover VIP</button></div></form><div class="list" id="members">${memberRows || '<p class="muted">Nenhum membro com VIP ativo registrado.</p>'}</div></section>
     <section class="panel"><div><h2>Ofertas do VIP local</h2><p class="muted">Cadastre quantas durações e preços precisar. O preço manual é exibido em reais, sem cobrança automática.</p></div><form id="offerForm" class="offer-form"><input type="hidden" name="id"><div class="grid"><label>Tipo<select name="type"><option value="shop">Loja · SatCoins</option><option value="manual">Pedido · reais</option></select></label><label>Duração<input name="duration" required placeholder="30d"></label><label id="offerPriceLabel">Preço em SatCoins<input name="price" type="number" min="0" step="1" required></label></div><div class="actions"><button class="primary" type="submit">Salvar oferta</button><button type="button" id="clearOffer">Limpar</button></div></form><div class="grid"><div><h3>Loja local · SatCoins</h3><div class="list" id="shopOffers">${offerRows(data.communityVip.shopOffers, "shop") || '<p class="muted">Nenhuma oferta.</p>'}</div></div><div><h3>Pedido manual · reais</h3><div class="list" id="manualOffers">${offerRows(data.communityVip.manualOffers, "manual") || '<p class="muted">Nenhuma oferta.</p>'}</div></div></div></section>
     <section class="panel"><div><h2>Pedidos manuais pendentes</h2><p class="muted">A aprovação concede o período salvo no pedido. Confirme o pagamento fora do bot antes de aprovar.</p></div><div class="list" id="orders">${pendingOrders || '<p class="muted">Nenhum pedido pendente.</p>'}</div></section>
-    <section class="panel"><div><h2>Comandos exclusivos para VIP</h2><p class="muted">A restrição usa o VIP local deste grupo/servidor; VIPG não controla estes comandos.</p></div><form id="commandForm" class="grid"><label>Nome do comando<input name="command" maxlength="64" required placeholder="comando"></label><label>Ação<select name="enabled"><option value="true">Adicionar à lista VIP</option><option value="false">Remover da lista VIP</option></select></label><button class="primary" type="submit">Salvar comando</button></form><div class="list" id="commands"></div></section>
+    <section class="panel"><div><h2>Comandos exclusivos para VIP</h2><p class="muted">Use o VIP local; ao ativar “Seguir VIPG”, assinantes globais também terão acesso.</p></div><form id="commandForm" class="grid"><label>Nome do comando<input name="command" maxlength="64" required placeholder="comando"></label><label>Ação<select name="enabled"><option value="true">Adicionar à lista VIP</option><option value="false">Remover da lista VIP</option></select></label><button class="primary" type="submit">Salvar comando</button></form><div class="list" id="commands"></div></section>
+    <section class="panel"><div><h2>Benefícios e metadados locais</h2><p class="muted">O VIPG global só conta como VIP local quando “Seguir VIPG” estiver ativado.</p></div><form id="vipSettingsForm" class="offer-form"><label class="toggle"><input name="followGlobalVip" type="checkbox"${data.communityVip.followGlobalVip ? " checked" : ""}> Seguir VIPG global e liberar os benefícios VIP locais</label>${data.platform === "whatsapp" ? `<label>Descrição local das figurinhas<textarea name="stickerDescription" maxlength="500" rows="3" placeholder="Vazia = usar a descrição global">${escapeHtml(data.communityVip.stickerDescription || "")}</textarea></label><label class="toggle"><input name="customStickerTagVipOnly" type="checkbox"${data.communityVip.customStickerTagVipOnly ? " checked" : ""}> Exigir VIP local (ou VIPG com “Seguir VIPG”) para usar a tag pessoal nas figurinhas</label>` : ""}<div class="actions"><button class="primary" type="submit">Salvar configurações</button><button type="button" id="clearStickerDescription"${data.platform === "whatsapp" ? "" : " hidden"}>Restaurar descrição global</button></div></form></section>
     ${data.platform === "discord" ? `<section class="panel"><div><h2>Cargo automático do Discord</h2><p class="muted">O bot precisa de Gerenciar Cargos e seu cargo mais alto deve estar acima do cargo VIP.</p></div><form id="roleForm" class="grid"><label>ID do cargo<input name="roleId" maxlength="32" value="${escapeHtml(data.communityVip.discordRoleId || "")}" placeholder="ID ou menção"></label><button class="primary" type="submit">Salvar cargo</button><button type="button" id="clearRole">Remover cargo</button></form></section>` : ""}
     <p class="feedback" id="feedback" role="status" aria-live="polite"></p>
   </main><script>
@@ -6109,7 +6372,7 @@ function renderCommunityVipAdmin(data) {
     function show(message,error=false){feedback.textContent=message;feedback.classList.toggle("error",error)}
     function durationMs(value){const text=String(value||"").toLowerCase(),regex=/(\d+(?:[.,]\d+)?)\\s*(d|dia|dias|h|hora|horas|m|min|minuto|minutos|s|seg|segundo|segundos)/g;let total=0,match;const scale={d:86400000,dia:86400000,dias:86400000,h:3600000,hora:3600000,horas:3600000,m:60000,min:60000,minuto:60000,minutos:60000,s:1000,seg:1000,segundo:1000,segundos:1000};while((match=regex.exec(text)))total+=Number(match[1].replace(",","."))*scale[match[2]];return Math.round(total)}
     function renderCommands(commands){const root=document.getElementById("commands");root.replaceChildren();if(!commands.length){root.textContent="Nenhum comando VIP configurado.";return}for(const command of commands){const row=document.createElement("div");row.className="vip-command";const name=document.createElement("span");name.textContent=command;const remove=document.createElement("button");remove.type="button";remove.textContent="Remover";remove.addEventListener("click",()=>saveCommand(command,false));row.append(name,remove);root.append(row)}}
-    function renderState(vip){renderCommands(vip.vipCommands||[])}
+    function renderState(vip){renderCommands(vip.vipCommands||[]);const form=document.getElementById("vipSettingsForm");form.elements.followGlobalVip.checked=vip.followGlobalVip===true;if(form.elements.stickerDescription)form.elements.stickerDescription.value=vip.stickerDescription||"";if(form.elements.customStickerTagVipOnly)form.elements.customStickerTagVipOnly.checked=vip.customStickerTagVipOnly===true}
     async function run(action,payload){const result=await api(action,payload);renderState(result.communityVip);show(result.message||"VIP local atualizado.");if(action==="member-set"||action==="member-remove"||action==="order-resolve"||action==="offer-upsert"||action==="offer-remove")window.setTimeout(()=>window.location.reload(),500);return result}
     document.getElementById("memberForm").addEventListener("submit",async event=>{event.preventDefault();const form=event.currentTarget,userId=form.elements.userId.value.trim(),permanent=form.elements.permanent.checked,ms=durationMs(form.elements.duration.value);if(!permanent&&!ms){show("Informe uma duração válida.",true);return}try{await run("member-set",{userId,permanent,durationMs:ms})}catch(error){show(error.message,true)}});
     async function removeMember(userId){try{await run("member-remove",{userId})}catch(error){show(error.message,true)}}
@@ -6123,6 +6386,8 @@ function renderCommunityVipAdmin(data) {
     document.getElementById("orders").addEventListener("click",async event=>{const button=event.target.closest("[data-order-action]");if(!button)return;try{await run("order-resolve",{orderId:Number(button.dataset.id),status:button.dataset.orderAction})}catch(error){show(error.message,true)}});
     async function saveCommand(command,enabled){try{await run("command-set",{command,enabled})}catch(error){show(error.message,true)}}
     document.getElementById("commandForm").addEventListener("submit",async event=>{event.preventDefault();const form=event.currentTarget;await saveCommand(form.elements.command.value.trim(),form.elements.enabled.value==="true");form.reset()});
+    const vipSettingsForm=document.getElementById("vipSettingsForm");vipSettingsForm.addEventListener("submit",async event=>{event.preventDefault();const settings={followGlobalVip:vipSettingsForm.elements.followGlobalVip.checked};if(vipSettingsForm.elements.stickerDescription){settings.stickerDescription=vipSettingsForm.elements.stickerDescription.value;settings.customStickerTagVipOnly=vipSettingsForm.elements.customStickerTagVipOnly.checked}try{await run("settings-set",settings)}catch(error){show(error.message,true)}});
+    const clearStickerDescription=document.getElementById("clearStickerDescription");if(clearStickerDescription)clearStickerDescription.addEventListener("click",()=>{vipSettingsForm.elements.stickerDescription.value="";vipSettingsForm.requestSubmit()});
     const roleForm=document.getElementById("roleForm");if(roleForm){roleForm.addEventListener("submit",async event=>{event.preventDefault();try{await run("role-set",{roleId:roleForm.elements.roleId.value.trim()})}catch(error){show(error.message,true)}});document.getElementById("clearRole").addEventListener("click",async()=>{try{await run("role-set",{roleId:null})}catch(error){show(error.message,true)}})}
     renderCommands(${initialCommands});
   </script></body></html>`;
@@ -8376,7 +8641,7 @@ function renderHome(botName, central = null, loginError = "", hasSession = Boole
         </article>
         <article class="panel vip-card">
           <div><span class="vip-mark" aria-hidden="true">✧</span><h2>Benefício VIP</h2><p class="panel-intro">Seu status atual no SatBot.</p></div>
-          <div><div class="vip-status">${escapeHtml(vipLabel)}</div><p class="vip-note">Os benefícios da Conta Central acompanham você nas plataformas conectadas.</p></div>
+          <div><div class="vip-status">${escapeHtml(vipLabel)}</div><p class="vip-note">Os benefícios da Conta Central acompanham você nas plataformas conectadas.</p><a class="button primary" href="/vip-global">Ver planos VIP Global</a></div>
         </article>
     </section>
     <div class="section-heading"><div><h2>Gerenciar Conta Central</h2><p>Altere seus dados e conecte outras contas.</p></div></div>
@@ -9555,6 +9820,41 @@ function start(options = {}) {
         return;
       }
 
+      if (requestUrl.pathname === "/api/account/vip-global") {
+        const action = String(payload?.action || "");
+        webLog.action = `vip_global.${action || "unknown"}`;
+        webLog.target = String(payload?.orderId || payload?.planId || "");
+        try {
+          let result;
+          if (action === "order.create") {
+            result = await globalVipService.createOrder({
+              centralId: central.id,
+              planId: payload?.planId,
+              email: typeof payload?.email === "string" ? payload.email : ""
+            });
+          } else if (action === "order.report") {
+            result = globalVipService.reportPayment(central.id, String(payload?.orderId || ""));
+          } else if (action === "order.retry") {
+            result = await globalVipService.retryPayment(central.id, String(payload?.orderId || ""));
+          } else {
+            sendJson(response, 400, { error: "Ação de VIP Global inválida." });
+            return;
+          }
+          sendJson(response, 200, { order: result });
+        } catch (error) {
+          const reason = String(error?.message || "");
+          const statusCode = /não foi possível gerar o Pix/i.test(reason) ? 502
+            : /não encontrada|não encontrado/i.test(reason) ? 404 : 400;
+          if (statusCode === 502) {
+            console.error("[WEB] Falha ao criar pagamento de VIP Global:", reason);
+          }
+          sendJson(response, statusCode, {
+            error: reason || "Não foi possível concluir o pedido de VIP Global."
+          });
+        }
+        return;
+      }
+
       if (requestUrl.pathname === "/api/account/local/tasks/start" ||
           requestUrl.pathname === "/api/account/local/tasks/complete") {
         const platform = String(payload?.platform || "").toLowerCase();
@@ -9590,6 +9890,35 @@ function start(options = {}) {
               });
               return;
             }
+            let robberyTargetId = null;
+            if (task === "roubo") {
+              const targetSelection = typeof payload?.targetId === "string"
+                ? payload.targetId.trim()
+                : "";
+              const candidates = economy.listAccounts(message).filter(account =>
+                String(account.userId) !== String(message.userId)
+              );
+              const target = targetSelection === "random"
+                ? candidates.length
+                  ? candidates[crypto.randomInt(candidates.length)]
+                  : null
+                : candidates.find(account => {
+                  const accountId = String(account.userId);
+                  if (accountId === targetSelection) return true;
+                  if (platform !== "whatsapp") return false;
+                  const digits = targetSelection.replace(/\D/g, "");
+                  return digits.length > 0 && accountId.replace(/\D/g, "") === digits;
+                });
+              if (!target) {
+                sendJson(response, 400, {
+                  error: targetSelection === "random"
+                    ? "Não há outra carteira salva neste grupo para sortear."
+                    : "A vítima não foi encontrada nas carteiras salvas deste grupo."
+                });
+                return;
+              }
+              robberyTargetId = String(target.userId);
+            }
             if (!data.economyEnabled) {
               sendJson(response, 400, { error: "A economia está desativada neste grupo ou servidor." });
               return;
@@ -9609,7 +9938,9 @@ function start(options = {}) {
               task,
               cooldownMs,
               Date.now(),
-              task === "cassino" ? { bet: parsedBet.amount } : {}
+              task === "cassino" ? { bet: parsedBet.amount }
+                : task === "roubo" ? { targetId: robberyTargetId }
+                  : {}
             );
             if (state.conflict) {
               sendJson(response, 409, {
@@ -9708,6 +10039,57 @@ function start(options = {}) {
           }
           sendJson(response, statusCode, {
             error: statusCode === 500 ? "Não foi possível salvar o destaque global." : reason
+          });
+        }
+        return;
+      }
+
+      if (requestUrl.pathname === "/api/account/su/global-vip") {
+        const platform = String(payload?.platform || "").toLowerCase();
+        const action = String(payload?.action || "");
+        webLog.platform = platform;
+        webLog.action = `su.global_vip.${action || "unknown"}`;
+        webLog.target = String(payload?.id || payload?.targetId || payload?.type || "");
+        try {
+          const platformAccount = getPlatformSuperUserAccount(central, platform);
+          let result;
+          if (action === "payment.manual.update") {
+            const payment = globalVipService.setManualPayment({
+              pixKey: payload?.pixKey,
+              instructions: payload?.instructions
+            });
+            result = { payment, message: "Pagamento manual do VIP Global atualizado." };
+          } else if (action === "plan.create") {
+            result = { plan: globalVipService.createPlan(payload) };
+          } else if (action === "plan.edit") {
+            result = { plan: globalVipService.editPlan(payload?.id, payload) };
+          } else if (action === "plan.archive") {
+            result = { plan: globalVipService.archivePlan(payload?.id) };
+          } else if (action === "order.approve") {
+            result = { order: await globalVipService.approveManualOrder(payload?.id, platformAccount.platformId) };
+          } else if (action === "order.reject") {
+            result = { order: await globalVipService.rejectOrder(payload?.id, platformAccount.platformId) };
+          } else if (action === "user.update") {
+            const user = await globalVipService.updateVipUser({
+              targetId: payload?.targetId,
+              platform: payload?.targetPlatform || platform,
+              mode: payload?.mode,
+              operation: payload?.operation,
+              durationMs: payload?.durationMs
+            });
+            result = { user, message: `VIP Global atualizado para ${user.name}.` };
+          } else {
+            sendJson(response, 400, { error: "Ação de administração VIP Global inválida." });
+            return;
+          }
+          sendJson(response, 200, result);
+        } catch (error) {
+          console.error(`[WEB] Falha na ação de VIP Global (${action || "unknown"}):`, error.message || error);
+          const reason = String(error?.message || "");
+          const statusCode = /restrito|não está vinculada/i.test(reason) ? 403
+            : /não encontrado|não encontrada/i.test(reason) ? 404 : 400;
+          sendJson(response, statusCode, {
+            error: reason || "Não foi possível concluir a ação de VIP Global."
           });
         }
         return;
@@ -10184,6 +10566,16 @@ function start(options = {}) {
               return;
             }
             messageText = `Comando ${payload.command} ${payload.enabled ? "adicionado à" : "removido da"} lista VIP local.`;
+          } else if (action === "settings-set") {
+            const settings = {};
+            if (payload?.followGlobalVip !== undefined) settings.followGlobalVip = payload.followGlobalVip;
+            if (payload?.stickerDescription !== undefined) settings.stickerDescription = payload.stickerDescription;
+            if (payload?.customStickerTagVipOnly !== undefined) settings.customStickerTagVipOnly = payload.customStickerTagVipOnly;
+            if (!economy.updateCommunityVipSettings(message, settings)) {
+              sendJson(response, 400, { error: "Informe configurações locais válidas. A descrição de figurinha aceita até 500 caracteres." });
+              return;
+            }
+            messageText = "Configurações locais de VIP e figurinha salvas.";
           } else if (action === "role-set") {
             if (platform !== "discord") {
               sendJson(response, 400, { error: "Cargo automático está disponível somente no Discord." });
@@ -11672,11 +12064,13 @@ function start(options = {}) {
             return;
           }
           const message = getLocalGroupMessage(platform, groupId, String(platformAccount.platformId));
-          if (!economy.getAccountByUser(message, String(platformAccount.platformId))) {
+          const senderAccount = economy.getAccountByUser(message, String(platformAccount.platformId));
+          if (!senderAccount) {
             sendJson(response, 400, { error: "Sua conta de economia ainda não existe neste grupo. Use primeiro um recurso de economia do bot." });
             return;
           }
-          if (!economy.getAccountByUser(message, recipientId)) {
+          const recipientAccount = economy.getAccountByUser(message, recipientId);
+          if (!recipientAccount) {
             sendJson(response, 404, { error: "Não encontrei uma conta de economia com esse ID neste grupo ou servidor." });
             return;
           }
@@ -11693,12 +12087,43 @@ function start(options = {}) {
             return;
           }
           const updatedAccount = economy.getAccount(message).account;
+          const reference = `SAT-${crypto.randomBytes(6).toString("hex").toUpperCase()}`;
+          const transferredAt = new Date();
+          let banner = null;
+          let bannerError = null;
+          try {
+            banner = await renderTransferBanner({
+              senderName: senderAccount.displayName || senderAccount.username || senderAccount.userId,
+              senderId: senderAccount.userId,
+              recipientName: recipientAccount.displayName || recipientAccount.username || recipientAccount.userId,
+              recipientId: recipientAccount.userId,
+              amount: economy.formatMoney(result.amount),
+              reference,
+              transferredAt,
+              platform,
+              groupId
+            });
+          } catch (error) {
+            console.error("[WEB] Transferência concluída, mas o banner do comprovante falhou:", error.message || error);
+            bannerError = "A transferência foi concluída, mas não foi possível gerar a imagem do comprovante.";
+          }
           sendJson(response, 200, {
             success: true,
             balance: economy.formatMoney(result.balance),
             vaultBalance: economy.formatMoney(updatedAccount.vaultBalance),
             totalBalance: economy.formatMoney(economy.getTotalBalance(updatedAccount)),
-            amount: economy.formatMoney(result.amount)
+            amount: economy.formatMoney(result.amount),
+            receipt: {
+              reference,
+              transferredAt: transferredAt.toISOString(),
+              senderName: senderAccount.displayName || senderAccount.username || senderAccount.userId,
+              senderId: String(senderAccount.userId),
+              recipientName: recipientAccount.displayName || recipientAccount.username || recipientAccount.userId,
+              recipientId: String(recipientAccount.userId),
+              amount: economy.formatMoney(result.amount),
+              banner: banner ? banner.toString("base64") : null,
+              bannerError
+            }
           });
         } catch (error) {
           const reason = String(error?.message || "");
@@ -12759,6 +13184,42 @@ function start(options = {}) {
       return;
     }
 
+    if (request.method === "GET" && requestUrl.pathname === "/vip-global") {
+      webLog.action = "page.vip_global";
+      let central;
+      try {
+        central = await getSessionCentral(request);
+      } catch (error) {
+        console.error("[WEB] Falha ao validar sessão para a página VIP Global:", error.message || error);
+        response.writeHead(500, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+        response.end("<!doctype html><html lang=\"pt-BR\"><meta charset=\"utf-8\"><title>VIP Global indisponível</title><p>Não foi possível validar sua sessão agora.</p></html>");
+        return;
+      }
+      if (!central) {
+        response.writeHead(302, { Location: "/dashboard", "Cache-Control": "no-store" });
+        response.end();
+        return;
+      }
+      try {
+        const page = globalVipDashboard.renderStore(
+          globalVipService.getUserData(central.id),
+          config.getBotName()
+        );
+        response.writeHead(200, {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store",
+          "Referrer-Policy": "no-referrer",
+          "X-Content-Type-Options": "nosniff"
+        });
+        response.end(page);
+      } catch (error) {
+        console.error("[WEB] Falha ao abrir a página VIP Global:", error.message || error);
+        response.writeHead(500, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+        response.end("<!doctype html><html lang=\"pt-BR\"><meta charset=\"utf-8\"><title>VIP Global indisponível</title><p>Não foi possível carregar os planos VIP agora.</p><a href=\"/dashboard\">Voltar à Conta Central</a></html>");
+      }
+      return;
+    }
+
     if (request.method === "GET" && requestUrl.pathname === "/dashboard") {
       webLog.action = "page.dashboard";
       const central = await getSessionCentral(request);
@@ -12812,6 +13273,55 @@ function start(options = {}) {
         "X-Content-Type-Options": "nosniff"
       });
       response.end(renderChangelog(config.getBotName()));
+      return;
+    }
+
+    if (request.method === "GET" && requestUrl.pathname === "/painel-su/vip-global") {
+      webLog.action = "page.su.global_vip";
+      let central;
+      try {
+        central = await getSessionCentral(request);
+      } catch (error) {
+        console.error("[WEB] Falha ao validar sessão do painel VIP Global:", error.message || error);
+        response.writeHead(500, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+        response.end("<!doctype html><html lang=\"pt-BR\"><meta charset=\"utf-8\"><title>Painel VIP Global indisponível</title><p>Não foi possível validar sua sessão agora.</p></html>");
+        return;
+      }
+      if (!central) {
+        response.writeHead(302, { Location: "/dashboard", "Cache-Control": "no-store" });
+        response.end();
+        return;
+      }
+      const platform = String(requestUrl.searchParams.get("plataforma") || "").toLowerCase();
+      webLog.platform = platform;
+      try {
+        getPlatformSuperUserAccount(central, platform);
+        const data = {
+          ...globalVipService.getAdminData(),
+          mercadoPago: mercadoPago.getPublicSettings()
+        };
+        const page = globalVipDashboard.renderAdmin(data, platform, config.getBotName());
+        response.writeHead(200, {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store",
+          "Referrer-Policy": "no-referrer",
+          "X-Content-Type-Options": "nosniff"
+        });
+        response.end(page);
+      } catch (error) {
+        const reason = String(error?.message || "");
+        const statusCode = /restrito|não está vinculada/i.test(reason) ? 403
+          : /inválida/i.test(reason) ? 400 : 500;
+        if (statusCode === 500) {
+          console.error("[WEB] Falha ao abrir painel VIP Global:", reason);
+        }
+        response.writeHead(statusCode, {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store",
+          "X-Content-Type-Options": "nosniff"
+        });
+        response.end(`<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Painel VIP Global indisponível</title><body style="font-family:Segoe UI,Arial;background:#10131c;color:#f5f7fb;padding:40px"><h1>Painel VIP Global indisponível</h1><p>${statusCode === 403 || statusCode === 400 ? escapeHtml(reason) : "Não foi possível carregar o painel agora."}</p><a href="/dashboard" style="color:#b9c6ff">Voltar à Conta Central</a></body></html>`);
+      }
       return;
     }
 
@@ -12930,6 +13440,15 @@ function start(options = {}) {
           data.taskStatuses = economy.getDailyTaskStatuses(message);
           data.storeItems = economy.getStoreItems();
           data.cooldownSeconds = Math.max(1, Number(config.getAntiSpamConfig().seconds) || 1);
+          data.robberyTargets = economy.listAccounts(message)
+            .filter(account => String(account.userId) !== String(message.userId))
+            .map(account => ({
+              id: String(account.userId),
+              name: String(account.displayName || account.username || account.userId),
+              username: account.username ? String(account.username) : null,
+              wallet: economy.formatMoney(Number(account.balance) || 0),
+              vault: economy.formatMoney(Number(account.vaultBalance) || 0)
+            }));
         }
         response.writeHead(200, {
           "Content-Type": "text/html; charset=utf-8",

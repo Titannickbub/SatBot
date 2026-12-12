@@ -2,6 +2,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const centralAccounts = require("./centralAccounts");
+const vipHelper = require("./vipHelper");
 const itemRarity = require("./itemRarity");
 const profileCosmetics = require("./profileCosmetics");
 const auditLogs = require("./auditLogs");
@@ -35,7 +36,7 @@ const RPG_BATTLE_REWARD_STOCK = 5;
 const RPG_BATTLE_REWARD_MIN = 5000;
 const RPG_BATTLE_REWARD_MAX = 15000;
 const RPG_BATTLE_RESET_PRICE = 30000;
-const WEB_ECONOMY_TASKS = new Set(["resgate", "trabalho", "pesca", "mineracao", "cassino"]);
+const WEB_ECONOMY_TASKS = new Set(["resgate", "trabalho", "pesca", "mineracao", "cassino", "roubo"]);
 const MIN_TRANSFER_AMOUNT = 1000;
 const MIN_VAULT_DEPOSIT = 50000;
 const VAULT_TAX_INTERVAL_MS = 60 * 60 * 1000;
@@ -138,6 +139,9 @@ function createCommunityVip() {
         orders: [],
         vipCommands: [],
         discordRoleId: null,
+        followGlobalVip: false,
+        stickerDescription: null,
+        customStickerTagVipOnly: false,
         nextOfferId: 1,
         nextOrderId: 1
     };
@@ -212,6 +216,12 @@ function normalizeCommunityVip(value) {
                 .filter(command => /^[a-z0-9_-]{1,64}$/.test(command)))]
             : [],
         discordRoleId: typeof value.discordRoleId === "string" && value.discordRoleId ? value.discordRoleId : null,
+        followGlobalVip: value.followGlobalVip === true,
+        stickerDescription: typeof value.stickerDescription === "string" &&
+            value.stickerDescription.trim().length <= 500
+            ? value.stickerDescription.trim() || null
+            : null,
+        customStickerTagVipOnly: value.customStickerTagVipOnly === true,
         nextOfferId: Math.max(maxOfferId + 1, Number(value.nextOfferId) || 1),
         nextOrderId: Math.max(1, Number(value.nextOrderId) || 1, ...orders.map(order => order.id + 1))
     };
@@ -1831,6 +1841,13 @@ function startWebTask(message, task, cooldownMs, now = Date.now(), options = {})
     if (task === "cassino" && (!Number.isSafeInteger(options?.bet) || options.bet <= 0)) {
         throw new Error("Aposta inválida.");
     }
+    const targetId = task === "roubo" ? String(options?.targetId || "").trim() : null;
+    if (task === "roubo" && (!targetId || !getAccountByUser(message, targetId))) {
+        throw new Error("Selecione uma vítima com carteira neste grupo ou servidor.");
+    }
+    if (task === "roubo" && targetId === String(message.userId)) {
+        throw new Error("Você não pode roubar a si mesmo.");
+    }
 
     const { account, scope } = getAccount(message);
     if (account.webTask?.status === "pending") {
@@ -1845,6 +1862,7 @@ function startWebTask(message, task, cooldownMs, now = Date.now(), options = {})
         id: crypto.randomBytes(16).toString("hex"),
         task,
         ...(task === "cassino" ? { bet: options.bet } : {}),
+        ...(task === "roubo" ? { targetId } : {}),
         status: "pending",
         startedAt: now,
         completesAt: now + cooldownMs,
@@ -2123,9 +2141,17 @@ function getCommunityVip(message) {
 }
 
 function isCommunityVipActive(message, userId, now = Date.now()) {
-    const member = getCommunityVip(message)?.members[String(userId)];
-    return Boolean(member && (member.permanent ||
-        (member.expiresAt && new Date(member.expiresAt).getTime() > now)));
+    const vip = getCommunityVip(message);
+    const member = vip?.members[String(userId)];
+    if (member && (member.permanent ||
+        (member.expiresAt && new Date(member.expiresAt).getTime() > now))) return true;
+    if (!vip?.followGlobalVip) return false;
+
+    const central = centralAccounts.findByPlatform?.(
+        String(message?.platform || "").toLowerCase(),
+        String(userId)
+    );
+    return Boolean(central && vipHelper.hasVip(central.id));
 }
 
 function grantCommunityVip(vip, userId, durationMs, permanent = false, now = Date.now()) {
@@ -2205,6 +2231,29 @@ function setCommunityVipRole(message, roleId) {
     data.communityVip.discordRoleId = roleId ? String(roleId) : null;
     saveScope(scope, data);
     return data.communityVip.discordRoleId;
+}
+
+function updateCommunityVipSettings(message, updates) {
+    const scope = getScope(message);
+    if (!scope || !updates || typeof updates !== "object" || Array.isArray(updates)) return null;
+    const next = {};
+    for (const key of ["followGlobalVip", "customStickerTagVipOnly"]) {
+        if (updates[key] !== undefined) {
+            if (typeof updates[key] !== "boolean") return null;
+            next[key] = updates[key];
+        }
+    }
+    if (updates.stickerDescription !== undefined) {
+        if (updates.stickerDescription !== null && typeof updates.stickerDescription !== "string") return null;
+        const description = String(updates.stickerDescription || "").trim();
+        if (description.length > 500) return null;
+        next.stickerDescription = description || null;
+    }
+    if (!Object.keys(next).length) return null;
+    const data = loadScope(scope);
+    Object.assign(data.communityVip, next);
+    saveScope(scope, data);
+    return { ...data.communityVip };
 }
 
 function updateCommunityVipCommand(message, command, enabled) {
@@ -3840,6 +3889,7 @@ module.exports = {
     removeCommunityVip,
     removeCommunityVipDuration,
     setCommunityVipRole,
+    updateCommunityVipSettings,
     updateCommunityVipCommand,
     upsertCommunityVipOffer,
     removeCommunityVipOffer,

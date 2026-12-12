@@ -17,7 +17,12 @@ test("superuser dashboard links to RPG Maker from its navigation and home cards"
         (html.match(/href="\/painel-rpg-maker\?plataforma=discord"/g) || []).length,
         2
     );
+    assert.equal(
+        (html.match(/href="\/painel-su\/vip-global\?plataforma=discord"/g) || []).length,
+        2
+    );
     assert.match(html, /<strong>RPG Maker<\/strong>/);
+    assert.match(html, /<strong>VIP Global<\/strong>/);
 });
 
 test("superuser dashboard links to global signal search settings", () => {

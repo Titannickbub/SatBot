@@ -1,4 +1,5 @@
 const { addExifToWebp, createStickerBuffer, formatStickerPlaceholders } = require("../../functions/stickerHelper");
+const { canUseCustomStickerTag, resolveStickerConfig } = require("../../functions/stickerConfigResolver");
 
 function escapeRegex(string) {
     return String(string || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -122,28 +123,34 @@ Exemplo:
             authorName = "";
         }
 
-        const configFn = message.functions?.config || require("../../functions/config");
-        const defaultBotName = configFn.getBotName?.() || "Sat Bot";
-        const stickerCfg = typeof configFn.getStickerConfig === "function"
-            ? configFn.getStickerConfig()
-            : {
-                packName: defaultBotName,
-                authorName: defaultBotName,
-                description: "venha pro SatBot\nhttps://titannickbub.neocities.org/"
-            };
-
-        if (!packName) {
-            packName = defaultBotName;
-        }
-        if (!authorName) {
-            authorName = defaultBotName;
-        }
-
-        const resolvedPack = formatStickerPlaceholders(packName, message, defaultBotName);
-        const resolvedAuthor = formatStickerPlaceholders(authorName, message, defaultBotName);
-        const resolvedDesc = formatStickerPlaceholders(customDesc || stickerCfg.description, message, defaultBotName);
-
         try {
+            const configFn = message.functions?.config || require("../../functions/config");
+            const defaultBotName = configFn.getBotName?.() || "Sat Bot";
+            const baseStickerConfig = typeof configFn.getStickerConfig === "function"
+                ? configFn.getStickerConfig()
+                : {
+                    packName: defaultBotName,
+                    authorName: defaultBotName,
+                    description: "venha pro SatBot\nhttps://titannickbub.neocities.org/"
+                };
+            const stickerCfg = resolveStickerConfig(message, baseStickerConfig);
+
+            if (!packName) {
+                packName = defaultBotName;
+            }
+            const resolvedPack = formatStickerPlaceholders(packName, message, defaultBotName);
+            const canUseCustomTag = canUseCustomStickerTag(message);
+            const resolvedAuthor = formatStickerPlaceholders(
+                canUseCustomTag && authorName ? authorName : stickerCfg.authorName,
+                message,
+                defaultBotName
+            );
+            const resolvedDesc = formatStickerPlaceholders(
+                canUseCustomTag && customDesc ? customDesc : stickerCfg.description,
+                message,
+                defaultBotName
+            );
+
             await message.react("⏳").catch(() => { });
             const buffer = await mediaObj.getBuffer();
 

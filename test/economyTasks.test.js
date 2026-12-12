@@ -394,6 +394,44 @@ test("casino task persists its wager and reuses the command result flow", async 
     assert.equal(economy.getWebTaskState(message).id, task.id);
 });
 
+test("robbery web task persists a local wallet target and returns victim details", async t => {
+    const chatId = `web-robbery-task-${process.pid}-${Date.now()}`;
+    registerCleanup(t, "whatsapp", chatId);
+    const message = createMessage("whatsapp", chatId, "web-robber");
+    const victimMessage = {
+        ...message,
+        userId: "web-robbery-victim",
+        displayName: "Vítima de teste"
+    };
+    economy.getAccount(message).account.balance = 100000;
+    economy.getAccount(victimMessage).account.balance = 100000;
+
+    const task = economy.startWebTask(message, "roubo", 7000, 1000, {
+        targetId: victimMessage.userId
+    });
+    assert.equal(task.targetId, victimMessage.userId);
+    assert.throws(() => economy.startWebTask(message, "roubo", 7000, 2000, {
+        targetId: "missing-wallet"
+    }), /vítima com carteira/i);
+    assert.throws(() => economy.startWebTask(message, "roubo", 7000, 2000, {
+        targetId: message.userId
+    }), /não pode roubar a si mesmo/i);
+
+    const originalRandom = Math.random;
+    Math.random = () => 0;
+    try {
+        const result = await economyTaskFlow.executeTask(message, null, task, 8000);
+        assert.equal(result.state.status, "completed");
+        assert.equal(result.state.result.type, "robbery");
+        assert.match(result.state.result.resultValue, /Vítima de teste/);
+        assert.match(result.state.result.resultValue, new RegExp(victimMessage.userId));
+        assert.equal(result.state.result.remaining, economy.MAX_ROBBERIES_PER_DAY - 1);
+        assert.match(result.replyPayload.text, /web-robbery-victim/);
+    } finally {
+        Math.random = originalRandom;
+    }
+});
+
 test("scheduled casino sends the result message after the five-second wait", async t => {
     const chatId = `scheduled-casino-${process.pid}-${Date.now()}`;
     registerCleanup(t, "whatsapp", chatId);

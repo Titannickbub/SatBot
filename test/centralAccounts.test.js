@@ -4,6 +4,7 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 const centralAccounts = require("../functions/centralAccounts");
+const vipHelper = require("../functions/vipHelper");
 
 test("linking and unlinking platforms retains the central account identity and login", async () => {
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), "satbot-central-accounts-"));
@@ -130,6 +131,69 @@ test("legacy profile data is discarded from central accounts on startup", async 
     }
 });
 
+test("VIP changes mark the central account store dirty and persist", async () => {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), "satbot-central-vip-"));
+    const previousData = centralAccounts.data;
+    const previousFilePath = centralAccounts.filePath;
+    const previousDirty = centralAccounts.dirty;
+
+    try {
+        const filePath = path.join(directory, "central-accounts.json");
+        await centralAccounts.init(filePath);
+        const account = await centralAccounts.getOrCreateByPlatform("whatsapp", "vip-user");
+        await centralAccounts.saveNow();
+        centralAccounts.dirty = false;
+
+        vipHelper.setPermanentVip(account.id);
+        assert.equal(centralAccounts.dirty, true);
+        await centralAccounts.saveNow();
+
+        const saved = JSON.parse(await fs.readFile(filePath, "utf8"));
+        assert.equal(saved.centralAccounts[account.id].vip.permanent, true);
+    } finally {
+        centralAccounts.data = previousData;
+        centralAccounts.filePath = previousFilePath;
+        centralAccounts.dirty = previousDirty;
+        await fs.rm(directory, { recursive: true, force: true });
+    }
+});
+
+test("merging central accounts preserves VIP entitlements, purchase history, and old IDs", async () => {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), "satbot-central-vip-merge-"));
+    const previousData = centralAccounts.data;
+    const previousFilePath = centralAccounts.filePath;
+    const previousDirty = centralAccounts.dirty;
+
+    try {
+        const filePath = path.join(directory, "central-accounts.json");
+        await centralAccounts.init(filePath);
+        const target = await centralAccounts.getOrCreateByPlatform("discord", "vip-merge-target");
+        const source = await centralAccounts.getOrCreateByPlatform("telegram", "vip-merge-source");
+        vipHelper.setVipDuration(target.id, 7 * 24 * 60 * 60 * 1000);
+        vipHelper.setPermanentVip(source.id);
+        target.vipGlobalPurchaseOrderIds = ["target-order"];
+        source.vipGlobalPurchaseOrderIds = ["source-order"];
+
+        const { code } = await centralAccounts.generateMergeCode(source.id);
+        const merged = await centralAccounts.useMergeCode(code, target.id);
+        await centralAccounts.saveNow();
+
+        assert.equal(merged.id, target.id);
+        assert.equal(merged.vip.permanent, true);
+        assert.deepEqual(merged.vipGlobalPurchaseOrderIds.sort(), ["source-order", "target-order"]);
+        assert.equal(centralAccounts.getCentralById(source.id).id, target.id);
+        assert.deepEqual(centralAccounts.getCentralIdAliases(target.id), [source.id]);
+
+        const saved = JSON.parse(await fs.readFile(filePath, "utf8"));
+        assert.equal(saved.centralAccountAliases[source.id], target.id);
+    } finally {
+        centralAccounts.data = previousData;
+        centralAccounts.filePath = previousFilePath;
+        centralAccounts.dirty = previousDirty;
+        await fs.rm(directory, { recursive: true, force: true });
+    }
+});
+
 test("relinking with a platform code keeps the code owner's web session", async () => {
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), "satbot-central-relink-"));
     const previousData = centralAccounts.data;
@@ -159,7 +223,7 @@ test("relinking with a platform code keeps the code owner's web session", async 
         });
 
         assert.equal(merged.id, codeOwner.id);
-        assert.equal(centralAccounts.getCentralById(reconnectedAccount.id), null);
+        assert.equal(centralAccounts.getCentralById(reconnectedAccount.id).id, codeOwner.id);
         assert.deepEqual(merged.platformAccounts.map(account => account.platformId), [
             "original-user",
             "reconnected-user"

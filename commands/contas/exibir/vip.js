@@ -7,9 +7,11 @@ function localVipStatus(message, userId) {
     const vip = economy.getCommunityVip(message);
     const member = vip?.members[String(userId)];
     if (!economy.isCommunityVipActive(message, userId)) return "Inativo";
-    return member.permanent
-        ? "Permanente"
-        : `Ativo até ${vipHelper.formatDateTimeDetailed(member.expiresAt)}`;
+    if (member?.permanent) return "Permanente";
+    if (member?.expiresAt && new Date(member.expiresAt).getTime() > Date.now()) {
+        return `Ativo até ${vipHelper.formatDateTimeDetailed(member.expiresAt)}`;
+    }
+    return "Ativo via VIPG global";
 }
 
 function offerLines(vip) {

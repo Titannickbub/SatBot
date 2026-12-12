@@ -12,10 +12,13 @@ const releaseNotes = Object.freeze({
         "Logs agora identificam o tipo de mídia enviada.",
         "Painel administrativo recebeu uma nova estética.",
         "Adicionado um painel parcial de SU com algumas das opções mais complexas.",
-        "Criado o RPG Maker; por padrão, nenhum personagem é carregado para manter o bot mais leve."
+        "Criado o RPG Maker; por padrão, nenhum personagem é carregado para manter o bot mais leve.",
+        "Figurinhas podem usar autor e descrição personalizados por usuário, e grupos podem definir uma descrição local.",
+        "VIP local pode seguir o VIP Global, com opção de exigir VIP para usar a tag personalizada nas figurinhas.",
+        "VIP Global pode ser adquirido pelo painel web com planos temporários ou permanentes, por Mercado Pago ou Pix manual; Super Usuários também podem gerenciar o VIP pelo painel e comando."
     ]),
     fixes: Object.freeze([
-        "Corrigido e validado o fluxo de união de Contas Centrais, preservando o acesso e os dados da conta após vincular plataformas.",
+        "Corrigido e validado o fluxo de união de Contas Centrais, preservando VIP, compras e pedidos pendentes após vincular plataformas.",
         "Removida a busca de sinais de recruta.",
         "Corrigidas outras falhas no antiraid para evitar banimentos desnecessários.",
         "Corrigidos vários editores de áudio e vídeo para que não entreguem mais vídeos sem áudio."

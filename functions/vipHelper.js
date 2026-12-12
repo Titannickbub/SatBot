@@ -11,6 +11,12 @@ function _safeCentral(centralId) {
     return null;
 }
 
+function _markCentralDirty() {
+    if (typeof centralAccountsStore?.markDirty === "function") {
+        centralAccountsStore.markDirty();
+    }
+}
+
 function _toDate(value) {
     if (!value) return null;
     const date = new Date(value);
@@ -215,6 +221,7 @@ function getVipStatus(centralId) {
     const remainingMs = expiry ? Math.max(0, expiry.getTime() - _nowMs()) : 0;
     if (remainingMs <= 0) {
         central.vip = { ...vip, active: false, expiresAt: null, lastUpdatedAt: new Date().toISOString() };
+        _markCentralDirty();
         return {
             active: false,
             permanent: false,
@@ -257,6 +264,7 @@ function setVipDuration(centralId, durationMs) {
         lastUpdatedAt: now.toISOString()
     };
     central.vip = vip;
+    _markCentralDirty();
     return getVipStatus(centralId);
 }
 
@@ -282,6 +290,7 @@ function addVipDuration(centralId, durationMs) {
     vip.expiresAt = new Date(baseMs + totalMs).toISOString();
     vip.lastUpdatedAt = new Date(now).toISOString();
     central.vip = vip;
+    _markCentralDirty();
     return getVipStatus(centralId);
 }
 
@@ -315,6 +324,7 @@ function removeVipDuration(centralId, durationMs) {
         vip.expiresAt = null;
         vip.lastUpdatedAt = new Date(now).toISOString();
         central.vip = vip;
+        _markCentralDirty();
         return getVipStatus(centralId);
     }
 
@@ -323,6 +333,7 @@ function removeVipDuration(centralId, durationMs) {
     vip.expiresAt = new Date(newExpiry).toISOString();
     vip.lastUpdatedAt = new Date(now).toISOString();
     central.vip = vip;
+    _markCentralDirty();
     return getVipStatus(centralId);
 }
 
@@ -336,6 +347,7 @@ function resetVip(centralId) {
         startedAt: null,
         lastUpdatedAt: new Date().toISOString()
     };
+    _markCentralDirty();
     return getVipStatus(centralId);
 }
 
@@ -351,6 +363,7 @@ function setVipDate(centralId, dateInput, timeInput) {
     vip.expiresAt = new Date(date.getTime()).toISOString();
     vip.lastUpdatedAt = new Date().toISOString();
     central.vip = vip;
+    _markCentralDirty();
     return getVipStatus(centralId);
 }
 
@@ -365,6 +378,7 @@ function setPermanentVip(centralId) {
         startedAt: central.vip?.startedAt || now.toISOString(),
         lastUpdatedAt: now.toISOString()
     };
+    _markCentralDirty();
     return getVipStatus(centralId);
 }
 

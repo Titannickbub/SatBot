@@ -52,7 +52,10 @@ O bot organiza em blocos os dados principais da conta, economia, progresso, ativ
         const communityVipActive = scope && economy.isCommunityVipActive(message, message.userId);
         const vipStatus = !communityVipActive
             ? "Não ativo"
-            : communityVipMember?.permanent
+            : !communityVipMember?.permanent &&
+                (!communityVipMember?.expiresAt || new Date(communityVipMember.expiresAt).getTime() <= Date.now())
+                ? "Ativo via VIPG global"
+                : communityVipMember?.permanent
                 ? "Permanente"
                 : `Ativo${communityVipMember?.expiresAt ? ` até ${formatProfileDate(communityVipMember.expiresAt)}` : ""}`;
         const cosmetics = scope ? economy.getProfileCosmetics(message, message.userId) : null;

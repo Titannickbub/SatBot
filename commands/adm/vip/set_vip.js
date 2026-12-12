@@ -14,6 +14,9 @@ Exemplos:
 {prefix}set_vip @membro remover
 {prefix}set_vip loja add 30d 5000
 {prefix}set_vip manual add 30d 10,00
+{prefix}set_vip seguirglobal on
+{prefix}set_vip sticker descricao Minha descrição do grupo
+{prefix}set_vip sticker vip on
 {prefix}set_vip pedidos
 {prefix}set_vip aprovar 1`;
 
@@ -132,6 +135,48 @@ module.exports = {
                 return message.reply({ text: offer ? `Oferta ${editing ? "atualizada" : "adicionada"}: ${formatOffer(offer, type)}.` : "Não foi possível salvar a oferta." });
             }
 
+            if (["seguirglobal", "global"].includes(first)) {
+                const value = String(args[1] || "").toLowerCase();
+                if (!["on", "off", "ativar", "desativar"].includes(value)) {
+                    return message.reply({ text: `Uso: ${message.prefix || "!"}set_vip seguirglobal [on|off].` });
+                }
+                const followGlobalVip = ["on", "ativar"].includes(value);
+                economy.updateCommunityVipSettings(message, { followGlobalVip });
+                return message.reply({
+                    text: `VIPG global ${followGlobalVip ? "passará a contar" : "não contará"} como VIP local neste grupo/servidor.`
+                });
+            }
+
+            if (first === "sticker" || first === "stickerlocal") {
+                const action = String(args[1] || "").toLowerCase();
+                if (["descricao", "descrição", "description", "desc"].includes(action)) {
+                    const description = args.slice(2).join(" ").trim();
+                    if (["reset", "limpar", "padrao", "padrão"].includes(description.toLowerCase())) {
+                        economy.updateCommunityVipSettings(message, { stickerDescription: null });
+                        return message.reply({ text: "Descrição local de figurinha removida; o padrão global será usado." });
+                    }
+                    if (!description || description.length > 500) {
+                        return message.reply({ text: `Informe uma descrição de até 500 caracteres ou use \`${message.prefix || "!"}set_vip sticker descricao reset\`.` });
+                    }
+                    economy.updateCommunityVipSettings(message, { stickerDescription: description });
+                    return message.reply({ text: "Descrição local das figurinhas salva para o WhatsApp." });
+                }
+                if (["vip", "viptag", "vip-only"].includes(action)) {
+                    const value = String(args[2] || "").toLowerCase();
+                    if (!["on", "off", "ativar", "desativar"].includes(value)) {
+                        return message.reply({ text: `Uso: ${message.prefix || "!"}set_vip sticker vip [on|off].` });
+                    }
+                    const customStickerTagVipOnly = ["on", "ativar"].includes(value);
+                    economy.updateCommunityVipSettings(message, { customStickerTagVipOnly });
+                    return message.reply({
+                        text: `Tag pessoal de figurinha ${customStickerTagVipOnly ? "exigirá VIP ativo" : "liberada para todos"} neste grupo/servidor.`
+                    });
+                }
+                return message.reply({
+                    text: `Use \`${message.prefix || "!"}set_vip sticker descricao <texto|reset>\` ou \`${message.prefix || "!"}set_vip sticker vip [on|off]\`.`
+                });
+            }
+
             if (first === "pedidos" || first === "aprovar" || first === "rejeitar") {
                 if (first === "pedidos") {
                     const orders = economy.getCommunityVipOrders(message, "pending");
@@ -182,8 +227,10 @@ module.exports = {
                 const member = vip.members[userId];
                 const active = economy.isCommunityVipActive(message, userId);
                 const status = !active ? "Inativo"
-                    : member.permanent ? "Permanente"
-                        : `Ativo até ${vipHelper.formatDateTimeDetailed(member.expiresAt)}`;
+                    : member?.permanent ? "Permanente"
+                        : member?.expiresAt && new Date(member.expiresAt).getTime() > Date.now()
+                            ? `Ativo até ${vipHelper.formatDateTimeDetailed(member.expiresAt)}`
+                            : "Ativo via VIPG global";
                 return message.reply({ text: `VIP local de ${userId}: ${status}.` });
             }
 

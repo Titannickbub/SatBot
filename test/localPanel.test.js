@@ -48,6 +48,31 @@ test("offline member panel shows saved data and keeps the local superuser link",
   assert.doesNotMatch(html, /\/painel-admin\?plataforma=whatsapp/);
 });
 
+test("local VIP admin exposes global-follow and WhatsApp sticker settings", () => {
+  const html = webServer.renderCommunityVipAdmin({
+    platform: "whatsapp",
+    groupId: "group@g.us",
+    groupName: "Grupo de teste",
+    communityVip: {
+      members: {},
+      shopOffers: [],
+      manualOffers: [],
+      orders: [],
+      vipCommands: [],
+      discordRoleId: null,
+      followGlobalVip: true,
+      stickerDescription: "Descrição do grupo",
+      customStickerTagVipOnly: true
+    }
+  });
+
+  assert.match(html, /name="followGlobalVip" type="checkbox" checked/);
+  assert.match(html, /name="stickerDescription" maxlength="500"[^>]*>Descrição do grupo/);
+  assert.match(html, /name="customStickerTagVipOnly" type="checkbox" checked/);
+  assert.match(html, /settings-set/);
+  assert.doesNotThrow(() => new Function(html.match(/<script>([\s\S]*)<\/script>/)[1]));
+});
+
 test("local profile and bank headers retain selected background and outline cosmetics", () => {
   const profileBackground = Object.keys(economy.PROFILE_BACKGROUNDS)[0];
   const profileOutline = Object.keys(economy.PROFILE_OUTLINES)[0];
@@ -70,6 +95,12 @@ test("local profile and bank headers retain selected background and outline cosm
     dailyProfitTotal: 0
   });
   assert.match(bankHtml, /<body class="profile-themed-background profile-outline" data-profile-background="true">/);
+  assert.match(bankHtml, /id="bankTransferReceiptDialog"/);
+  assert.match(bankHtml, /Baixar comprovante/);
+  assert.match(bankHtml, /Compartilhar/);
+  assert.match(bankHtml, /SatCoins são dinheiro fictício do SatBot/);
+  assert.match(bankHtml, /navigator\.share/);
+  assert.doesNotThrow(() => new Function(bankHtml.match(/<script>([\s\S]*)<\/script>/)[1]));
   assert.match(bankHtml, /<header class="local-hero profile-themed-background profile-outline">/);
 });
 
@@ -81,6 +112,12 @@ test("economy task page shows tasks, casino betting, and resumable circular cool
     economyEnabled: true,
     platformOffline: false,
     cooldownSeconds: 7,
+    robberyTargets: [{
+      id: "stored-victim",
+      name: "Vítima salva",
+      wallet: "120.00💷",
+      vault: "30.00💷"
+    }],
     taskStatuses: ["resgate", "trabalho", "pesca", "mineracao", "cassino"].map(key => ({
       key,
       available: true,
@@ -99,6 +136,15 @@ test("economy task page shows tasks, casino betting, and resumable circular cool
   assert.match(html, /tasks\/complete/);
   assert.match(html, /recarregar a página não pula a espera/);
   assert.match(html, /<dialog class="task-result-dialog"/);
+  assert.match(html, /<dialog class="task-wait-dialog" id="taskWaitDialog"/);
+  assert.match(html, /<dialog class="task-result-dialog robbery-dialog"/);
+  assert.match(html, /Escolher aleatoriamente/);
+  assert.match(html, /Informar ID/);
+  assert.match(html, /Vítima salva/);
+  assert.match(html, /120\.00💷/);
+  assert.match(html, /Não há outra carteira salva neste grupo para sortear/);
+  assert.match(html, /if\(key==="roubo"\)\{\s*robberyError\.textContent=error\.message/);
+  assert.match(html, /taskWaitDialog"\)\.addEventListener\("cancel"/);
   assert.match(html, /id="taskProgressFill"/);
   assert.match(html, /window\.requestAnimationFrame\(updateProgress\)/);
   assert.match(html, /id="casinoBetDialog"/);
@@ -148,6 +194,7 @@ test("economy task page combines colored reset states and eligible quick purchas
   assert.match(html, /id="monochromePurchaseInput"[^>]*type="number"/);
   assert.match(html, /id="monochromePurchaseTotal"/);
   assert.match(html, /selection:button\.dataset\.economyPurchase,quantity/);
+  assert.match(html, /data-task-button="roubo"/);
   assert.match(html, /shop-purchase/);
   assert.match(html, /Saldo disponível para tarefas e loja/);
 

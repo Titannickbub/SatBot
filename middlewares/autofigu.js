@@ -1,4 +1,5 @@
 const { createStickerBuffer, createTelegramSticker, formatStickerPlaceholders } = require("../functions/stickerHelper");
+const { resolveStickerConfig } = require("../functions/stickerConfigResolver");
 const autofiguHelper = require("../functions/autofiguHelper");
 const config = require("../functions/config");
 
@@ -38,13 +39,14 @@ module.exports = {
                 throw new Error("O download da mídia retornou um buffer vazio.");
             }
 
-            const stickerConfig = typeof config.getStickerConfig === "function"
+            const baseStickerConfig = typeof config.getStickerConfig === "function"
                 ? config.getStickerConfig()
                 : {
                     packName: config.getBotName?.() || "Sat Bot",
                     authorName: config.getBotName?.() || "Sat Bot",
                     description: "venha pro SatBot\nhttps://titannickbub.neocities.org/"
                 };
+            const stickerConfig = resolveStickerConfig(message, baseStickerConfig);
 
             const packName = formatStickerPlaceholders(stickerConfig.packName, message, config.getBotName?.());
             const authorName = formatStickerPlaceholders(stickerConfig.authorName, message, config.getBotName?.());
