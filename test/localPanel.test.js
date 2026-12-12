@@ -70,7 +70,45 @@ test("local VIP admin exposes global-follow and WhatsApp sticker settings", () =
   assert.match(html, /name="stickerDescription" maxlength="500"[^>]*>Descrição do grupo/);
   assert.match(html, /name="customStickerTagVipOnly" type="checkbox" checked/);
   assert.match(html, /settings-set/);
+  assert.match(html, /id="offerForm"[^>]*novalidate/);
+  assert.match(html, /showStyledAlert\(message\)/);
   assert.doesNotThrow(() => new Function(html.match(/<script>([\s\S]*)<\/script>/)[1]));
+});
+
+test("local VIP offer duration parser accepts common formats", () => {
+  const html = webServer.renderCommunityVipAdmin({
+    platform: "whatsapp",
+    groupId: "group@g.us",
+    groupName: "Grupo de teste",
+    communityVip: {
+      members: {},
+      shopOffers: [],
+      manualOffers: [],
+      orders: [],
+      vipCommands: [],
+      discordRoleId: null,
+      followGlobalVip: false,
+      stickerDescription: "",
+      customStickerTagVipOnly: false
+    }
+  });
+  const start = html.indexOf("function durationMs(value)");
+  const open = html.indexOf("{", start);
+  let depth = 0;
+  let end = -1;
+  for (let index = open; index < html.length; index += 1) {
+    if (html[index] === "{") depth += 1;
+    else if (html[index] === "}" && --depth === 0) {
+      end = index + 1;
+      break;
+    }
+  }
+  assert.ok(start >= 0 && end > start);
+  const durationMs = new Function(`return ${html.slice(start, end)}`)();
+
+  assert.equal(durationMs("1d"), 24 * 60 * 60 * 1000);
+  assert.equal(durationMs("2h30m"), 2.5 * 60 * 60 * 1000);
+  assert.equal(durationMs("30 minutos"), 30 * 60 * 1000);
 });
 
 test("local profile and bank headers retain selected background and outline cosmetics", () => {
