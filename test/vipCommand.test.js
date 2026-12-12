@@ -1,0 +1,142 @@
+const assert = require("node:assert/strict");
+const Module = require("node:module");
+const test = require("node:test");
+
+test("VIP command explains global, local, and rental access paths", async () => {
+    const commandPath = require.resolve("../commands/contas/exibir/vip");
+    const dependencyMocks = new Map([
+        [require.resolve("../functions/economy"), {
+            getScope: () => ({ type: "grupo" }),
+            getCommunityVip: () => ({
+                members: {},
+                shopOffers: [{ id: 7, durationMs: 86400000, price: 50 }],
+                manualOffers: []
+            }),
+            isCommunityVipActive: () => false,
+            getCommunityVipOrders: () => [],
+            formatMoney: value => `${value} SatCoins`
+        }],
+        [require.resolve("../functions/vipHelper"), {
+            getVipStatus: () => ({
+                active: false,
+                permanent: false,
+                remainingText: "0 minutos",
+                expiresAt: null
+            }),
+            formatDurationText: () => "1 dia"
+        }],
+        [require.resolve("../functions/communityVip"), {}],
+        [require.resolve("../functions/globalVipService"), {
+            getUserData: () => ({
+                vipStatus: {
+                    active: false,
+                    permanent: false,
+                    remainingText: "0 minutos"
+                },
+                plans: [{
+                    id: "GVIP-P000001",
+                    name: "30 dias",
+                    priceCents: 500,
+                    durationMs: 2592000000,
+                    permanent: false
+                }],
+                orders: []
+            }),
+            createOrder: async () => ({
+                id: "GVIP-O000001",
+                planName: "30 dias",
+                priceCents: 500,
+                paymentProvider: "manual",
+                manualPixKey: "pix@example.com",
+                manualInstructions: "Envie o comprovante."
+            }),
+            reportPayment: () => true,
+            retryPayment: async () => ({ id: "GVIP-O000001", qrCode: "pix-code" })
+        }],
+        [require.resolve("../functions/webLinks"), {
+            vipGlobal: () => "https://satbot.example/vip-global",
+            dashboard: () => "https://satbot.example/dashboard"
+        }]
+    ]);
+    const originalCache = new Map(
+        [...dependencyMocks.keys(), commandPath].map(filename => [filename, require.cache[filename]])
+    );
+
+    for (const [filename, exports] of dependencyMocks) {
+        const mock = new Module(filename, module);
+        mock.filename = filename;
+        mock.loaded = true;
+        mock.exports = exports;
+        require.cache[filename] = mock;
+    }
+
+    delete require.cache[commandPath];
+    try {
+        const command = require(commandPath);
+        let replyText = "";
+        await command.execute({
+            platform: "whatsapp",
+            userId: "user-1",
+            text: "!vip",
+            prefix: "!",
+            functions: {
+                centralAccounts: {
+                    findByPlatform: () => ({ id: "central-1" })
+                }
+            },
+            reply: async ({ text }) => {
+                replyText = text;
+            }
+        });
+
+        assert.match(replyText, /Página direta: https:\/\/satbot\.example\/vip-global/);
+        assert.match(replyText, /!dashboard/);
+        assert.match(replyText, /!vip comprar <id>/);
+        assert.match(replyText, /!vip pedido <id>/);
+        assert.match(replyText, /!alugar status/);
+        assert.match(replyText, /diferente do VIP/);
+
+        await command.execute({
+            platform: "whatsapp",
+            userId: "user-1",
+            text: "!vip global planos",
+            prefix: "!",
+            command: "vip",
+            functions: {
+                centralAccounts: {
+                    findByPlatform: () => ({ id: "central-1" })
+                }
+            },
+            reply: async ({ text }) => {
+                replyText = text;
+            }
+        });
+
+        assert.match(replyText, /GVIP-P000001/);
+        assert.match(replyText, /!vip global comprar <ID-do-plano>/);
+
+        await command.execute({
+            platform: "whatsapp",
+            userId: "user-1",
+            text: "!vip global comprar GVIP-P000001",
+            prefix: "!",
+            command: "vip",
+            functions: {
+                centralAccounts: {
+                    findByPlatform: () => ({ id: "central-1" })
+                }
+            },
+            reply: async ({ text }) => {
+                replyText = text;
+            }
+        });
+
+        assert.match(replyText, /Pedido VIP Global GVIP-O000001 criado/);
+        assert.match(replyText, /Chave Pix: pix@example\.com/);
+    } finally {
+        for (const [filename, cached] of originalCache) {
+            if (cached) require.cache[filename] = cached;
+            else delete require.cache[filename];
+        }
+    }
+});

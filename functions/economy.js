@@ -2140,6 +2140,20 @@ function getCommunityVip(message) {
     };
 }
 
+function getCommunityVipMarketItems(message) {
+    const vip = getCommunityVip(message);
+    if (!vip) return [];
+    return vip.shopOffers.map(offer => ({
+        id: `vip-${offer.id}`,
+        name: `VIP local · ${vipHelper.formatDurationText(offer.durationMs)}`,
+        category: "VIP local",
+        price: offer.price,
+        quantity: null,
+        rarity: null,
+        vipOfferId: offer.id
+    }));
+}
+
 function isCommunityVipActive(message, userId, now = Date.now()) {
     const vip = getCommunityVip(message);
     const member = vip?.members[String(userId)];
@@ -3884,6 +3898,7 @@ module.exports = {
     updateLocalSignalSearchDraft,
     getCommunityStore,
     getCommunityVip,
+    getCommunityVipMarketItems,
     isCommunityVipActive,
     setCommunityVip,
     removeCommunityVip,

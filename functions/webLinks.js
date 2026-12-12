@@ -53,6 +53,11 @@ function dashboard() {
     return baseUrl ? `${baseUrl}/dashboard` : null;
 }
 
+function vipGlobal() {
+    const baseUrl = getBaseUrl();
+    return baseUrl ? `${baseUrl}/vip-global` : null;
+}
+
 function httpBrowserNotice(url) {
     return /^http:\/\//i.test(String(url || ""))
         ? "⚠️ Este link usa HTTP. Copie o link da mensagem anterior e cole na barra de endereços do navegador, de preferência o Chrome."
@@ -73,6 +78,7 @@ async function replyWithLink(message, link, text = "") {
 module.exports = {
     getBaseUrl,
     dashboard,
+    vipGlobal,
     profile,
     ranking,
     httpBrowserNotice,

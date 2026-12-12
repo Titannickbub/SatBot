@@ -11787,12 +11787,16 @@ function start(options = {}) {
             return;
           }
 
-          const result = economy.buyCommunityStoreItem(message, selection);
+          const vipOfferMatch = /^vip-(\d+)$/.exec(selection);
+          const result = vipOfferMatch
+            ? economy.buyCommunityVipOffer(message, String(platformAccount.platformId), vipOfferMatch[1])
+            : economy.buyCommunityStoreItem(message, selection);
           if (!result.purchased) {
             const errors = {
               not_found: "Item não encontrado no Mercado Local.",
               out_of_stock: "Este item está esgotado.",
-              insufficient_balance: `Saldo insuficiente. Você precisa de ${economy.formatMoney(result.item.price)}.`
+              insufficient_balance: `Saldo insuficiente. Você precisa de ${economy.formatMoney(result.item?.price ?? result.offer?.price)}.`,
+              already_permanent: "Você já possui VIP local permanente neste grupo ou servidor."
             };
             sendJson(response, 400, { error: errors[result.reason] || "Não foi possível concluir a compra." });
             return;
@@ -11801,10 +11805,10 @@ function start(options = {}) {
             success: true,
             balance: economy.formatMoney(result.balance),
             balanceValue: result.balance,
-            itemId: result.item.id,
-            itemName: result.item.name,
-            orderId: result.order.id,
-            quantity: result.item.quantity
+            itemId: result.item?.id || `vip-${result.offer.id}`,
+            itemName: result.item?.name || `VIP local · ${vipHelper.formatDurationText(result.offer.durationMs)}`,
+            orderId: result.order?.id || null,
+            quantity: result.item?.quantity ?? null
           });
         } catch (error) {
           const reason = String(error?.message || "");
@@ -12952,7 +12956,10 @@ function start(options = {}) {
           }
           title = store.title;
           notice = store.notice;
-          items = store.items.map(formatItem);
+          items = [
+            ...store.items,
+            ...economy.getCommunityVipMarketItems(message)
+          ].map(formatItem);
         } else {
           title = "Loja do Bot";
           notice = "Resets só podem ser comprados quando o limite diário da atividade acabar.";
@@ -13519,6 +13526,7 @@ function start(options = {}) {
         } else {
           pageData.store = economy.getCommunityStore(message);
           if (!pageData.store) throw new Error("Mercado Local indisponível para este grupo ou servidor.");
+          pageData.store.items.push(...economy.getCommunityVipMarketItems(message));
           html = renderShopCatalog(pageData, shopType);
         }
         response.writeHead(200, {
