@@ -134,8 +134,11 @@ test("manual VIP Global orders require a reported payment and add the plan durat
 
     const order = await service.createOrder({ centralId: "central-user", planId: plan.id });
     assert.equal(order.paymentProvider, "manual");
-    assert.equal(order.manualPixKey, "pix@example.com");
-    assert.equal(order.status, "awaiting_payment");
+    assert.equal(order.manualPixKey, null);
+    assert.equal(order.status, "pending");
+    const sent = service.sendManualPix(order.id, "pix@example.com", "su");
+    assert.equal(sent.status, "awaiting_payment");
+    assert.equal(sent.manualPixKey, "pix@example.com");
     await assert.rejects(service.approveManualOrder(order.id, "su"), /ainda não informou/);
 
     await assert.rejects(
@@ -165,6 +168,7 @@ test("pending VIP Global orders remain available after the buyer merges Central 
 
     harness.mergeCentralId("central-merged");
     assert.equal(harness.service.getUserData("central-merged").orders[0].id, order.id);
+    harness.service.sendManualPix(order.id, "pix@example.com", "su");
     harness.service.reportPayment("central-merged", order.id);
     await harness.service.approveManualOrder(order.id, "su");
 
@@ -262,7 +266,17 @@ test("global VIP dashboards render safe forms and valid browser scripts", () => 
     });
     const admin = globalVipDashboard.renderAdmin({
         plans: [],
-        orders: [],
+        orders: [{
+            id: "GVIP-O000001",
+            planName: "30 dias",
+            priceCents: 500,
+            permanent: false,
+            durationMs: globalVip.DAY_MS,
+            paymentProvider: "manual",
+            status: "pending",
+            centralId: "central-user",
+            createdAt: Date.now()
+        }],
         payment: { pixKey: "", instructions: "" },
         vipUsers: [],
         mercadoPago: { automaticEnabled: false }
@@ -272,6 +286,8 @@ test("global VIP dashboards render safe forms and valid browser scripts", () => 
     assert.match(store, /Assinar|Solicitar assinatura/);
     assert.match(admin, /Concessão e edição manual/);
     assert.match(admin, /\/api\/account\/su\/global-vip/);
+    assert.match(admin, /Instruções do pagamento manual/);
+    assert.match(admin, /data-send-pix="GVIP-O000001"/);
     for (const html of [store, admin]) {
         for (const [, script] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) {
             assert.doesNotThrow(() => new Function(script));

@@ -39,9 +39,9 @@ function tutorialLines(prefix) {
         "",
         "3️⃣ *VIP Global da Conta Central*",
         "• Vale nas plataformas vinculadas à mesma Conta Central.",
-        `• Consulte os planos: ${prefix}vip global planos`,
-        `• Contrate: ${prefix}vip global comprar <ID-do-plano>`,
-        `• Consulte pedidos: ${prefix}vip global status [ID-do-pedido]`
+        `• Consulte os planos: ${prefix}vipg`,
+        `• Contrate por número ou ID: ${prefix}vipg <1|2|3|ID>`,
+        `• Consulte pedidos: ${prefix}vipg status [ID-do-pedido]`
     );
     lines.push(
         "",
@@ -53,16 +53,32 @@ function tutorialLines(prefix) {
     return lines;
 }
 
-function formatGlobalPlan(plan) {
+function formatGlobalPlan(plan, index) {
     const duration = plan.permanent
         ? "Permanente"
         : vipHelper.formatDurationText(plan.durationMs);
-    return `• ${plan.id} — ${plan.name} — R$ ${(plan.priceCents / 100).toFixed(2).replace(".", ",")} — ${duration}`;
+    return [
+        `• ${index + 1}. ${plan.name} — ${plan.id}`,
+        `  Valor: R$ ${(plan.priceCents / 100).toFixed(2).replace(".", ",")}`,
+        `  Duração: ${duration}`
+    ].join("\n");
+}
+
+function resolveGlobalPlan(plans, selection) {
+    const value = String(selection || "").trim();
+    if (!value) return null;
+    const numeric = Number(value);
+    if (Number.isInteger(numeric) && numeric >= 1 && numeric <= plans.length) {
+        return plans[numeric - 1];
+    }
+    return plans.find(plan => String(plan.id).toLowerCase() === value.toLowerCase()) || null;
 }
 
 function formatGlobalOrder(order) {
     const status = order.status === "approved"
         ? "Aprovado"
+        : order.status === "pending"
+            ? "Aguardando o SU enviar a chave Pix"
         : order.status === "awaiting_payment"
             ? order.paymentReportedAt ? "Pagamento informado; aguardando confirmação" : "Aguardando pagamento"
             : order.status === "payment_error"
@@ -112,28 +128,33 @@ async function executeGlobalVip(message, args) {
             "Planos disponíveis:"
         ];
         lines.push(...(data.plans.length
-            ? data.plans.map(formatGlobalPlan)
+            ? data.plans.flatMap((plan, index) =>
+                index === 0 ? [formatGlobalPlan(plan, index)] : ["", formatGlobalPlan(plan, index)]
+            )
             : ["Nenhum plano disponível no momento."]));
         lines.push(
             "",
-            `Contratar: ${prefix}vip global comprar <ID-do-plano>`,
-            `Status: ${prefix}vip global status [ID-do-pedido]`,
-            `Informar pagamento manual: ${prefix}vip global paguei <ID-do-pedido>`,
-            `Salvar e-mail automático: ${prefix}vip global email <seu-email>`
+            `Contratar: ${prefix}vipg comprar <1|2|3|ID>`,
+            `Atalho: ${prefix}vipg <1|2|3|ID>`,
+            `Status: ${prefix}vipg status [ID-do-pedido]`,
+            `Informar pagamento manual: ${prefix}vipg paguei <ID-do-pedido>`,
+            `Salvar e-mail automático: ${prefix}vipg email <seu-email>`
         );
         return message.reply({ text: lines.join("\n") });
     }
 
     if (action === "comprar" || action === "contratar") {
-        const planId = String(args[1] || "").trim();
-        if (!planId) {
-            return message.reply({ text: `❌ Uso: ${prefix}vip global comprar <ID-do-plano>` });
+        const planSelection = String(args[1] || "").trim();
+        if (!planSelection) {
+            return message.reply({ text: `❌ Uso: ${prefix}vipg comprar <1|2|3|ID>` });
         }
+        const plan = resolveGlobalPlan(data.plans, planSelection);
+        if (!plan) return message.reply({ text: "❌ Plano VIP Global não encontrado." });
         const email = String(args.slice(2).join(" ") || "").trim();
         try {
             const order = await globalVipService.createOrder({
                 centralId: central.id,
-                planId,
+                planId: plan.id,
                 email
             });
             const lines = [
@@ -143,16 +164,15 @@ async function executeGlobalVip(message, args) {
             ];
             if (order.paymentProvider === "manual") {
                 lines.push(
-                    `Chave Pix: ${order.manualPixKey}`,
-                    order.manualInstructions ? `Instruções: ${order.manualInstructions}` : "",
-                    `Depois de pagar: ${prefix}vip global paguei ${order.id}`
+                    "Aguarde o SU enviar a chave Pix pelo painel.",
+                    `Consulte o andamento: ${prefix}vipg status ${order.id}`
                 );
             } else if (order.qrCode) {
                 lines.push(`Pix copia e cola: ${order.qrCode}`);
                 if (order.ticketUrl) lines.push(`Link do pagamento: ${order.ticketUrl}`);
             } else {
                 lines.push("O Pix está sendo gerado. Consulte novamente com:");
-                lines.push(`${prefix}vip global status ${order.id}`);
+                lines.push(`${prefix}vipg status ${order.id}`);
             }
             return message.reply({ text: lines.filter(Boolean).join("\n") });
         } catch (error) {
@@ -178,9 +198,11 @@ async function executeGlobalVip(message, args) {
     }
 
     if (action === "paguei" || action === "informarpagamento") {
-        const orderId = String(args[1] || "").trim();
+        const orderId = String(args[1] || data.orders.find(order =>
+            order.paymentProvider === "manual" && order.status === "awaiting_payment"
+        )?.id || "").trim();
         if (!orderId) {
-            return message.reply({ text: `❌ Uso: ${prefix}vip global paguei <ID-do-pedido>` });
+            return message.reply({ text: `❌ Uso: ${prefix}vipg paguei [ID-do-pedido]` });
         }
         try {
             globalVipService.reportPayment(central.id, orderId);
@@ -207,8 +229,12 @@ async function executeGlobalVip(message, args) {
         }
     }
 
+    if (action && resolveGlobalPlan(data.plans, action)) {
+        return executeGlobalVip(message, ["comprar", action]);
+    }
+
     return message.reply({
-        text: `❌ Ação inválida. Use ${prefix}vip global planos, comprar, status, paguei, retry ou email.`
+        text: `❌ Ação inválida. Use ${prefix}vipg, comprar, status, paguei, retry ou email.`
     });
 }
 
@@ -219,11 +245,11 @@ module.exports = {
     description: `Consulta o VIP local deste grupo e o VIPG global da Conta Central.
 
 Use {prefix}vip ajuda para abrir o tutorial.
-Use {prefix}vip global planos para consultar o VIPG global.
+Use {prefix}vipg para consultar os planos VIPG ou {prefix}vipg <1|2|3|ID> para contratar.
 Use {prefix}vip comprar <oferta> para comprar VIP local com SatCoins.
 
 O bot não envia avisos automáticos quando o VIP termina. Acompanhe a expiração e renove por conta própria, assim como os prazos de pagamento. Esquecer de renovar não gera multa ou penalidade; apenas os benefícios VIP definidos em cada lugar deixam de valer.`,
-    usage: "{prefix}vip [ajuda|global|comprar|pedido] [ação|id]",
+    usage: "{prefix}vip [ajuda|planos|comprar|pedido] [ação|id]",
 
     async execute(message) {
         const args = String(message.text || "").trim().split(/\s+/).slice(1);
@@ -231,6 +257,9 @@ O bot não envia avisos automáticos quando o VIP termina. Acompanhe a expiraç�
         if (message.command === "vipg" || action === "global") {
             const globalArgs = message.command === "vipg" ? args : args.slice(1);
             return executeGlobalVip(message, globalArgs);
+        }
+        if (["planos", "lista"].includes(action)) {
+            return executeGlobalVip(message, ["planos"]);
         }
         if (["ajuda", "help", "tutorial"].includes(action)) {
             return message.reply({ text: tutorialLines(message.prefix || "!").join("\n") });

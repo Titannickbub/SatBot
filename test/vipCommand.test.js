@@ -4,6 +4,7 @@ const test = require("node:test");
 
 test("VIP command explains global, local, and rental access paths", async () => {
     const commandPath = require.resolve("../commands/contas/exibir/vip");
+    let selectedPlanId = "";
     const dependencyMocks = new Map([
         [require.resolve("../functions/economy"), {
             getScope: () => ({ type: "grupo" }),
@@ -42,14 +43,15 @@ test("VIP command explains global, local, and rental access paths", async () => 
                 }],
                 orders: []
             }),
-            createOrder: async () => ({
-                id: "GVIP-O000001",
-                planName: "30 dias",
-                priceCents: 500,
-                paymentProvider: "manual",
-                manualPixKey: "pix@example.com",
-                manualInstructions: "Envie o comprovante."
-            }),
+            createOrder: async ({ planId }) => {
+                selectedPlanId = planId;
+                return {
+                    id: "GVIP-O000001",
+                    planName: "30 dias",
+                    priceCents: 500,
+                    paymentProvider: "manual"
+                };
+            },
             reportPayment: () => true,
             retryPayment: async () => ({ id: "GVIP-O000001", qrCode: "pix-code" })
         }],
@@ -106,7 +108,7 @@ test("VIP command explains global, local, and rental access paths", async () => 
 
         assert.match(replyText, /Mercado Local/);
         assert.match(replyText, /!vip comprar <id>/);
-        assert.match(replyText, /!vip global planos/);
+        assert.match(replyText, /!vipg/);
         assert.match(replyText, /!alugar status/);
         assert.doesNotMatch(replyText, /https?:\/\//);
         assert.match(replyText, /não envia avisos automáticos/);
@@ -129,7 +131,8 @@ test("VIP command explains global, local, and rental access paths", async () => 
         });
 
         assert.match(replyText, /GVIP-P000001/);
-        assert.match(replyText, /!vip global comprar <ID-do-plano>/);
+        assert.match(replyText, /1\. 30 dias — GVIP-P000001\n  Valor: R\$ 5,00\n  Duração: 1 dia/);
+        assert.match(replyText, /!vipg comprar <1\|2\|3\|ID>/);
 
         await command.execute({
             platform: "whatsapp",
@@ -148,7 +151,25 @@ test("VIP command explains global, local, and rental access paths", async () => 
         });
 
         assert.match(replyText, /Pedido VIP Global GVIP-O000001 criado/);
-        assert.match(replyText, /Chave Pix: pix@example\.com/);
+        assert.match(replyText, /Aguarde o SU enviar a chave Pix pelo painel/);
+
+        await command.execute({
+            platform: "whatsapp",
+            userId: "user-1",
+            text: "!vipg 1",
+            prefix: "!",
+            command: "vipg",
+            functions: {
+                centralAccounts: {
+                    findByPlatform: () => ({ id: "central-1" })
+                }
+            },
+            reply: async ({ text }) => {
+                replyText = text;
+            }
+        });
+        assert.equal(selectedPlanId, "GVIP-P000001");
+        assert.match(replyText, /Pedido VIP Global GVIP-O000001 criado/);
     } finally {
         for (const [filename, cached] of originalCache) {
             if (cached) require.cache[filename] = cached;

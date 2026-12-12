@@ -95,6 +95,8 @@ test("Telegram economy store escapes angle-bracket command placeholders in HTML"
     assert.equal(response.parse_mode, "HTML");
     assert.match(response.text, /monocromos &lt;quantidade&gt;/);
     assert.doesNotMatch(response.text, /monocromos <quantidade>/);
+    assert.match(response.text, /\nPreço:/);
+    assert.match(response.text, /\nRaridade:/);
 });
 
 test("specialized searches spend monochromes first and preserve them when SatCoins are insufficient", async t => {

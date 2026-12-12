@@ -189,6 +189,25 @@ function createGlobalVipService({
         });
     }
 
+    function sendManualPix(orderId, pixKey, actorId) {
+        const key = String(pixKey || "").trim().replace(/\s+/g, " ");
+        if (!key || key.length > 250) {
+            throw new Error("Informe uma chave Pix válida, com até 250 caracteres.");
+        }
+        return updateOrder(orderId, order => {
+            if (order.paymentProvider !== "manual" || order.status !== "pending") {
+                throw new Error("A chave Pix só pode ser enviada para pedidos manuais que aguardam o SU.");
+            }
+            const now = Date.now();
+            order.status = "awaiting_payment";
+            order.manualPixKey = key;
+            order.manualPixSentAt = now;
+            order.manualPixSentBy = String(actorId || "");
+            order.paymentExpiresAt = now + PAYMENT_WINDOW_MS;
+            return order;
+        });
+    }
+
     function getPaymentMode() {
         return paymentGateway.isAutomaticEnabled() ? "mercado_pago" : "manual";
     }
@@ -219,6 +238,7 @@ function createGlobalVipService({
                     createdAt: order.createdAt,
                     paymentExpiresAt: order.paymentExpiresAt,
                     paymentReportedAt: order.paymentReportedAt,
+                    manualPixSentAt: order.manualPixSentAt,
                     qrCode: order.qrCode,
                     ticketUrl: order.ticketUrl,
                     manualPixKey: order.manualPixKey,
@@ -326,14 +346,12 @@ function createGlobalVipService({
             if (!payerEmail) {
                 throw new Error("Informe seu e-mail para gerar o Pix do Mercado Pago.");
             }
-        } else if (!store.payment.pixKey) {
-            throw new Error("O pagamento manual ainda não está configurado. Fale com a equipe do SatBot.");
         }
 
         const createdOrder = updateStore(currentStore => {
             if (currentStore.orders.some(order =>
                 orderBelongsToAccount(order.centralId, central) &&
-                ["creating_payment", "payment_error", "awaiting_payment"].includes(order.status))) {
+                ["pending", "creating_payment", "payment_error", "awaiting_payment"].includes(order.status))) {
                 throw new Error("Você já possui um pedido de VIP global aguardando pagamento.");
             }
             const now = Date.now();
@@ -347,9 +365,9 @@ function createGlobalVipService({
                 permanent: plan.permanent === true,
                 durationMs: plan.permanent ? 0 : plan.durationMs,
                 paymentProvider: mode,
-                status: mode === "mercado_pago" ? "creating_payment" : "awaiting_payment",
+                status: mode === "mercado_pago" ? "creating_payment" : "pending",
                 createdAt: now,
-                paymentExpiresAt: now + PAYMENT_WINDOW_MS,
+                paymentExpiresAt: mode === "mercado_pago" ? now + PAYMENT_WINDOW_MS : null,
                 paymentReportedAt: null,
                 decidedAt: null,
                 decidedBy: null,
@@ -360,7 +378,7 @@ function createGlobalVipService({
                 paymentId: null,
                 qrCode: null,
                 ticketUrl: null,
-                manualPixKey: mode === "manual" ? currentStore.payment.pixKey : null,
+                manualPixKey: null,
                 manualInstructions: mode === "manual" ? currentStore.payment.instructions : null
             };
             currentStore.orders.push(order);
@@ -460,14 +478,14 @@ function createGlobalVipService({
 
     async function rejectOrder(orderId, actorId) {
         const order = readStore().orders.find(item => item.id === orderId);
-        if (!order || !["creating_payment", "payment_error", "awaiting_payment"].includes(order.status)) {
+        if (!order || !["pending", "creating_payment", "payment_error", "awaiting_payment"].includes(order.status)) {
             throw new Error("Esse pedido não pode ser recusado.");
         }
         if (order.paymentProvider === "mercado_pago" && order.paymentId) {
             await paymentGateway.cancelPayment(order.paymentId);
         }
         return updateOrder(orderId, current => {
-            if (!["creating_payment", "payment_error", "awaiting_payment"].includes(current.status)) {
+            if (!["pending", "creating_payment", "payment_error", "awaiting_payment"].includes(current.status)) {
                 throw new Error("O status do pedido mudou. Atualize a página e tente novamente.");
             }
             current.status = "rejected";
@@ -676,6 +694,7 @@ function createGlobalVipService({
         editPlan,
         archivePlan,
         setManualPayment,
+        sendManualPix,
         getUserData,
         getAdminData,
         createOrder,

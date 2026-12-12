@@ -45,9 +45,12 @@ O bot lista resets de atividades e batalhas RPG, além de itens de proteção co
         }
 
         const items = economy.getStoreItems();
-        const itemLines = items.map(item =>
-            `${ITEM_EMOJIS[item.key] || "🔹"} ${item.position}. ${item.name} — ${economy.formatMoney(item.price)} · ${RARITY_LABELS[item.rarity] || "Item"}`
-        );
+        const itemLines = items.flatMap((item, index) => [
+            `${ITEM_EMOJIS[item.key] || "🔹"} ${item.position}. ${item.name}`,
+            `Preço: ${economy.formatMoney(item.price)}`,
+            `Raridade: ${RARITY_LABELS[item.rarity] || "Item"}`,
+            ...(index < items.length - 1 ? [""] : [])
+        ]);
         const prefix = message.prefix || "!";
         const purchaseInstructions = [
             "⏳ Resets só podem ser comprados quando o limite correspondente acabar.",
@@ -66,7 +69,7 @@ O bot lista resets de atividades e batalhas RPG, além de itens de proteção co
                     description: [
                         "Use satcoins para comprar resets e itens nesta comunidade.",
                         "",
-                        ...itemLines.map(line => `**${line}**`)
+                        ...itemLines.map(line => line ? `**${line}**` : "")
                     ].join("\n"),
                     fields: [
                         {
@@ -93,7 +96,9 @@ O bot lista resets de atividades e batalhas RPG, além de itens de proteção co
             "━━━━━━━━━━━━━━━━━━━━━━",
             "",
             message.platform === "telegram" ? "✨ <b>Itens disponíveis</b>" : "*✨ Itens disponíveis*",
-            ...itemLines.map(line => message.platform === "telegram" ? escapeHtml(line) : `*${escapeMarkdown(line)}*`),
+            ...itemLines.map(line => line
+                ? message.platform === "telegram" ? escapeHtml(line) : `*${escapeMarkdown(line)}*`
+                : ""),
             "",
             message.platform === "telegram" ? "🧾 <b>COMO COMPRAR</b>" : "*🧾 COMO COMPRAR*",
             message.platform === "telegram"

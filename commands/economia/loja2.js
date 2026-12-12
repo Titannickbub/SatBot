@@ -45,7 +45,12 @@ No Discord e no Telegram, selecione um item e confirme o pedido; os comandos de 
                 lines.push("", `_${escapeMarkdown(category)}_`);
                 for (const item of items) {
                     const quantity = item.quantity === null ? "∞" : `📦 ${item.quantity}`;
-                    lines.push(`🏷️ ID ${item.id}. *${escapeMarkdown(item.name)}* — ${economy.formatMoney(item.price)} | ${quantity}`);
+                    lines.push(
+                        `🏷️ ID ${item.id}. *${escapeMarkdown(item.name)}*`,
+                        `Preço: ${economy.formatMoney(item.price)}`,
+                        `Quantidade: ${quantity}`,
+                        ""
+                    );
                 }
             }
         }
@@ -75,9 +80,12 @@ No Discord e no Telegram, selecione um item e confirme o pedido; os comandos de 
                         "**✨ ITENS DISPONÍVEIS**",
                         ...groupedItems.flatMap(([category, items]) => [
                             `_${category}_`,
-                            ...items.map(item =>
-                                `🏷️ ID ${item.id}. **${item.name}** — ${economy.formatMoney(item.price)} | ${item.quantity === null ? "∞" : `📦 ${item.quantity}`}`
-                            )
+                            ...items.flatMap(item => [
+                                `🏷️ ID ${item.id}. **${item.name}**`,
+                                `Preço: ${economy.formatMoney(item.price)}`,
+                                `Quantidade: ${item.quantity === null ? "∞" : `📦 ${item.quantity}`}`,
+                                ""
+                            ])
                         ]),
                         ...(store.items.length === 0 ? ["A loja ainda não tem itens cadastrados."] : []),
                         "",
@@ -108,9 +116,12 @@ No Discord e no Telegram, selecione um item e confirme o pedido; os comandos de 
             const htmlItems = groupedItems.flatMap(([category, items]) => [
                 "",
                 `<i>${escapeHtml(category)}</i>`,
-                ...items.map(item =>
-                    `🏷️ ID ${item.id}. <b>${escapeHtml(item.name)}</b> — ${escapeHtml(economy.formatMoney(item.price))} | ${item.quantity === null ? "∞" : `📦 ${item.quantity}`}`
-                )
+                ...items.flatMap(item => [
+                    `🏷️ ID ${item.id}. <b>${escapeHtml(item.name)}</b>`,
+                    `Preço: ${escapeHtml(economy.formatMoney(item.price))}`,
+                    `Quantidade: ${item.quantity === null ? "∞" : `📦 ${item.quantity}`}`,
+                    ""
+                ])
             ]);
             return message.reply({
                 text: [

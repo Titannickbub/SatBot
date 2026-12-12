@@ -112,6 +112,7 @@ test("the Discord Mercado Local lists and buys VIP local offers", async () => {
 
         const storeResponse = await loja2Command.execute(message);
         assert.match(storeResponse.embed.description, /VIP local · 1 dia/);
+        assert.match(storeResponse.embed.description, /VIP local · 1 dia\*\*\nPreço:/);
         assert.match(storeResponse.embed.description, /700\.00/);
         assert.ok(storeResponse.components.some(row =>
             row.components.some(menu => menu.toJSON().options

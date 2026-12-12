@@ -10072,6 +10072,15 @@ function start(options = {}) {
             result = { plan: globalVipService.editPlan(payload?.id, payload) };
           } else if (action === "plan.archive") {
             result = { plan: globalVipService.archivePlan(payload?.id) };
+          } else if (action === "order.send-pix") {
+            result = {
+              order: globalVipService.sendManualPix(
+                payload?.id,
+                payload?.pixKey,
+                platformAccount.platformId
+              ),
+              message: "Chave Pix enviada ao pedido."
+            };
           } else if (action === "order.approve") {
             result = { order: await globalVipService.approveManualOrder(payload?.id, platformAccount.platformId) };
           } else if (action === "order.reject") {
