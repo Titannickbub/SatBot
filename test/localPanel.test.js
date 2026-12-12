@@ -66,6 +66,21 @@ test("local VIP admin exposes global-follow and WhatsApp sticker settings", () =
     }
   });
 
+  test("local VIP panel link is available to authorized platform admins", () => {
+    assert.equal(webServer.canManageLocalVipPanel({
+      canManage: true,
+      adminPermissions: []
+    }), true);
+    assert.equal(webServer.canManageLocalVipPanel({
+      canManage: false,
+      adminPermissions: [{ key: "manageRoles", allowed: true }]
+    }), true);
+    assert.equal(webServer.canManageLocalVipPanel({
+      canManage: false,
+      adminPermissions: [{ key: "manageRoles", allowed: false }]
+    }), false);
+  });
+
   assert.match(html, /name="followGlobalVip" type="checkbox" checked/);
   assert.match(html, /name="stickerDescription" maxlength="500"[^>]*>Descrição do grupo/);
   assert.match(html, /name="customStickerTagVipOnly" type="checkbox" checked/);

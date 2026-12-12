@@ -6395,6 +6395,13 @@ function renderCommunityVipAdmin(data) {
   </script></body></html>`;
 }
 
+function canManageLocalVipPanel(permissionSnapshot) {
+  return Boolean(permissionSnapshot?.canManage ||
+    permissionSnapshot?.adminPermissions?.some(item =>
+      ["manageGroup", "manageRoles"].includes(item.key) && item.allowed
+    ));
+}
+
 function renderGroupAdmin(data, pageMode = "overview") {
   const groupType = data.platform === "discord" ? "Servidor" : "Grupo";
   const warningRows = data.moderation.entries.map(item =>
@@ -6534,9 +6541,7 @@ function renderGroupAdmin(data, pageMode = "overview") {
     ["◷", "Agendamentos", "Programe mensagens recorrentes ou futuras.", `/painel-agendamentos?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}`],
     ["◉", "Monitores", "Configure avisos de clima, café e cotações.", `/painel-monitores?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}`]
   ];
-  const canManageLocalVip = data.permissionSnapshot.adminPermissions.some(item =>
-    ["manageGroup", "manageRoles"].includes(item.key) && item.allowed
-  );
+  const canManageLocalVip = canManageLocalVipPanel(data.permissionSnapshot);
   if (canManageLocalVip) {
     adminQuickLinks.push([
       "♛",
@@ -12951,17 +12956,14 @@ function start(options = {}) {
         let notice;
         let items;
         if (shop === "market") {
-          const store = economy.getCommunityStore(message);
+          const store = economy.getCommunityMarket(message);
           if (!store) {
             sendJson(response, 503, { error: "O Mercado Local está indisponível neste grupo ou servidor." });
             return;
           }
           title = store.title;
           notice = store.notice;
-          items = [
-            ...store.items,
-            ...economy.getCommunityVipMarketItems(message)
-          ].map(formatItem);
+          items = store.items.map(formatItem);
         } else {
           title = "Loja do Bot";
           notice = "Resets só podem ser comprados quando o limite diário da atividade acabar.";
@@ -13526,9 +13528,8 @@ function start(options = {}) {
           pageData.items = economy.getStoreItems();
           html = renderShopCatalog(pageData, shopType);
         } else {
-          pageData.store = economy.getCommunityStore(message);
+          pageData.store = economy.getCommunityMarket(message);
           if (!pageData.store) throw new Error("Mercado Local indisponível para este grupo ou servidor.");
-          pageData.store.items.push(...economy.getCommunityVipMarketItems(message));
           html = renderShopCatalog(pageData, shopType);
         }
         response.writeHead(200, {
@@ -13867,4 +13868,4 @@ function start(options = {}) {
   return server;
 }
 
-module.exports = { start, readProfile, renderProfile, readRanking, readActivityRanking, renderRanking, renderChangelog, renderLocalAccount, renderLocalBank, renderEconomyTasks, renderSignalSearch, renderCosmeticsStore, renderShopCatalog, renderGroupAdmin, renderCommunityVipAdmin, renderEconomyAdmin, renderAntilinkAdmin, renderAntipalavrasAdmin, renderAntimediaAdmin, renderAntiraidAdmin, renderBlockcmdAdmin, renderWelcomeAdmin, renderAutomationAdmin, renderRpSystemAdmin, renderSchedulesAdmin, renderMonitorsAdmin, canManagePlatformGroup };
+module.exports = { start, readProfile, renderProfile, readRanking, readActivityRanking, renderRanking, renderChangelog, renderLocalAccount, renderLocalBank, renderEconomyTasks, renderSignalSearch, renderCosmeticsStore, renderShopCatalog, renderGroupAdmin, renderCommunityVipAdmin, renderEconomyAdmin, renderAntilinkAdmin, renderAntipalavrasAdmin, renderAntimediaAdmin, renderAntiraidAdmin, renderBlockcmdAdmin, renderWelcomeAdmin, renderAutomationAdmin, renderRpSystemAdmin, renderSchedulesAdmin, renderMonitorsAdmin, canManagePlatformGroup, canManageLocalVipPanel };

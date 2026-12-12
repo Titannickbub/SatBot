@@ -2401,6 +2401,18 @@ function getCommunityStore(message) {
     };
 }
 
+function getCommunityMarket(message) {
+    const store = getCommunityStore(message);
+    if (!store) return null;
+    return {
+        ...store,
+        items: [
+            ...store.items,
+            ...getCommunityVipMarketItems(message)
+        ]
+    };
+}
+
 function getLocalSignalSearch(message) {
     const scope = getScope(message);
     if (!scope) return null;
@@ -3897,6 +3909,7 @@ module.exports = {
     updateLocalSignalSearch,
     updateLocalSignalSearchDraft,
     getCommunityStore,
+    getCommunityMarket,
     getCommunityVip,
     getCommunityVipMarketItems,
     isCommunityVipActive,

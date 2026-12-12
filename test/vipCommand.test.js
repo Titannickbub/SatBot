@@ -53,10 +53,6 @@ test("VIP command explains global, local, and rental access paths", async () => 
             reportPayment: () => true,
             retryPayment: async () => ({ id: "GVIP-O000001", qrCode: "pix-code" })
         }],
-        [require.resolve("../functions/webLinks"), {
-            vipGlobal: () => "https://satbot.example/vip-global",
-            dashboard: () => "https://satbot.example/dashboard"
-        }]
     ]);
     const originalCache = new Map(
         [...dependencyMocks.keys(), commandPath].map(filename => [filename, require.cache[filename]])
@@ -89,12 +85,32 @@ test("VIP command explains global, local, and rental access paths", async () => 
             }
         });
 
-        assert.match(replyText, /Página direta: https:\/\/satbot\.example\/vip-global/);
-        assert.match(replyText, /!dashboard/);
+        assert.match(replyText, /!vip ajuda/);
+        assert.doesNotMatch(replyText, /Loja VIP local/);
+
+        await command.execute({
+            platform: "whatsapp",
+            userId: "user-1",
+            text: "!vip ajuda",
+            prefix: "!",
+            command: "vip",
+            functions: {
+                centralAccounts: {
+                    findByPlatform: () => ({ id: "central-1" })
+                }
+            },
+            reply: async ({ text }) => {
+                replyText = text;
+            }
+        });
+
+        assert.match(replyText, /Mercado Local/);
         assert.match(replyText, /!vip comprar <id>/);
-        assert.match(replyText, /!vip pedido <id>/);
+        assert.match(replyText, /!vip global planos/);
         assert.match(replyText, /!alugar status/);
-        assert.match(replyText, /diferente do VIP/);
+        assert.doesNotMatch(replyText, /https?:\/\//);
+        assert.match(replyText, /não envia avisos automáticos/);
+        assert.match(replyText, /não gera multa ou penalidade/);
 
         await command.execute({
             platform: "whatsapp",

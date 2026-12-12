@@ -1,7 +1,6 @@
 const vipHelper = require("../../../functions/vipHelper");
 const economy = require("../../../functions/economy");
 const communityVip = require("../../../functions/communityVip");
-const webLinks = require("../../../functions/webLinks");
 const globalVipService = require("../../../functions/globalVipService");
 
 function localVipStatus(message, userId) {
@@ -15,51 +14,38 @@ function localVipStatus(message, userId) {
     }
     return "Ativo via VIPG global";
 }
-function offerLines(vip) {
-    const lines = [];
-    if (vip.shopOffers.length) {
-        lines.push("🪙 *Loja VIP local (SatCoins):*");
-        for (const offer of vip.shopOffers) {
-            lines.push(`• #${offer.id} — ${vipHelper.formatDurationText(offer.durationMs)} — ${economy.formatMoney(offer.price)}`);
-        }
-
-    }
-    if (vip.manualOffers.length) {
-        lines.push("🧾 *Pedidos VIP locais:*");
-        for (const offer of vip.manualOffers) {
-            lines.push(`• #${offer.id} — ${vipHelper.formatDurationText(offer.durationMs)} — R$ ${(offer.priceCents / 100).toFixed(2).replace(".", ",")}`);
-        }
-    }
-    return lines;
-}
-
-function accessLines(prefix) {
-    const vipGlobalUrl = webLinks.vipGlobal();
-    const dashboardUrl = webLinks.dashboard();
+function tutorialLines(prefix) {
     const lines = [
+        "📘 *Tutorial do VIP*",
         "",
-        "🌐 *VIP Global da Conta Central*",
-        "• Vale nas plataformas vinculadas à mesma Conta Central.",
-        "• Planos temporários ou permanentes podem ser pagos por Mercado Pago/Pix ou confirmados manualmente."
+        "1️⃣ *Status*",
+        `• Consulte seu status: ${prefix}vip`,
+        "",
+        "2️⃣ *VIP local*",
+        "• É um benefício somente deste grupo ou servidor.",
+        "• As ofertas ficam junto dos outros produtos no Mercado Local.",
+        "• Para comprar por SatCoins, use o ID exibido no Mercado Local:",
+        `  ${prefix}vip comprar <id>`,
+        `• Para criar um pedido manual em reais: ${prefix}vip pedido <id>`
     ];
-    if (vipGlobalUrl) lines.push(`• Página direta: ${vipGlobalUrl}`);
-    if (dashboardUrl) {
-        lines.push(`• Sem o link direto, use ${prefix}dashboard e abra “Ver planos VIP Global”.`);
-    } else {
-        lines.push(`• Use ${prefix}dashboard para receber o link do painel e abrir “Ver planos VIP Global”.`);
-    }
     lines.push(
-        `• Comandos: ${prefix}vip global planos`,
-        `• Contratar: ${prefix}vip global comprar <ID-do-plano>`
+        "",
+        "⚠️ *Renovação e vencimento*",
+        "• O bot não envia avisos automáticos quando o VIP termina.",
+        "• Acompanhe a expiração e renove por conta própria, assim como os prazos de pagamento.",
+        "• Esquecer de renovar não gera multa ou penalidade; apenas os benefícios VIP definidos em cada lugar deixam de valer."
     );
     lines.push(
         "",
-        "🏠 *VIP local*",
-        "• Vale somente neste grupo ou servidor.",
-        `• Comprar por SatCoins: ${prefix}vip comprar <id>`,
-        `• Criar pedido manual em reais: ${prefix}vip pedido <id>`,
+        "3️⃣ *VIP Global da Conta Central*",
+        "• Vale nas plataformas vinculadas à mesma Conta Central.",
+        `• Consulte os planos: ${prefix}vip global planos`,
+        `• Contrate: ${prefix}vip global comprar <ID-do-plano>`,
+        `• Consulte pedidos: ${prefix}vip global status [ID-do-pedido]`
+    );
+    lines.push(
         "",
-        "♧ *Assinatura/aluguel do bot*",
+        "4️⃣ *Assinatura/aluguel do bot*",
         "• É diferente do VIP: libera o uso do bot no grupo ou servidor.",
         `• Ver planos: ${prefix}alugar`,
         `• Consultar assinatura ou pedido: ${prefix}alugar status`
@@ -232,11 +218,12 @@ module.exports = {
     category: "contas/exibir",
     description: `Consulta o VIP local deste grupo e o VIPG global da Conta Central.
 
+Use {prefix}vip ajuda para abrir o tutorial.
 Use {prefix}vip global planos para consultar o VIPG global.
-Use {prefix}vip global comprar <plano> para contratar.
 Use {prefix}vip comprar <oferta> para comprar VIP local com SatCoins.
-Use {prefix}vip pedido <oferta> para criar um pedido manual de VIP local.`,
-    usage: "{prefix}vip [global|comprar|pedido] [ação|id]",
+
+O bot não envia avisos automáticos quando o VIP termina. Acompanhe a expiração e renove por conta própria, assim como os prazos de pagamento. Esquecer de renovar não gera multa ou penalidade; apenas os benefícios VIP definidos em cada lugar deixam de valer.`,
+    usage: "{prefix}vip [ajuda|global|comprar|pedido] [ação|id]",
 
     async execute(message) {
         const args = String(message.text || "").trim().split(/\s+/).slice(1);
@@ -244,6 +231,9 @@ Use {prefix}vip pedido <oferta> para criar um pedido manual de VIP local.`,
         if (message.command === "vipg" || action === "global") {
             const globalArgs = message.command === "vipg" ? args : args.slice(1);
             return executeGlobalVip(message, globalArgs);
+        }
+        if (["ajuda", "help", "tutorial"].includes(action)) {
+            return message.reply({ text: tutorialLines(message.prefix || "!").join("\n") });
         }
         const local = economy.getCommunityVip(message);
 
@@ -300,15 +290,7 @@ Use {prefix}vip pedido <oferta> para criar um pedido manual de VIP local.`,
         if (central && globalStatus.expiresAt) {
             lines.push(`Expiração VIPG: ${vipHelper.formatDateTimeDetailed(globalStatus.expiresAt)}`);
         }
-        if (local) lines.push("", ...offerLines(local));
-        if (economy.getScope(message)) {
-            const ownOrders = (economy.getCommunityVipOrders(message, "pending") || [])
-                .filter(order => String(order.userId) === String(message.userId));
-            if (ownOrders.length) {
-                lines.push("", `🕒 Pedidos pendentes: ${ownOrders.map(order => `#${order.id}`).join(", ")}`);
-            }
-        }
-        lines.push(...accessLines(message.prefix || "!"));
+        lines.push("", `Use ${message.prefix || "!"}vip ajuda para ver o tutorial e os comandos.`);
         return message.reply({ text: lines.join("\n") });
     }
 };

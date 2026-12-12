@@ -31,11 +31,11 @@ Círculos de perfil usam IDs a partir de 4000 ou "circulo <cor>"; efeitos usam I
     usage: "{prefix}comprar [texto]",
 
     async beginPurchase(interaction, itemKey) {
-        const item = getStoreItem(itemKey);
         const isTelegram = Boolean(interaction.callbackQuery);
         const message = isTelegram
             ? createTelegramPurchaseMessage(interaction)
             : createDiscordPurchaseMessage(interaction);
+        const item = getStoreItem(itemKey);
 
         if (!item) {
             return isTelegram
@@ -104,8 +104,8 @@ Círculos de perfil usam IDs a partir de 4000 ou "circulo <cor>"; efeitos usam I
                 ? interaction.answerCbQuery("A loja só funciona em grupos ou servidores.", { show_alert: true })
                 : interaction.reply({ content: "❌ A loja só funciona em grupos ou servidores.", ephemeral: true });
         }
-        const store = economy.getCommunityStore(message);
-        const item = store?.items.find(candidate => candidate.id === Number(itemId));
+        const store = economy.getCommunityMarket(message);
+        const item = store?.items.find(candidate => String(candidate.id) === String(itemId));
 
         if (!item) {
             return isTelegram
@@ -125,14 +125,17 @@ Círculos de perfil usam IDs a partir de 4000 ou "circulo <cor>"; efeitos usam I
 
         const ownerId = String(message.userId);
         const priceCode = item.price.toString(36);
+        const isVipOffer = Boolean(item.vipOfferId);
         const confirmation = [
-            "🛍️ Confirmar pedido da loja local",
+            isVipOffer ? "👑 Confirmar compra do VIP local" : "🛍️ Confirmar pedido da loja local",
             `👤 Comprador: ${getPurchaseBuyer(message)}`,
             `📦 Item: ${item.name}`,
             `💰 Valor: ${economy.formatMoney(item.price)}`,
             item.quantity === null ? "Estoque: infinito" : `Estoque disponível: ${item.quantity}`,
             "",
-            "O pedido será enviado para entrega manual após a confirmação."
+            isVipOffer
+                ? "O VIP local será ativado automaticamente após a confirmação."
+                : "O pedido será enviado para entrega manual após a confirmação."
         ].join("\n");
 
         if (isTelegram) {
@@ -141,7 +144,7 @@ Círculos de perfil usam IDs a partir de 4000 ou "circulo <cor>"; efeitos usam I
                 reply_markup: {
                     inline_keyboard: [[
                         {
-                            text: "✅ Confirmar pedido",
+                            text: isVipOffer ? "✅ Confirmar compra" : "✅ Confirmar pedido",
                             callback_data: `comprar:tc:${ownerId}:${item.id}:${priceCode}`
                         },
                         {
@@ -157,7 +160,7 @@ Círculos de perfil usam IDs a partir de 4000 ou "circulo <cor>"; efeitos usam I
         const row = new ActionRowBuilder().addComponents(
             new ButtonBuilder()
                 .setCustomId(`comprar:discord:community:confirm:${ownerId}:${item.id}:${priceCode}`)
-                .setLabel("Confirmar pedido")
+                .setLabel(isVipOffer ? "Confirmar compra" : "Confirmar pedido")
                 .setStyle(ButtonStyle.Success),
             new ButtonBuilder()
                 .setCustomId(`comprar:discord:community:cancel:${ownerId}:${item.id}`)
@@ -378,8 +381,8 @@ Círculos de perfil usam IDs a partir de 4000 ou "circulo <cor>"; efeitos usam I
                     : interaction.update({ content: "❌ Ação inválida.", components: [] });
             }
 
-            const store = economy.getCommunityStore(message);
-            const item = store?.items.find(candidate => candidate.id === Number(itemId));
+            const store = economy.getCommunityMarket(message);
+            const item = store?.items.find(candidate => String(candidate.id) === String(itemId));
             if (!item) {
                 return isTelegram
                     ? editTelegramPurchase(interaction, "❌ Esse item não está mais disponível. Consulte a loja novamente.")
@@ -398,10 +401,14 @@ Círculos de perfil usam IDs a partir de 4000 ou "circulo <cor>"; efeitos usam I
                     : interaction.update({ content: text, components: [] });
             }
 
-            const result = economy.buyCommunityStoreItem(message, String(item.id));
-            const text = result.purchased
-                ? getCommunityOrderText(message, result)
-                : getCommunityErrorMessage(result, message);
+            const result = item.vipOfferId
+                ? economy.buyCommunityVipOffer(message, String(message.userId), item.vipOfferId)
+                : economy.buyCommunityStoreItem(message, String(item.id));
+            const text = item.vipOfferId
+                ? getVipPurchaseResultText(result, message)
+                : result.purchased
+                    ? getCommunityOrderText(message, result)
+                    : getCommunityErrorMessage(result, message);
             return isTelegram
                 ? editTelegramPurchase(interaction, text)
                 : interaction.update({ content: text, components: [] });
@@ -521,6 +528,27 @@ Círculos de perfil usam IDs a partir de 4000 ou "circulo <cor>"; efeitos usam I
             }
         }
 
+        const communityMarket = economy.getCommunityMarket(message);
+        const communityVipItem = resolveCommunityMarketSelection(communityMarket, selection);
+        const vipResult = communityVipItem?.vipOfferId
+            ? economy.buyCommunityVipOffer(message, String(message.userId), communityVipItem.vipOfferId)
+            : null;
+        if (vipResult) {
+            const text = getVipPurchaseResultText(vipResult, message);
+            if (!vipResult.purchased) return message.reply({ text });
+            if (message.platform === "discord") {
+                return message.reply({
+                    embed: {
+                        color: 0x2ECC71,
+                        title: "👑 VIP local adquirido",
+                        description: text,
+                        footer: { text: "Economia local deste servidor" }
+                    }
+                });
+            }
+            return message.reply({ text });
+        }
+
         const communityResult = economy.buyCommunityStoreItem(message, selection);
         if (communityResult.purchased) {
             return replyForCommunityOrder(message, communityResult);
@@ -560,6 +588,32 @@ Círculos de perfil usam IDs a partir de 4000 ou "circulo <cor>"; efeitos usam I
 
 function getStoreItem(itemKey) {
     return economy.getStoreItems().find(item => item.key === itemKey) || null;
+}
+
+function resolveCommunityMarketSelection(store, selection) {
+    const value = normalizeStoreSelection(selection);
+    return store?.items.find(item =>
+        String(item.id).toLowerCase() === value ||
+        normalizeStoreSelection(item.name) === value ||
+        normalizeStoreSelection(item.category) === "vip local" && value === "vip local"
+    ) || null;
+}
+
+function getVipPurchaseResultText(result, message) {
+    if (!result.purchased) {
+        if (result.reason === "insufficient_balance") {
+            return `❌ Saldo insuficiente. Você precisa de ${economy.formatMoney(result.offer.price)}.`;
+        }
+        if (result.reason === "already_permanent") {
+            return "❌ Você já possui VIP local permanente neste grupo ou servidor.";
+        }
+        return "❌ Essa oferta de VIP local não está mais disponível.";
+    }
+    return [
+        `✅ VIP local adquirido por ${require("../../functions/vipHelper").formatDurationText(result.offer.durationMs)}.`,
+        `Valor pago: ${economy.formatMoney(result.offer.price)}.`,
+        `Saldo atual: ${economy.formatMoney(result.balance)}`
+    ].join("\n");
 }
 
 function renderCosmeticPreview(type, key) {

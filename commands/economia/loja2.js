@@ -22,7 +22,7 @@ No Discord e no Telegram, selecione um item e confirme o pedido; os comandos de 
     usage: "{prefix}loja2",
 
     async execute(message) {
-        const store = economy.getCommunityStore(message);
+        const store = economy.getCommunityMarket(message);
         if (!store) {
             return message.reply({ text: "❌ A loja só funciona em grupos ou servidores." });
         }

@@ -53,6 +53,11 @@ function dashboard() {
     return baseUrl ? `${baseUrl}/dashboard` : null;
 }
 
+function localMarket(message) {
+    const scope = getScopeParams(message);
+    return scope ? buildUrl("/mercado-local", scope) : null;
+}
+
 function vipGlobal() {
     const baseUrl = getBaseUrl();
     return baseUrl ? `${baseUrl}/vip-global` : null;
@@ -78,6 +83,7 @@ async function replyWithLink(message, link, text = "") {
 module.exports = {
     getBaseUrl,
     dashboard,
+    localMarket,
     vipGlobal,
     profile,
     ranking,
