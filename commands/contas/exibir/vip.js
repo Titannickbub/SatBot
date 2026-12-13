@@ -2,6 +2,7 @@ const vipHelper = require("../../../functions/vipHelper");
 const economy = require("../../../functions/economy");
 const communityVip = require("../../../functions/communityVip");
 const globalVipService = require("../../../functions/globalVipService");
+const QRCode = require("qrcode");
 
 function localVipStatus(message, userId) {
     if (!economy.getScope(message)) return "Consulte em um grupo ou servidor para ver o VIP local.";
@@ -168,8 +169,27 @@ async function executeGlobalVip(message, args) {
                     `Consulte o andamento: ${prefix}vipg status ${order.id}`
                 );
             } else if (order.qrCode) {
-                lines.push(`Pix copia e cola: ${order.qrCode}`);
-                if (order.ticketUrl) lines.push(`Link do pagamento: ${order.ticketUrl}`);
+                const caption = [
+                    `💠 Pix automático · ${order.id}`,
+                    `Plano: ${order.planName}`,
+                    `Valor: R$ ${(order.priceCents / 100).toFixed(2).replace(".", ",")}`,
+                    ...(order.ticketUrl ? [`Link de pagamento: ${order.ticketUrl}`] : []),
+                    `Após pagar: ${prefix}vipg paguei ${order.id}`
+                ].join("\n");
+                if (typeof message.replyImg === "function") {
+                    const image = await QRCode.toBuffer(order.qrCode, {
+                        type: "png",
+                        width: 512,
+                        margin: 2,
+                        errorCorrectionLevel: "M"
+                    });
+                    return message.replyImg({
+                        image,
+                        caption,
+                        fileName: `vip-global-${order.id}.png`
+                    });
+                }
+                lines.push(caption);
             } else {
                 lines.push("O Pix está sendo gerado. Consulte novamente com:");
                 lines.push(`${prefix}vipg status ${order.id}`);

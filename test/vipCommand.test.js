@@ -5,6 +5,7 @@ const test = require("node:test");
 test("VIP command explains global, local, and rental access paths", async () => {
     const commandPath = require.resolve("../commands/contas/exibir/vip");
     let selectedPlanId = "";
+    let automaticReply = null;
     const dependencyMocks = new Map([
         [require.resolve("../functions/economy"), {
             getScope: () => ({ type: "grupo" }),
@@ -34,13 +35,22 @@ test("VIP command explains global, local, and rental access paths", async () => 
                     permanent: false,
                     remainingText: "0 minutos"
                 },
-                plans: [{
-                    id: "GVIP-P000001",
-                    name: "30 dias",
-                    priceCents: 500,
-                    durationMs: 2592000000,
-                    permanent: false
-                }],
+                plans: [
+                    {
+                        id: "GVIP-P000001",
+                        name: "30 dias",
+                        priceCents: 500,
+                        durationMs: 2592000000,
+                        permanent: false
+                    },
+                    {
+                        id: "GVIP-P000002",
+                        name: "90 dias",
+                        priceCents: 1200,
+                        durationMs: 7776000000,
+                        permanent: false
+                    }
+                ],
                 orders: []
             }),
             createOrder: async ({ planId }) => {
@@ -49,7 +59,10 @@ test("VIP command explains global, local, and rental access paths", async () => 
                     id: "GVIP-O000001",
                     planName: "30 dias",
                     priceCents: 500,
-                    paymentProvider: "manual"
+                    paymentProvider: planId === "GVIP-P000002" ? "mercado_pago" : "manual",
+                    ...(planId === "GVIP-P000002"
+                        ? { qrCode: "pix-automatic-code", ticketUrl: "https://pagamento.example/pedido" }
+                        : {})
                 };
             },
             reportPayment: () => true,
@@ -170,6 +183,29 @@ test("VIP command explains global, local, and rental access paths", async () => 
         });
         assert.equal(selectedPlanId, "GVIP-P000001");
         assert.match(replyText, /Pedido VIP Global GVIP-O000001 criado/);
+
+        await command.execute({
+            platform: "whatsapp",
+            userId: "user-1",
+            text: "!vipg 2",
+            prefix: "!",
+            command: "vipg",
+            functions: {
+                centralAccounts: {
+                    findByPlatform: () => ({ id: "central-1" })
+                }
+            },
+            replyImg: async payload => {
+                automaticReply = payload;
+            },
+            reply: async ({ text }) => {
+                replyText = text;
+            }
+        });
+        assert.equal(selectedPlanId, "GVIP-P000002");
+        assert.ok(Buffer.isBuffer(automaticReply.image));
+        assert.match(automaticReply.caption, /Link de pagamento: https:\/\/pagamento\.example\/pedido/);
+        assert.doesNotMatch(automaticReply.caption, /copia e cola/i);
     } finally {
         for (const [filename, cached] of originalCache) {
             if (cached) require.cache[filename] = cached;

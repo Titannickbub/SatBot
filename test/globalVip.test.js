@@ -262,7 +262,16 @@ test("global VIP dashboards render safe forms and valid browser scripts", () => 
         paymentMode: "manual",
         manualPaymentAvailable: true,
         email: "",
-        orders: []
+        orders: [{
+            id: "GVIP-O000001",
+            planName: "30 dias",
+            priceCents: 500,
+            paymentProvider: "mercado_pago",
+            status: "awaiting_payment",
+            createdAt: Date.now(),
+            qrCode: "pix-automatic-code",
+            ticketUrl: "https://pagamento.example/pedido"
+        }]
     });
     const admin = globalVipDashboard.renderAdmin({
         plans: [],
@@ -284,6 +293,9 @@ test("global VIP dashboards render safe forms and valid browser scripts", () => 
 
     assert.match(store, /&lt;VIP&gt;/);
     assert.match(store, /Assinar|Solicitar assinatura/);
+    assert.match(store, /data:image\/svg\+xml/);
+    assert.match(store, /Abrir link de pagamento/);
+    assert.doesNotMatch(store, /Pix copia e cola/);
     assert.match(admin, /Concessão e edição manual/);
     assert.match(admin, /\/api\/account\/su\/global-vip/);
     assert.match(admin, /Instruções do pagamento manual/);

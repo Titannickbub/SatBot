@@ -1,4 +1,5 @@
 const { injectBrowserDialogs } = require("./browserDialogs");
+const QRCode = require("qrcode");
 
 function escapeHtml(value) {
     return String(value ?? "")
@@ -16,6 +17,23 @@ function formatPrice(cents) {
 function formatDate(value) {
     const date = new Date(Number(value) || value);
     return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString("pt-BR");
+}
+
+function qrDataUrl(value) {
+    const qr = QRCode.create(String(value || ""), {
+        errorCorrectionLevel: "M"
+    });
+    const size = qr.modules.size;
+    const cells = [];
+    for (let row = 0; row < size; row++) {
+        for (let column = 0; column < size; column++) {
+            if (qr.modules.get(row, column)) {
+                cells.push(`<rect x="${column}" y="${row}" width="1" height="1"/>`);
+            }
+        }
+    }
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -2 ${size + 4} ${size + 4}" shape-rendering="crispEdges"><rect x="-2" y="-2" width="${size + 4}" height="${size + 4}" fill="#fff"/><g fill="#000">${cells.join("")}</g></svg>`;
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
 function durationLabel(plan) {
@@ -50,7 +68,7 @@ function pageStyles() {
       button,.button{min-height:40px;padding:10px 14px;border:1px solid #9e91ff66;border-radius:10px;background:#8877ff24;color:#e2deff;font-size:12px;font-weight:850;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:7px}
       button:hover,.button:hover{background:#8877ff3a}button:disabled{opacity:.5;cursor:wait}.primary{border-color:#eacb7f66;background:#eacb7f1a;color:#ffe4a8}.danger{border-color:#ff829166;background:#f65b6c1a;color:#ffc2c8}
       .actions{display:flex;flex-wrap:wrap;gap:8px}.status{display:inline-flex;padding:5px 9px;border:1px solid var(--line);border-radius:999px;color:#cbd3e5;font-size:11px}.status.pending{color:#ffd47d}.record-card header{display:flex;justify-content:space-between;gap:10px;align-items:center}.record-card strong{font-size:13px}
-      .pix-code{width:100%;min-height:92px;margin-top:10px;padding:10px;border:1px solid #39445d;border-radius:10px;background:#0d1320;color:#d9e8ff;font-size:11px;overflow-wrap:anywhere}
+      .qr{display:grid;place-items:center;margin:14px 0;padding:12px;border:1px solid var(--line);border-radius:14px;background:#fff}.qr img{display:block;width:min(230px,100%);height:auto}
       .notice,.error{padding:13px 15px;border:1px solid #f3c7683a;border-radius:12px;background:#f3c7680b;color:#e8d7a7;font-size:12px;line-height:1.6}.error{border-color:#ff829166;background:#f65b6c12;color:#ffabb5}
       .feedback{min-height:20px;color:#9cf0cf;font-size:12px;line-height:1.5}.feedback.error{color:#ff9caa}.empty{padding:18px;border:1px dashed #ffffff2a;border-radius:12px;color:var(--muted);text-align:center}.duration-field[hidden]{display:none}
       .vip-user-list{display:grid;gap:10px}.vip-user{padding:13px;border:1px solid var(--line);border-radius:12px;background:#ffffff04}.vip-user code{overflow-wrap:anywhere;color:#c9c1ff}.vip-user small{display:block;margin-top:5px;color:var(--muted)}
@@ -80,7 +98,7 @@ function renderStore(data, botName = "SatBot") {
         const open = ["pending", "creating_payment", "payment_error", "awaiting_payment"].includes(order.status);
         const paymentDetails = order.status === "awaiting_payment" &&
             order.paymentProvider === "mercado_pago" && order.qrCode
-            ? `<label>Pix copia e cola<textarea class="pix-code" readonly>${escapeHtml(order.qrCode)}</textarea></label><div class="actions"><button type="button" data-copy="${escapeHtml(order.id)}">Copiar Pix</button>${order.ticketUrl ? `<a class="button" href="${escapeHtml(order.ticketUrl)}" target="_blank" rel="noopener noreferrer">Abrir Mercado Pago</a>` : ""}</div>`
+            ? `<div class="qr"><img src="${qrDataUrl(order.qrCode)}" alt="QR Code Pix do pedido ${escapeHtml(order.id)}"></div><div class="actions">${order.ticketUrl ? `<a class="button primary" href="${escapeHtml(order.ticketUrl)}" target="_blank" rel="noopener noreferrer">Abrir link de pagamento</a>` : ""}</div>`
             : order.status === "pending"
                 ? `<p>Aguardando o SU enviar a chave Pix deste pedido.</p>`
                 : order.status === "awaiting_payment" &&
@@ -102,7 +120,6 @@ function renderStore(data, botName = "SatBot") {
       document.querySelectorAll(".buy-manual").forEach(button=>button.addEventListener("click",async()=>{if(!await showStyledConfirm("Criar um pedido de VIP Global com pagamento manual por Pix?"))return;button.disabled=true;feedback("Criando seu pedido...");try{await send("order.create",{planId:button.dataset.planId});location.reload()}catch(error){feedback(error.message,true);button.disabled=false}}));
       document.querySelectorAll("[data-report]").forEach(button=>button.addEventListener("click",async()=>{if(!await showStyledConfirm("Confirma que você já realizou o pagamento Pix?"))return;button.disabled=true;try{await send("order.report",{orderId:button.dataset.report});location.reload()}catch(error){feedback(error.message,true);button.disabled=false}}));
       document.querySelectorAll("[data-retry]").forEach(button=>button.addEventListener("click",async()=>{button.disabled=true;feedback("Gerando outro Pix para o mesmo pedido...");try{await send("order.retry",{orderId:button.dataset.retry});location.reload()}catch(error){feedback(error.message,true);button.disabled=false}}));
-      document.querySelectorAll("[data-copy]").forEach(button=>button.addEventListener("click",async()=>{const area=button.closest(".record-card").querySelector(".pix-code");try{await navigator.clipboard.writeText(area.value);feedback("Código Pix copiado.")}catch(error){feedback("Não foi possível copiar automaticamente. Selecione e copie o código Pix.",true)}}));
       if(document.querySelector(".status.pending"))setTimeout(()=>location.reload(),30000);
     </script></body></html>`);
 }
