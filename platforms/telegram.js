@@ -428,7 +428,7 @@ async function start(onMessage, onComponentInteraction) {
                     type = "image";
                 } else if (ctx.message.sticker) {
                     fileId = ctx.message.sticker.file_id;
-                    mimeType = "image/webp";
+                    mimeType = ctx.message.sticker.is_video ? "video/webm" : "image/webp";
                     type = "sticker";
                 } else if (ctx.message.video) {
                     fileId = ctx.message.video.file_id;
@@ -463,6 +463,7 @@ async function start(onMessage, onComponentInteraction) {
                     mimeType,
                     fileName,
                     type,
+                    raw: ctx.message.sticker || null,
                     getBuffer: async () => {
                         const { fetchBuffer } = require("../functions/api");
                         const fileLink = await bot.telegram.getFileLink(fileId);
