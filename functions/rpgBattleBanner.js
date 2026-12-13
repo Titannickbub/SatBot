@@ -173,7 +173,8 @@ function renderFighterSlot(fighter, {
     }).join("");
 
     const levelLabel = `Nv.${fighter.level ?? 1}`;
-    const nameLabel = `#${slotNumber} ${fitText(fighter.name || "Personagem", 20)}`;
+    const idLabel = Number.isSafeInteger(fighter.characterId) ? ` ID ${fighter.characterId}` : "";
+    const nameLabel = `#${slotNumber}${idLabel} ${fitText(fighter.name || "Personagem", 20)}`;
 
     return [
         `<rect x="${x}" y="${y}" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" rx="16" fill="${cardFill}" stroke="${borderColor}" stroke-width="${borderWidth}"/>`,
@@ -496,6 +497,7 @@ module.exports = {
     renderTeamBanner,
     _internals: {
         resolvePortraitPath,
-        renderStatBar
+        renderStatBar,
+        renderFighterSlot
     }
 };

@@ -1,68 +1,153 @@
-APIs DO APP — CONTA CENTRAL E PAINEL DO USUÁRIO
-==============================================
+SATBOT - CONTRATO DAS APIs PARA O APP ANDROID
+Atualizado em: 13/12/2026
+Base do codigo: functions/webServer.js
 
-As APIs da Conta Central e do painel do usuário retornam JSON para o app. As
-páginas HTML do site não precisam ser usadas para montar as telas nativas.
+Este documento descreve as APIs JSON usadas pelo painel externo do SatBot.
+O app Android deve consumir estas rotas diretamente, sem abrir paginas HTML
+do painel em WebView.
 
-API pública de identificação e ping
------------------------------------
+1. COMO CONECTAR
+
+1.1 Base URL
+
+Use a URL da instalacao do SatBot informada pelo usuario, por exemplo:
+
+https://painel.exemplo.com
+
+Nao adicione /dashboard, /painel-local ou outra pagina HTML ao endereco.
+O app deve usar a base exatamente como o usuario cadastrou e validar a
+instancia antes de mostrar a tela de login.
+
+1.2 Verificar o servidor
+
 GET /api/ping
 
-Use esta rota para verificar se um link informado aponta para uma instância
-ativa do SatBot. Envie uma requisição GET sem login ou cookie para
-https://DOMINIO_DO_BOT/api/ping. O app deve considerar o link válido somente
-quando a resposta HTTP for 200, `service` for `satbot` e `online` for `true`.
-Um site que não seja SatBot normalmente responderá 404 ou não terá esse
-identificador no JSON.
+Publica, sem cookie.
 
-Exemplo de resposta (HTTP 200)
-------------------------------
+Resposta HTTP 200:
 {
   "service": "satbot",
   "online": true,
   "status": "online",
   "name": "Sat Bot",
-  "version": "1.2.93",
+  "version": "1.3.60",
   "connectedHours": 12.5,
   "uptimeSeconds": 45000
 }
 
-`name` é o nome configurado para o bot; `version` vem da versão instalada;
-`connectedHours` é o tempo de atividade do processo em horas, arredondado para
-duas casas decimais; `uptimeSeconds` contém o mesmo tempo em segundos. A rota é
-pública e não deve ser usada para obter informações privadas.
+Considere valido somente quando HTTP 200, service == "satbot" e
+online == true. Nao confie apenas no codigo HTTP.
 
-Autenticação comum
-------------------
-- Primeiro, faça login em POST /api/login.
-- Guarde o cookie satbot_session recebido em Set-Cookie e envie-o em todas as
-  chamadas autenticadas.
-- As rotas GET deste documento não exigem cabeçalho Origin.
-- As respostas usam application/json e Cache-Control: no-store.
-- Erros têm o formato {"error":"mensagem"}.
+1.3 Cabecalhos
 
+Para JSON:
+- Content-Type: application/json
+- Accept: application/json
+- Origin: https://host-do-bot (ou http://host-do-bot)
 
-1. API da home da Conta Central
-===============================
+As rotas POST em /api/account/* exigem Origin igual ao host da API.
+O app deve enviar o Origin sem caminho, por exemplo:
 
-Rota
-----
+Origin: https://painel.exemplo.com
+
+GET de consulta normalmente nao exige Origin.
+
+1.4 Sessao e cookie
+
+O login cria o cookie:
+
+satbot_session=<id>
+
+O app deve usar um CookieJar persistente e enviar o cookie em todas as
+rotas autenticadas. Nunca envie o ID central ou platformId no corpo para
+identificar o usuario: a sessao determina a Conta Central.
+
+O cookie pode ser HttpOnly. O Android deve armazenar o valor pelo mecanismo
+de cookies do HTTP client; nao tente ler o cookie com JavaScript.
+
+1.5 Erros
+
+Formato padrao:
+{
+  "error": "Mensagem para o usuario"
+}
+
+Codigos comuns:
+- 400: payload ou parametro invalido.
+- 401: sessao ausente, expirada ou senha atual incorreta.
+- 403: origem invalida, permissao administrativa ou plataforma nao permitida.
+- 404: recurso/plataforma/grupo nao encontrado.
+- 409: conflito, tarefa em andamento ou limite diario atingido.
+- 413: corpo maior que o limite permitido.
+- 429: muitas tentativas de login.
+- 500: falha interna.
+- 502: falha ao gerar pagamento externo.
+- 503: plataforma offline ou recurso temporariamente indisponivel.
+
+O app deve mostrar o campo error. Para respostas de erro sem JSON, trate como
+falha de rede/servidor.
+
+2. AUTENTICACAO E CONTA CENTRAL
+
+2.1 Login
+
+POST /api/login
+
+Corpo:
+{
+  "login": "usuario-ou-id-central",
+  "password": "senha",
+  "rememberMe": true
+}
+
+- login aceita usuario web ou ID central.
+- rememberMe e opcional; false por padrao.
+- Se true, o cookie persistente pode durar 30 dias.
+
+Resposta HTTP 200:
+{
+  "success": true
+}
+
+Header:
+Set-Cookie: satbot_session=...; HttpOnly; SameSite=Lax; ...
+
+Erros:
+- 429: muitas tentativas.
+- 401: usuario/ID ou senha incorretos.
+
+2.2 Configurar credenciais iniciais
+
+POST /api/setup-credentials
+
+Corpo:
+{
+  "token": "token-do-link",
+  "username": "novo_usuario",
+  "password": "senha",
+  "confirmPassword": "senha"
+}
+
+Resposta:
+{"success": true}
+
+Regras:
+- usuario: 3 a 30 caracteres; letras, numeros, ponto, hifen ou underline.
+- senha: 8 a 128 caracteres, sem espacos.
+- token deve ser valido e ainda nao usado.
+
+2.3 Dados da Conta Central
+
 GET /api/account/me
 
-Uso
----
-Chame depois do login, enviando o cookie satbot_session. A conta é identificada
-exclusivamente pela sessão; não envie ID central no caminho ou na query string.
-Esta resposta fornece os dados da home e as plataformas vinculadas para que o
-app possa permitir a escolha de um grupo na tela seguinte.
+Cookie obrigatorio.
 
-Exemplo de resposta (HTTP 200)
-------------------------------
+Resposta HTTP 200:
 {
   "account": {
-    "id": "8e2c70c1-8c76-4f4a-a43f-7c143d17e23f",
-    "username": "ana.silva",
-    "name": "Ana Silva",
+    "id": "uuid",
+    "username": "usuario",
+    "name": "Nome Central",
     "createdAt": "2026-03-14T12:30:00.000Z",
     "lastActivityAt": "2026-11-12T21:10:00.000Z",
     "platformAccounts": [
@@ -72,13 +157,6 @@ Exemplo de resposta (HTTP 200)
         "displayName": "Ana",
         "username": "ana_discord",
         "linkedAt": "2026-03-14T12:30:00.000Z"
-      },
-      {
-        "platform": "telegram",
-        "platformId": "987654321",
-        "displayName": "Ana Silva",
-        "username": "ana_silva",
-        "linkedAt": "2026-04-02T09:15:00.000Z"
       }
     ],
     "vip": {
@@ -86,62 +164,128 @@ Exemplo de resposta (HTTP 200)
       "permanent": false,
       "startedAt": "2026-11-01T18:20:00.000Z",
       "expiresAt": "2026-11-17T23:20:00.000Z",
-      "remainingText": "5 dias, 2 horas (expira em 17/11/2026 20:20)"
+      "remainingText": "5 dias, 2 horas"
     }
   }
 }
 
-Campos retornados
------------------
-- account.id: ID da Conta Central.
-- account.username: usuário usado para entrar no painel web; não é o username
-  de uma plataforma.
-- account.name: nome configurado para a Conta Central.
-- createdAt e lastActivityAt: datas ISO 8601 em UTC; podem ser null se não
-  estiverem disponíveis.
-- platformAccounts: plataformas vinculadas. Cada item informa platform
-  ("discord", "telegram" ou "whatsapp"), platformId, displayName, username e
-  linkedAt. username/displayName/linkedAt podem ser null.
-- vip: active indica se o VIP está ativo; permanent informa se é permanente.
-  startedAt e expiresAt são datas ISO 8601 ou null; remainingText é um texto
-  pronto para exibição.
+platform pode ser discord, telegram ou whatsapp.
 
-Sem sessão válida, a rota responde HTTP 401:
-{"error":"Sua sessão expirou. Entre novamente para continuar."}
-Falhas inesperadas ao validar a sessão ou carregar os dados respondem HTTP 500
-com um objeto JSON contendo error.
+2.4 Alterar nome central
 
+POST /api/account/name
 
-2. API do painel do usuário
-===========================
+Corpo:
+{"name":"Novo nome"}
 
-Rota
-----
-GET /api/account/local/home?platform=discord&groupId=ID_DO_GRUPO
+Resposta:
+{"success":true,"name":"Novo nome"}
 
-Como selecionar o grupo e chamar a rota
----------------------------------------
-1. Use GET /api/account/me para consultar as plataformas vinculadas.
-2. Para listar os grupos disponíveis da plataforma escolhida, chame
-   POST /api/account/platform-groups com um corpo como
-   {"platform":"discord"}. Essa chamada exige o cookie de sessão e Origin do
-   mesmo host da API.
-3. Use o id do grupo escolhido como groupId e a plataforma como platform na
-   rota acima. Codifique os valores ao montar a URL e envie satbot_session.
-4. A API encontra o platformId pela Conta Central da sessão e verifica se essa
-   conta ainda participa do grupo. Não envie userId ou platformId: não são
-   aceitos para selecionar outro usuário.
+Limite: 40 caracteres.
 
-A resposta contém somente os dados do usuário autenticado naquele grupo. Não é
-necessário abrir /painel-local em um WebView.
+2.5 Alterar senha
 
-Exemplo de resposta (HTTP 200)
-------------------------------
+POST /api/account/password
+
+Corpo:
+{
+  "currentPassword": "senha-atual",
+  "newPassword": "senha-nova",
+  "confirmPassword": "senha-nova"
+}
+
+Resposta:
+{"success": true}
+
+Nova senha: 8 a 128 caracteres, sem espacos.
+
+2.6 Gerar codigo para unir contas
+
+POST /api/account/merge-code
+
+Sem corpo obrigatorio. Envie {}.
+
+Resposta:
+{
+  "code": "A1B2C3D4",
+  "expiresAt": "2026-12-13T16:00:00.000Z"
+}
+
+2.7 Desvincular plataforma
+
+POST /api/account/unlink-platform
+
+Corpo:
+{"platform":"discord"}
+
+Resposta:
+{"success": true}
+
+Nao e permitido remover a ultima plataforma vinculada.
+
+2.8 Logout
+
+POST /api/logout
+
+Corpo: {}
+
+Resposta:
+{"success": true}
+
+O app deve apagar o cookie local e retornar a tela de login.
+
+3. SELECAO DE GRUPO
+
+POST /api/account/platform-groups
+
+Corpo:
+{"platform":"discord"}
+
+Resposta HTTP 200:
+{
+  "groups": [
+    {
+      "id": "123456789012345678",
+      "name": "Comunidade Exemplo",
+      "type": "server",
+      "typeLabel": "Servidor",
+      "canManage": false
+    }
+  ]
+}
+
+Quando a plataforma estiver offline, a API pode retornar grupos do cache:
+{
+  "groups": [],
+  "offline": true,
+  "cachedAt": "2026-12-13T15:00:00.000Z"
+}
+
+O app deve usar group.id e platform nas chamadas locais.
+
+4. APIS DO PAINEL LOCAL DO USUARIO
+
+Todas exigem cookie. Os parametros platform e groupId sao enviados na URL
+para GET e no JSON para POST.
+
+Plataformas aceitas:
+- discord
+- telegram
+- whatsapp
+
+O servidor identifica o usuario pela Conta Central e pela plataforma
+vinculada. O app nao deve enviar userId/platformId para escolher usuario.
+
+4.1 Home do painel local
+
+GET /api/account/local/home?platform=discord&groupId=123456789012345678
+
+Resposta principal:
 {
   "user": {
     "id": "987654321012345678",
     "name": "Ana Silva",
-    "avatarUrl": "https://cdn.discordapp.com/avatars/987654321012345678/avatar.png"
+    "avatarUrl": "https://..."
   },
   "group": {
     "id": "123456789012345678",
@@ -180,897 +324,324 @@ Exemplo de resposta (HTTP 200)
         "files": 0
       }
     },
-    "position": 12
+    "position": 5
   },
   "economy": {
     "enabled": true,
-    "walletBalance": 1250,
-    "vaultBalance": 300,
-    "position": 4
+    "walletBalance": 120000,
+    "vaultBalance": 50000,
+    "position": 3
   },
   "communityVip": {
     "active": true,
     "permanent": false,
-    "expiresAt": "2026-11-17T23:20:00.000Z",
-    "shopOffers": [
-      {
-        "id": 1,
-        "durationMs": 2592000000,
-        "priceMinorUnits": 5000,
-        "priceFormatted": "5.000💷"
-      }
-    ],
-    "manualOffers": [
-      {
-        "id": 1,
-        "durationMs": 2592000000,
-        "priceCents": 1000,
-        "priceFormatted": "R$ 10,00"
-      }
-    ]
+    "expiresAt": "2026-12-20T12:00:00.000Z",
+    "shopOffers": [],
+    "manualOffers": []
   },
   "permissions": {
-    "canManageVip": false
+    "canManageVip": true
   },
   "cosmetics": {
     "enabled": true,
     "applied": true,
-    "background": {
-      "key": "azul",
-      "label": "Azul",
-      "stops": ["#354f82", "#1c2a43", "#101722"],
-      "accent": "#8fb5ff",
-      "rainbow": false
-    },
-    "outline": {
-      "key": "verde",
-      "label": "Verde",
-      "color": "#9be7b2",
-      "rainbow": false,
-      "frozen": false
-    },
+    "background": null,
+    "outline": null,
     "circle": null,
     "effect": null
   }
 }
 
-Dados e renderização
---------------------
-- user.id é o ID na plataforma; user.name é o nome exibido no grupo.
-  avatarUrl pode ser null ou um caminho relativo, como /avatar?...; para
-  caminhos relativos, use o domínio da API como base e mostre uma imagem
-  substituta se o carregamento falhar.
-- group.type é "server" no Discord, "group" no WhatsApp e "group" ou "forum"
-  no Telegram. "forum" identifica um grupo com tópicos; typeLabel é o texto
-  pronto para exibição. Os dados são do grupo inteiro, não de um tópico.
-- platform contém o identificador ("discord", "telegram" ou "whatsapp") e
-  platformName contém o nome para exibição.
-- warnings traz a quantidade atual e o máximo configurado. enabled é true
-  porque advertências não têm uma opção de desativação por grupo.
-- xp.enabled, activity.enabled e economy.enabled indicam se cada sistema está
-  ativo no grupo. Se estiver desativado, os números são 0 e a posição é null.
-- activity.byType contém os totais históricos por tipo. activity.today contém
-  os totais do dia por tipo e o total diário. "Hoje" usa a data local do
-  servidor do bot. A coleta diária por tipo começa com esta versão; eventos
-  antigos não permitem reconstruir essa divisão e podem aparecer como 0,
-  mesmo quando activity.today.total já tiver valor.
-- economy.walletBalance e vaultBalance são os saldos da carteira e do cofre;
-  position é a colocação no ranking de economia.
-- communityVip contém apenas o VIP deste grupo/servidor e suas ofertas. O
-  estado VIPG global não é retornado por esta rota. shopOffers são compradas
-  com SatCoins; manualOffers criam pedidos para análise administrativa e
-  pagamento fora do bot. durationMs é a duração em milissegundos.
-- permissions.canManageVip informa se a conta vinculada tem permissão para
-  gerenciar o VIP local: Gerenciar Servidor ou Gerenciar Cargos no Discord,
-  administrador no Telegram e administrador do grupo no WhatsApp.
-- cosmetics.enabled indica que os metadados de cosméticos estão disponíveis;
-  applied informa se há algum item aplicado. Itens sem seleção são null.
-  Use background.stops e accent para compor o gradiente; se rainbow for true,
-  aplique cores animadas. outline.color e circle.color definem as cores dos
-  elementos; rainbow indica efeito arco-íris e frozen, estilo congelado.
-  effect.snowflakes indica que o app pode renderizar flocos de neve.
+Valores monetarios sao em minor units (centavos de SatCoin). O app deve
+usar os campos ...Formatted para exibir e os campos numericos para calculos.
 
-Quando não houver dados, contadores e saldos retornam 0; posições e itens
-visuais ausentes retornam null. As propriedades enabled permitem ocultar ou
-marcar como indisponíveis as seções desativadas.
+4.2 Banco
 
-Erros
------
-- HTTP 400: platform ou groupId inválidos.
-- HTTP 401: sessão ausente, expirada ou inválida; solicite login novamente.
-- HTTP 403: plataforma não vinculada ou usuário não participa mais do grupo.
-- HTTP 503: integração da plataforma indisponível; ofereça nova tentativa.
-- HTTP 500: falha inesperada ao carregar o painel.
+GET /api/account/local/bank?platform=discord&groupId=ID
 
-Compras e pedidos de VIP local
-------------------------------
-As rotas abaixo são autenticadas e exigem Origin do mesmo host. Não aceite
-platformId ou userId enviados pelo app: o servidor identifica o comprador
-exclusivamente pela sessão.
-
-- POST /api/account/local/vip-purchase
-  Corpo: {"platform":"discord","groupId":"ID_DO_GRUPO","offerId":1}
-  Desconta SatCoins da carteira local e concede a duração da oferta.
-- POST /api/account/local/vip-order
-  Corpo: {"platform":"discord","groupId":"ID_DO_GRUPO","offerId":1}
-  Cria um pedido manual pendente; o administrador confirma o pagamento e
-  aprova pelo painel ou comando administrativo.
-
-As respostas de sucesso incluem success e message. Compra inclui ainda o
-saldo restante; o campo warning pode indicar que a compra foi concluída, mas
-o cargo do Discord não pôde ser sincronizado.
-
-Administração do VIP local
---------------------------
-POST /api/account/local/admin-community-vip
-
-Requer sessão, Origin do mesmo host, participação no grupo e permissão para
-gerenciar VIP local. O identificador do membro concedido é aceito somente
-nesta rota administrativa e não determina a Conta Central usada para
-autorização.
-
-Exemplos de corpo:
-- {"platform":"discord","groupId":"ID_DO_GRUPO","action":"state"}
-- {"platform":"discord","groupId":"ID_DO_GRUPO","action":"member-set","userId":"ID","durationMs":2592000000,"permanent":false}
-- {"platform":"discord","groupId":"ID_DO_GRUPO","action":"member-remove","userId":"ID"}
-- {"platform":"discord","groupId":"ID_DO_GRUPO","action":"offer-upsert","type":"shop","durationMs":2592000000,"price":5000}
-- {"platform":"discord","groupId":"ID_DO_GRUPO","action":"offer-upsert","type":"manual","durationMs":2592000000,"priceCents":1000}
-- {"platform":"discord","groupId":"ID_DO_GRUPO","action":"offer-remove","type":"shop","offerId":1}
-- {"platform":"discord","groupId":"ID_DO_GRUPO","action":"order-resolve","orderId":1,"status":"approved"}
-- {"platform":"discord","groupId":"ID_DO_GRUPO","action":"command-set","command":"comando","enabled":true}
-- {"platform":"discord","groupId":"ID_DO_GRUPO","action":"role-set","roleId":"ID_DO_CARGO"}
-
-As ações de oferta aceitam type "shop" (SatCoins) ou "manual" (reais). Para
-editar, envie também offerId; sem esse campo, uma nova oferta é criada.
-order-resolve aceita status "approved" ou "rejected". role-set só funciona no
-Discord e exige Gerenciar Cargos do bot e hierarquia válida. Sucesso retorna
-communityVip com a configuração atualizada.
-
-Exemplo de erro:
-{"error":"mensagem explicando o problema"}
-
-API do banco: trabalhos e extrato
----------------------------------
-GET /api/account/local/bank?platform=discord&groupId=ID_DO_GRUPO
-
-Use a mesma sessão e o mesmo platform/groupId escolhidos para a API do painel.
-A rota verifica o vínculo e a participação do usuário e retorna os saldos, as
-atividades diárias mostradas em "Trabalhos", o extrato do dia e os limites das
-operações. Não requer corpo nem Origin.
-
-Exemplo de resposta (HTTP 200):
+Resposta:
 {
+  "apiVersion": 3,
   "platform": "discord",
   "group": {
-    "id": "123456789012345678",
-    "name": "Comunidade Exemplo",
+    "id": "...",
+    "name": "...",
     "type": "server",
     "typeLabel": "Servidor"
   },
   "user": {
-    "id": "987654321012345678",
-    "name": "Ana Silva",
-    "avatarUrl": "https://cdn.discordapp.com/avatars/987654321012345678/avatar.png"
+    "id": "...",
+    "name": "...",
+    "avatarUrl": "..."
   },
   "economyEnabled": true,
   "balances": {
-    "walletMinorUnits": 125000,
-    "walletFormatted": "1 250.00💷",
-    "vaultMinorUnits": 30000,
-    "vaultFormatted": "300.00💷",
-    "totalMinorUnits": 155000,
-    "totalFormatted": "1 550.00💷",
+    "walletMinorUnits": 120000,
+    "walletFormatted": "R$ 1.200,00",
+    "vaultMinorUnits": 50000,
+    "vaultFormatted": "R$ 500,00",
+    "totalMinorUnits": 170000,
+    "totalFormatted": "R$ 1.700,00",
     "position": 4
   },
-  "dailyActivities": {
-    "date": "2026-11-12",
-    "dailyClaim": {
-      "claimed": true,
-      "used": 1,
-      "maximum": 1,
-      "remaining": 0
-    },
-    "work": {
-      "used": 1,
-      "maximum": 2,
-      "remaining": 1,
-      "lastJob": "Mineiro"
-    },
-    "fishing": {
-      "used": 2,
-      "maximum": 2,
-      "remaining": 0
-    },
-    "mining": {
-      "used": 0,
-      "maximum": 2,
-      "remaining": 2
-    },
-    "casino": {
-      "used": 1,
-      "maximum": 5,
-      "remaining": 4
-    },
-    "robberies": {
-      "used": 0,
-      "maximum": 3,
-      "remaining": 3
-    },
-    "transfers": {
-      "used": 1,
-      "maximum": 3,
-      "remaining": 2
-    }
-  },
   "statement": {
-    "date": "2026-11-12",
-    "entries": [
-      {"key":"resgate","label":"Resgate diário","amountMinorUnits":200000,"amountFormatted":"+2 000.00💷"},
-      {"key":"trabalho","label":"Trabalho","amountMinorUnits":2500,"amountFormatted":"+25.00💷"},
-      {"key":"pesca","label":"Pesca","amountMinorUnits":8000,"amountFormatted":"+80.00💷"},
-      {"key":"mineracao","label":"Mineração","amountMinorUnits":0,"amountFormatted":"0.00💷"},
-      {"key":"cassino","label":"Cassino","amountMinorUnits":0,"amountFormatted":"0.00💷"},
-      {"key":"transferenciaEnviada","label":"Transferências enviadas","amountMinorUnits":-1000,"amountFormatted":"-10.00💷"},
-      {"key":"transferenciaRecebida","label":"Transferências recebidas","amountMinorUnits":0,"amountFormatted":"0.00💷"},
-      {"key":"roubo","label":"Roubos feitos","amountMinorUnits":0,"amountFormatted":"0.00💷"},
-      {"key":"rouboSofrido","label":"Roubos sofridos","amountMinorUnits":0,"amountFormatted":"0.00💷"},
-      {"key":"loja","label":"Loja","amountMinorUnits":-5000,"amountFormatted":"-50.00💷"},
-      {"key":"busca","label":"Busca de Sinais","amountMinorUnits":0,"amountFormatted":"0.00💷"},
-      {"key":"impostoCofre","label":"Impostos pagos no cofre","amountMinorUnits":0,"amountFormatted":"0.00💷"}
-    ],
-    "netMinorUnits": 204500,
-    "netFormatted": "2 045.00💷"
+    "date": "2026-12-13",
+    "entries": [],
+    "netMinorUnits": 0,
+    "netFormatted": "R$ 0,00"
   },
   "limits": {
     "transferMinimumMinorUnits": 1000,
-    "transferMinimumFormatted": "10.00💷",
-    "transfersPerDay": 3,
+    "transferMinimumFormatted": "R$ 10,00",
+    "transfersPerDay": 5,
     "depositsPerDay": 1,
     "withdrawalsPerDay": 1
   },
   "vault": {
     "enabled": true,
     "mode": "secure",
-    "modeDescription": "Modo impenetrável: o saldo guardado fica seguro contra roubos e não pode ser usado diretamente.",
+    "modeDescription": "...",
     "configuredMinimumMinorUnits": 50000,
     "minimumAmountMinorUnits": 50000,
-    "minimumAmountFormatted": "500.00💷",
-    "depositUsedToday": true,
-    "depositsRemainingToday": 0,
+    "minimumAmountFormatted": "R$ 500,00",
+    "depositUsedToday": false,
+    "depositsRemainingToday": 1,
     "withdrawalUsedToday": false,
     "withdrawalsRemainingToday": 1
   }
 }
 
-Leitura dos dados do banco
---------------------------
-- balances contém carteira, cofre, patrimônio total e posição. Os campos
-  MinorUnits são inteiros em centésimos de SatCoin: 100 equivale a 1.00 SatCoin.
-  Os campos Formatted já estão prontos para exibição.
-- dailyActivities mostra quantas vezes cada ação foi usada hoje, o limite e o
-  quanto ainda resta. work.lastJob é o último trabalho feito hoje.
-- statement.entries contém os mesmos itens do extrato da página, inclusive
-  valores zero; amountMinorUnits é assinado e netMinorUnits é a soma líquida.
-  É um resumo diário por categoria, não uma lista cronológica de transações.
-- limits e vault informam os limites atuais da transferência e do cofre.
-  date usa a data local do servidor do bot.
-- Se a economia estiver desativada, economyEnabled e vault.enabled serão false.
-  Se ainda não houver conta ou extrato, saldos e contadores serão 0 e a lista do
-  extrato virá preenchida com valores zero.
+apiVersion 3 separa o banco de tarefas:
+- O banco retorna somente saldos, extrato, limites e estado do cofre.
+- Monocromos, escudo, cooldown, tarefa atual e limites diarios ficam na API
+  /api/account/local/store-tasks.
+- A API do banco nao retorna dailyActivities.
 
-Depositar ou sacar do cofre
----------------------------
-POST /api/account/local/vault
+Os campos ...Formatted sao apenas exibicao. Use os campos MinorUnits para
+calculos. IDs continuam strings.
 
-Envie cookie satbot_session, Origin do mesmo host e JSON com:
+O banco oferece apenas:
+- Consulta do extrato e dos saldos: GET /api/account/local/bank.
+- Deposito ou saque do cofre: POST /api/account/local/vault.
+- Transferencia para outra conta: POST /api/account/local/transfer.
+
+Tarefas, limites diarios, tarefa pendente, Monocromos e compra de resets
+pertencem exclusivamente a /api/account/local/store-tasks e aos endpoints
+POST /api/account/local/tasks/start, /tasks/complete e /shop-purchase.
+
+4.3 Busca de Sinais
+
+GET /api/account/local/signal-search?platform=discord&groupId=ID
+
+Resposta:
 {
+  "apiVersion": 2,
   "platform": "discord",
-  "groupId": "123456789012345678",
-  "action": "deposit",
-  "amount": "500.00"
-}
-
-action aceita "deposit" para depositar da carteira ao cofre ou "withdraw" para
-sacar do cofre para a carteira. amount é informado em SatCoins, como string
-decimal com até duas casas; vírgula também é aceita. O usuário só pode fazer
-um depósito e um saque por dia local, independentemente um do outro. O mínimo
-por operação é o configurado para o cofre do grupo; o padrão é 500.00💷. O
-valor configurado e o mínimo efetivo são retornados na API de leitura do banco.
-Mesmo que a configuração seja 0, a operação precisa ser maior que zero.
-
-Sucesso (HTTP 200), exemplo de depósito:
-{
-  "success": true,
-  "balance": "750.00💷",
-  "vaultBalance": "800.00💷",
-  "totalBalance": "1 550.00💷",
-  "amount": "500.00💷",
-  "requestedAmount": "500.00💷",
-  "taxPaid": null,
-  "taxPeriods": 0,
-  "shortfall": null
-}
-
-Em modo de imposto, taxPaid e taxPeriods informam o imposto aplicado. Em um
-saque, amount pode ser menor que requestedAmount se o imposto deixar menos
-saldo disponível; shortfall informa a diferença. Erros HTTP 400 incluem valor
-abaixo do mínimo, saldo insuficiente, economia desativada ou limite diário
-atingido.
-
-Transferir para outra conta
----------------------------
-POST /api/account/local/transfer
-
-Envie cookie satbot_session, Origin do mesmo host e JSON com:
-{
-  "platform": "discord",
-  "groupId": "123456789012345678",
-  "recipientId": "111222333444555666",
-  "amount": "10.00"
-}
-
-recipientId é o ID da conta destinatária na plataforma; ela precisa ter uma
-conta de economia neste mesmo grupo. amount é informado em SatCoins, com até
-duas casas decimais. O mínimo é 10.00💷 e o remetente pode fazer até 3
-transferências por dia local. Transferências usam o saldo da carteira, não o
-saldo do cofre; não é possível transferir para si mesmo.
-
-Sucesso (HTTP 200):
-{
-  "success": true,
-  "balance": "1 240.00💷",
-  "vaultBalance": "300.00💷",
-  "totalBalance": "1 540.00💷",
-  "amount": "10.00💷"
-}
-
-Erros das operações
--------------------
-- HTTP 400: ação ou valor inválido, valor abaixo do mínimo, saldo insuficiente,
-  transferência para si mesmo, limite atingido ou economia desativada.
-- HTTP 401: sessão ausente, expirada ou inválida.
-- HTTP 403: Origin inválido ou a conta vinculada não participa do grupo.
-- HTTP 404: plataforma não vinculada ou conta destinatária não encontrada.
-- HTTP 503: integração da plataforma indisponível ou falha ao processar a ação.
-
-Após uma operação, use os saldos da resposta para atualizar a tela. Para
-atualizar também o extrato, os limites e o uso diário, chame novamente
-GET /api/account/local/bank com o mesmo platform e groupId.
-
-Resumo das probabilidades da economia
--------------------------------------
-As porcentagens abaixo são as chances por tentativa válida, antes de qualquer
-garantia. Elas descrevem o sorteio do resultado, não o lucro esperado.
-
-Trabalhar
-- A profissão é sorteada igualmente entre 10 opções: Entregador, Atendente de
-  loja, Mecânico, Cozinheiro, Jardineiro, Fotógrafo, Eletricista, Barista,
-  Técnico de informática e Guia turístico. A profissão do trabalho anterior
-  não pode se repetir: sem trabalho anterior salvo, cada opção tem 10%; caso
-  contrário, cada uma das 9 opções restantes tem 11,11%.
-- Salário normal: 75%, ganho aleatório de 20 a 80 SatCoins.
-- Incidente ruim: 20%, perda aleatória de 20 a 80 SatCoins. Há 5 mensagens
-  possíveis, cada uma com 4% por tentativa.
-- Bônus: 5%, ganho aleatório de 100 a 200 SatCoins. Há 5 mensagens possíveis,
-  cada uma com 1% por tentativa.
-
-Pescar
-- Peixe comum: 40%, ganho de 20 a 60 SatCoins; cada uma das 3 mensagens
-  possíveis tem 13,33%.
-- Peixe raro: 10%, ganho de 100 a 150 SatCoins; cada uma das 3 mensagens tem
-  3,33%.
-- Lixo, sem ganho nem perda: 20%; cada uma das 3 mensagens tem 6,67%.
-- Imprevisto ruim: 15%, perda de 20 a 60 SatCoins; cada uma das 4 mensagens
-  tem 3,75%.
-- Evento bom: 15%, ganho de 160 a 220 SatCoins; cada uma das 3 mensagens tem
-  5%.
-
-Minerar
-- Minério comum: 50%, ganho de 20 a 70 SatCoins; cada uma das 8 mensagens
-  tem 6,25%.
-- Minério raro: 10%, ganho de 80 a 160 SatCoins; cada uma das 8 mensagens
-  tem 1,25%.
-- Loot lendário: 10%, ganho de 90 a 180 SatCoins; cada uma das 8 mensagens
-  tem 1,25%.
-- Incidente ruim: 30%, perda de 20 a 70 SatCoins; cada uma das 12 mensagens
-  tem 2,5%.
-- O mineral também é sorteado dentro da categoria: 4 opções equiprováveis
-  (25% cada). Assim, uma combinação específica de mensagem e mineral tem
-  1,5625% no resultado comum e 0,3125% nos resultados raro e lendário.
-
-Roubar
-- As chances abaixo só se aplicam a um alvo válido, sem escudo e com pelo
-  menos 20 SatCoins no saldo que será atingido. O saldo acima de 2.000 SatCoins
-  usa a tabela "alvo rico"; caso contrário, usa "alvo comum".
-- Alvo comum: roubo parcial 23,3333%; tentativa sem ganho/perda 46,6667%;
-  pego e paga 5 a 10 SatCoins 10%; roubo total 10%; processo e paga 50 a 150
-  SatCoins 10%.
-- Alvo rico: roubo parcial 35%; tentativa sem ganho/perda 25%; pego e paga
-  5 a 10 SatCoins 15%; roubo total 10%; processo e paga 50 a 150 SatCoins
-  15%.
-- Um escudo ativo bloqueia a tentativa e consome uma carga, sem fazer o sorteio
-  acima. Se o cofre estiver no modo de roubo, há ainda um sorteio separado para
-  escolher o saldo do cofre em vez da carteira: chance configurável, padrão
-  40%. Esse percentual não altera as chances do desfecho do roubo.
-
-Busca de Sinais: Recruta e Especializada
-- Recruta: fora das garantias, 70% SatCoins e 30% reset da Loja do Bot. Os
-  SatCoins variam de 5 a 30. Os resets são sorteados igualmente entre trabalho,
-  pesca, mineração, cassino, transferência e roubo: 5% por item. Reset
-  indisponível é convertido em SatCoins.
-- Especializada: fora das garantias, 55% SatCoins, 20% reset e 25% cosmético
-  ou pacote. Os SatCoins variam de 20 a 100. Os 6 resets têm a mesma chance
-  (aproximadamente 3,33% cada); o prêmio cosmético/pacote é sorteado igualmente
-  entre os itens elegíveis. Cosmético repetido é convertido em SatCoins.
-- Recruta garante reset de trabalho em até 5 buscas e prêmio épico em até
-  10; Especializada garante prêmio épico em até 10. A garantia ativa substitui
-  as chances normais daquela busca. O reset garantido que não puder ser usado
-  é convertido em SatCoins. As garantias são independentes por modalidade.
-
-Busca de Sinais Local
-- Não existe uma porcentagem fixa: os administradores configuram a chance de
-  cada raridade (comum, incomum, rara, épica e lendária) para cada grupo. As
-  chances configuradas devem somar 100%. Por padrão, a busca está desativada e
-  todas as chances são 0%.
-- Dentro da raridade sorteada, o prêmio é escolhido igualmente entre os
-  prêmios disponíveis configurados naquela raridade. Itens do mercado local
-  sem estoque não são elegíveis.
-- Cada raridade pode ter uma garantia após certo número de buscas sem recebê-la.
-  Quando uma garantia vence, ela substitui o sorteio normal; se mais de uma
-  raridade estiver devida, a de maior raridade tem prioridade. Para saber as
-  porcentagens e garantias efetivas, os administradores podem consultar
-  `{prefix}configbuscasinais status`; elas podem diferir entre grupos.
-
-API de Busca de Sinais para o app
----------------------------------
-A Busca de Sinais tem um GET para carregar saldo, preços e progresso e um POST
-para efetuar a busca. As duas rotas usam a sessão satbot_session, a plataforma
-vinculada à Conta Central e o grupo selecionado. O usuário deve participar do
-grupo. GET não exige Origin; POST exige Origin do mesmo host.
-
-Carregar estado antes de mostrar a tela:
-GET /api/account/local/signal-search?platform=discord&groupId=ID_DO_GRUPO
-
-Exemplo de resposta (HTTP 200; valores de prêmio variam por grupo):
-{
-  "platform": "discord",
-  "group": {"id":"123456789012345678","name":"Comunidade Exemplo"},
-  "user": {"id":"987654321012345678","name":"Ana Silva"},
+  "group": {"id":"...", "name":"..."},
+  "user": {"id":"...", "name":"..."},
   "economyEnabled": true,
-  "balanceMinorUnits": 125000,
-  "balanceFormatted": "1 250.00💷",
+  "balanceMinorUnits": 120000,
+  "balanceFormatted": "R$ 1.200,00",
+  "monochromes": 3,
+  "monochromePriceMinorUnits": 50000,
+  "monochromePriceFormatted": "R$ 500,00",
+  "monochromePurchase": {
+    "discountPercent": 10,
+    "minimumQuantityForDiscount": 10,
+    "unitPriceMinorUnits": 50000,
+    "unitPriceFormatted": "R$ 500,00"
+  },
+  "specializedEnabled": true,
   "levels": {
-    "recruta": {
-      "label": "Recruta",
-      "priceMinorUnits": 10000,
-      "priceFormatted": "100.00💷",
-      "pullsUntilEpic": 3,
-      "pullsUntilWorkReset": 4
-    },
     "especializada": {
       "label": "Especializada",
       "priceMinorUnits": 50000,
-      "priceFormatted": "500.00💷",
-      "pullsUntilEpic": 6,
-      "pullsUntilWorkReset": null
+      "priceFormatted": "R$ 500,00",
+      "pullsUntilEpic": 0,
+      "monochromeEligible": true
     }
   },
   "local": {
     "enabled": true,
-    "priceMinorUnits": 20000,
-    "priceFormatted": "200.00💷",
-    "tiers": {
-      "comum": {
-        "chance": 50,
-        "guaranteeAfter": null,
-        "cashMin": 500,
-        "cashMax": 2000,
-        "botItems": ["work"],
-        "marketItems": [1001],
-        "backgrounds": [],
-        "outlines": []
-      },
-      "incomum": {
-        "chance": 25,
-        "guaranteeAfter": 8,
-        "cashMin": 1000,
-        "cashMax": 3000,
-        "botItems": [],
-        "marketItems": [],
-        "backgrounds": ["azul"],
-        "outlines": []
-      },
-      "raro": {
-        "chance": 15,
-        "guaranteeAfter": null,
-        "cashMin": null,
-        "cashMax": null,
-        "botItems": [],
-        "marketItems": [],
-        "backgrounds": [],
-        "outlines": []
-      },
-      "epico": {
-        "chance": 8,
-        "guaranteeAfter": 20,
-        "cashMin": null,
-        "cashMax": null,
-        "botItems": [],
-        "marketItems": [],
-        "backgrounds": [],
-        "outlines": ["congelado_azul"]
-      },
-      "lendario": {
-        "chance": 2,
-        "guaranteeAfter": null,
-        "cashMin": null,
-        "cashMax": null,
-        "botItems": [],
-        "marketItems": [],
-        "backgrounds": [],
-        "outlines": []
-      }
-    },
-    "featured": [{"type":"background","key":"azul"}],
-    "pullsUntilGuarantee": {
-      "comum": null,
-      "incomum": 5,
-      "raro": null,
-      "epico": 12,
-      "lendario": null
-    },
-    "marketItems": [{"id":1001,"name":"Item especial","quantity":4,"price":5000}],
-    "botItems": [{"key":"work","name":"resetar trabalho","price":10000,"rarity":"comum","product":false}],
-    "backgrounds": [{"key":"azul","name":"Azul","rarity":"raro","price":100000}],
-    "outlines": [{"key":"congelado_azul","name":"Congelado Azul-claro","rarity":"epico","price":400000}]
+    "specializedEnabled": true,
+    "rpgEnabled": true,
+    "priceMinorUnits": 3000,
+    "priceFormatted": "R$ 30,00",
+    "tiers": {},
+    "featured": null,
+    "pullsUntilGuarantee": {},
+    "marketItems": [],
+    "botItems": [],
+    "backgrounds": [],
+    "outlines": [],
+    "characters": []
   }
 }
 
-- `balanceMinorUnits`, preços e valores `cashMin`/`cashMax` usam centésimos de
-  SatCoin (100 = 1 SatCoin). Prefira os campos `*Formatted` para exibir valores.
-- `levels.recruta` e `levels.especializada` informam preço por busca e quantas
-  buscas faltam para as garantias. `pullsUntilWorkReset` só se aplica a Recruta.
-- `local.enabled` informa se a Busca Local está ativa. `tiers` descreve chances,
-  garantias e prêmios configurados. Os campos botItems, marketItems,
-  backgrounds e outlines dentro de cada raridade são identificadores dos
-  prêmios elegíveis; as listas equivalentes no nível local trazem os dados
-  necessários para apresentar seus nomes, preços e estoque.
-- `pullsUntilGuarantee` contém o número de buscas restantes para cada raridade;
-  null indica que não há garantia configurada. A economia pode estar desativada
-  mesmo que as configurações sejam retornadas; nesse caso, não permita iniciar
-  uma busca.
+apiVersion identifica o contrato da Busca de Sinais. A API v2 inclui o saldo
+de Monocromos e os dados de compra deles.
 
-Efetuar uma ou dez buscas:
+Monocromos:
+- 1 Monocromo equivale a 1 busca Especializada.
+- Ao executar uma busca x10, o servidor usa Monocromos primeiro.
+- Monocromos nao podem ser usados na Busca Local.
+- O campo monochromes mostra quantos Monocromos o usuario possui.
+- monochromePriceMinorUnits e o preco unitario da busca Especializada.
+- A Loja do Bot vende Monocromos pelo mesmo preco unitario.
+- Comprando 10 ou mais Monocromos, o servidor aplica 10% de desconto.
+- Os campos ...Formatted sao apenas para exibicao.
+
 POST /api/account/local/signal-search
-Headers: Cookie: satbot_session=...; Origin: https://painel.exemplo.com
-Content-Type: application/json
 
+Corpo:
 {
   "platform": "discord",
   "groupId": "123456789012345678",
-  "level": "recruta",
+  "level": "especializada",
   "quantity": 1
 }
 
-`level` aceita `recruta`, `especializada` ou `local`; `quantity` aceita somente
-1 ou 10. O app deve mostrar a confirmação e o custo total antes do POST e só
-exibir os prêmios depois de receber HTTP 200. Não envie userId nem saldo: ambos
-são determinados e recalculados no servidor.
+level aceita uma chave de economy.SIGNAL_SEARCH_LEVELS ou "local".
+quantity aceita 1 ou 10.
 
-Exemplo de sucesso:
+Resposta HTTP 200:
 {
+  "apiVersion": 2,
   "success": true,
-  "balance": "1 155.00💷",
-  "totalBalance": "1 460.00💷",
+  "balance": "R$ 1.175,00",
+  "balanceFormatted": "R$ 1.175,00",
+  "balanceMinorUnits": 117500,
+  "totalBalance": "R$ 1.675,00",
+  "totalBalanceFormatted": "R$ 1.675,00",
+  "totalBalanceMinorUnits": 167500,
+  "monochromes": 2,
+  "monochromesUsed": 1,
+  "paidSearches": 0,
+  "fullPrice": "R$ 500,00",
+  "fullPriceFormatted": "R$ 500,00",
+  "fullPriceMinorUnits": 50000,
+  "price": "R$ 0,00",
+  "priceFormatted": "R$ 0,00",
+  "priceMinorUnits": 0,
   "rewards": [
     {
       "type": "money",
-      "name": "Prêmio em SatCoins",
-      "amount": 500,
-      "rarity": "comum",
-      "guarantee": null,
-      "isNew": false,
-      "amountFormatted": "5.00💷"
+      "amount": 2500,
+      "amountMinorUnits": 2500,
+      "amountFormatted": "R$ 25,00"
     }
   ],
-  "dailyProfitTotal": "10.00💷",
-  "dailySearchProfit": "-95.00💷",
-  "state": {
-    "recruta": {
-      "label": "Recruta",
-      "price": 10000,
-      "pullsUntilEpic": 2,
-      "pullsUntilWorkReset": 3
-    }
-  }
+  "dailyProfitTotal": "R$ 0,00",
+  "dailyProfitTotalMinorUnits": 0,
+  "dailySearchProfit": "R$ 0,00",
+  "dailySearchProfitMinorUnits": 0,
+  "state": {}
 }
 
-`rewards` pode conter dinheiro, reset, item de mercado, cosmético ou pacote,
-dependendo da modalidade e do grupo. Leia `type` e os campos de cada prêmio; não
-trate todo prêmio como SatCoins. Em buscas Recruta/Especializada, `state` contém
-o progresso das modalidades. Na Busca Local, `state` tem a forma
-`{"local":{...}}` com a configuração/progresso atualizada. Atualize o saldo e o
-progresso com a resposta ou recarregue o GET após a busca.
+- fullPriceMinorUnits: preco antes do uso de Monocromos.
+- priceMinorUnits: valor realmente pago em SatCoins.
+- paidSearches: quantidade paga em SatCoins.
+- monochromesUsed: quantidade de Monocromos consumidos.
+- O servidor usa Monocromos primeiro, em quantidade ate quantity.
+- Se o saldo em SatCoins for insuficiente, a busca nao e executada e os
+  Monocromos nao sao consumidos.
 
-Erros do POST: HTTP 400 para nível/quantidade inválidos, economia desativada,
-saldo insuficiente, Busca Local desativada ou prêmios indisponíveis; HTTP 401
-para sessão inválida; HTTP 403 para Origin inválido ou usuário fora do grupo;
-HTTP 404 para plataforma não vinculada; HTTP 503 para integração indisponível.
-O corpo de erro é `{"error":"mensagem"}`. Exiba a mensagem e atualize o estado
-antes de permitir uma nova tentativa.
+Exemplo de calculo:
+- quantity = 10
+- Monocromos disponiveis = 3
+- preco unitario = 50000
+- fullPriceMinorUnits = 500000
+- monochromesUsed = 3
+- paidSearches = 7
+- priceMinorUnits = 350000
 
-Estética do perfil, música e animações
---------------------------------------
-Estética do perfil corresponde aos cosméticos já descritos em "API de
-cosméticos de perfil": use GET /api/account/local/cosmetics para carregar os
-temas disponíveis, posses, aparência aplicada e atributos visuais; use POST no
-mesmo caminho para equipar ou remover. Para apenas renderizar o perfil, a API
-GET /api/account/local/home também retorna os cosméticos atualmente aplicados.
-Os dados de perfil são por usuário, plataforma e grupo.
+4.4 Cosméticos
 
-O recurso existente relacionado a música e animações é o Antimídia, uma
-configuração administrativa de moderação de mensagens. Ele classifica áudio/
-música como `audio` e GIF como `gif`; `sticker` é um tipo separado. Não é uma
-API de busca, reprodução/streaming de música, criação de animação ou envio de
-mídia para o app. Este workspace não expõe rotas JSON para essas operações de
-reprodução ou criação; as funções de música/download do bot não devem ser
-tratadas como endpoints HTTP do app.
+GET /api/account/local/cosmetics?platform=discord&groupId=ID
 
-Ler configuração de Antimídia:
-POST /api/account/local/admin-antimedia-state
-Content-Type: application/json
+Resposta:
 {
   "platform": "discord",
-  "groupId": "123456789012345678",
-  "scope": {"level":"server"}
-}
-
-O state é consultado por POST. A resposta contém `config` com o estado e regras
-do escopo. Exemplo do campo:
-{
-  "enabled": false,
-  "action": "delete",
-  "message": null,
-  "ignoreParent": false,
-  "mediaTypes": [],
-  "userWhitelist": [],
-  "userBlacklist": [],
-  "roleWhitelist": [],
-  "roleBlacklist": []
-}
-A resposta completa inclui também `success`, `announcementWarning` e `message`.
-
-Para ativar/desativar o recurso, use:
-POST /api/account/local/admin-settings
-{
-  "platform": "discord",
-  "groupId": "123456789012345678",
-  "setting": "antimedia",
-  "enabled": true,
-  "scope": {"level":"server"}
-}
-Leia `settings.antimedia` na resposta para sincronizar o controle de ativação.
-
-Salvar tipos bloqueados e a ação:
-POST /api/account/local/admin-antimedia
-Content-Type: application/json
-{
-  "platform": "discord",
-  "groupId": "123456789012345678",
-  "scope": {"level":"server"},
-  "config": {
-    "action": "delete",
-    "message": null,
-    "ignoreParent": false,
-    "mediaTypes": ["audio","gif"],
-    "userWhitelist": [],
-    "userBlacklist": [],
-    "roleWhitelist": [],
-    "roleBlacklist": []
-  }
-}
-
-Ações aceitas: `delete`, `warn`, `kick` e `ban`. `mediaTypes` aceita image,
-video, audio, document, sticker, location, contact, voice e gif. Se nenhum tipo
-for selecionado, a regra bloqueia todos os tipos de mídia. Mensagem tem limite
-de 2.000 caracteres; listas de exceções têm limite de 500 entradas, com até 200
-caracteres cada. `roleWhitelist` e `roleBlacklist` são usados no Discord; para
-WhatsApp e Telegram, envie listas de usuários.
-
-Escopos: Discord aceita servidor, categoria (`level:"categoria",
-categoryId:"ID_DA_CATEGORIA"`) e canal (`level:"chat", categoryId:"...",
-channelId:"ID_DO_CANAL"`). Telegram aceita grupo (`level:"server"`) ou tópico
-(`level:"topic", topicId:"ID_DO_TÓPICO"`). WhatsApp aceita grupo (`level:"chat"`)
-e escopo de comunidade (`level:"server"`) quando disponível. As rotas exigem
-sessão e permissão administrativa; POST também exige Origin do mesmo host.
-Erros comuns: HTTP 400 para escopo/configuração inválidos, 401 para sessão
-inválida, 403 para falta de acesso ou permissão, 503 para plataforma offline e
-500 para falha inesperada. Respostas de erro usam `{"error":"mensagem"}`.
-
-APIs públicas dos rankings web
-------------------------------
-Os rankings web possuem rotas JSON públicas, sem login, cookie ou token. São
-somente leitura. Use o domínio do painel e informe plataforma e ID do grupo:
-
-GET /api/rankxp?plataforma=discord&grupo=ID_DO_GRUPO
-GET /api/rankrico?plataforma=discord&grupo=ID_DO_GRUPO
-GET /api/rankatividade?plataforma=discord&grupo=ID_DO_GRUPO
-GET /api/rankatividade-all?plataforma=discord&grupo=ID_DO_GRUPO
-
-Também são aceitos os nomes de parâmetros platform e group no lugar de
-plataforma e grupo. A plataforma pode ser discord, telegram ou whatsapp. Os
-valores devem ser codificados como parâmetros de URL. Exemplo:
-GET https://painel.exemplo.com/api/rankxp?platform=discord&group=123456789
-
-Tipos disponíveis
------------------
-- /api/rankxp: cinco maiores pontuações de XP, ordenadas da maior para a menor.
-- /api/rankrico: cinco maiores saldos do ranking de riqueza. A configuração do
-  grupo define se o cofre entra no valor usado para ordenar.
-- /api/rankatividade: cinco usuários mais ativos, ordenados pelo total de
-  atividades.
-- /api/rankatividade-all: todos os registros do ranking de atividade. No
-  WhatsApp, busca também os participantes atuais do grupo e inclui com zero os
-  que ainda não têm atividade registrada. No Discord e Telegram, retorna todos
-  os usuários que já têm registro de atividade, sem buscar a lista de membros.
-
-Cada endpoint também tem uma página web HTML correspondente, sem o prefixo
-/api: /rankxp, /rankrico, /rankatividade e /rankatividade-all. Os aliases
-/api/rankativos e /rankativos equivalem ao ranking de atividade Top 5.
-
-Exemplos de resposta (HTTP 200)
-------------------------------
-XP:
-{
-  "type": "xp",
-  "platform": "discord",
-  "groupId": "123456789012345678",
-  "groupName": "Comunidade Exemplo",
-  "entries": [
-    {
-      "position": 1,
-      "name": "Ana Silva",
-      "userId": "987654321012345678",
-      "avatarUrl": "https://cdn.discordapp.com/avatars/987654321012345678/avatar.png",
-      "xp": 15400,
-      "level": 12,
-      "background": "grafite",
-      "outline": null,
-      "circle": null,
-      "effect": null
-    }
-  ]
-}
-
-Riqueza:
-{
-  "type": "rich",
-  "platform": "discord",
-  "groupId": "123456789012345678",
-  "groupName": "Comunidade Exemplo",
-  "includesVault": true,
-  "entries": [
-    {
-      "position": 1,
-      "name": "Ana Silva",
-      "userId": "987654321012345678",
-      "avatarUrl": "https://cdn.discordapp.com/avatars/987654321012345678/avatar.png",
-      "balance": 155000,
-      "walletBalance": 125000,
-      "vaultBalance": 30000,
-      "includesVault": true,
-      "background": "grafite",
-      "outline": null,
-      "circle": null,
-      "effect": null
-    }
-  ]
-}
-
-Atividade (Top 5 e resposta de /api/rankatividade-all):
-{
-  "type": "activity",
-  "platform": "discord",
-  "groupId": "123456789012345678",
-  "groupName": "Comunidade Exemplo",
-  "entries": [
-    {
-      "position": 1,
-      "name": "Ana Silva",
-      "userId": "987654321012345678",
-      "avatarUrl": "https://cdn.discordapp.com/avatars/987654321012345678/avatar.png",
-      "total": 850,
-      "dailyTotal": 12,
-      "messages": 700,
-      "commands": 80,
-      "stickers": 40,
-      "files": 30,
-      "background": "grafite",
-      "outline": null,
-      "circle": null,
-      "effect": null,
-      "profileAvailable": true
-    }
-  ]
-}
-
-No resultado de /api/rankatividade-all, avatarUrl será null. No WhatsApp,
-profileAvailable indica se a pessoa tem dados de atividade salvos; os membros
-sem registro recebem contadores zerados. A lista completa pode ser bem maior
-que o Top 5.
-
-Como interpretar
-----------------
-- entries é a lista a ser exibida no app. position é a colocação iniciando em
-  1; name é o nome para mostrar e userId é o identificador do membro naquela
-  plataforma.
-- xp é a pontuação total e level o nível calculado. balance, walletBalance e
-  vaultBalance são valores numéricos em centésimos de SatCoin (100 = 1 SatCoin);
-  balance é o valor usado no ranking, e includesVault informa se inclui o cofre.
-- total é o total histórico de atividades; dailyTotal e messages, commands,
-  stickers e files são contadores do dia local do bot e os tipos de atividade.
-- background, outline, circle e effect são chaves cosméticas já aplicadas ao
-  perfil, ou null quando não há item aplicado. O app pode usar essas chaves
-  para mapear a aparência usando seu catálogo de cosméticos.
-- avatarUrl pode ser null ou uma URL; trate falhas de carregamento usando uma
-  imagem padrão. Os exemplos mostram um item da lista: a resposta real pode
-  conter até cinco entradas nos rankings normais ou todas as entradas no
-  ranking de atividade completo.
-- Se entries vier vazio, mostre que ainda não há participantes registrados.
-
-Erros
------
-As rotas retornam HTTP 404 e JSON {"error":"mensagem"} se faltar plataforma
-ou grupo, se o grupo não for encontrado ou se o sistema daquele ranking
-estiver desativado. Trate erros HTTP antes de tentar ler entries. Por exemplo:
-{"error":"O sistema de XP está desativado neste grupo/servidor."}
-
-Os rankings públicos disponíveis são XP, riqueza e atividade (Top 5 e lista
-completa). Não há atualmente rotas web públicas JSON para menores saldos/XP ou
-menor atividade; esses tipos estão disponíveis apenas nos comandos do bot.
-
-Loja Local e Loja do Bot no app
--------------------------------
-O painel web tem uma página HTML para cada loja, mas o app deve usar as rotas
-JSON abaixo em vez de analisar o HTML. A Loja Local é o Mercado Local criado
-pelos administradores do grupo; a Loja do Bot contém resets e itens de
-proteção.
-
-Ler catálogo e saldo
---------------------
-GET /api/account/local/shop?platform=discord&groupId=ID_DO_GRUPO&shop=market
-GET /api/account/local/shop?platform=discord&groupId=ID_DO_GRUPO&shop=bot
-
-Use o cookie satbot_session da sessão autenticada da Conta Central. A plataforma
-precisa estar vinculada à conta e o usuário precisa continuar participando do
-grupo. Esta leitura não exige Origin. shop é obrigatório e aceita:
-- market: Mercado Local, com título, aviso e catálogo configurado pelo grupo.
-- bot: catálogo fixo da Loja do Bot.
-Em WebView/navegador, envie a sessão com credentials: "include". Em app nativo,
-reutilize o cookie satbot_session recebido no login; não envie senha junto a
-cada requisição nem grave-a no lugar do cookie.
-
-O exemplo de resposta do Mercado Local:
-{
-  "shop": "market",
-  "platform": "discord",
-  "group": {"id":"123456789012345678","name":"Comunidade Exemplo"},
-  "user": {"id":"987654321012345678","name":"Ana Silva"},
+  "group": {"id":"...", "name":"..."},
+  "user": {"id":"...", "name":"...", "avatarUrl":"..."},
   "economyEnabled": true,
-  "balanceMinorUnits": 125000,
-  "balanceFormatted": "1 250.00💷",
-  "title": "Mercado da Comunidade",
-  "notice": "Itens especiais disponíveis neste grupo.",
-  "shieldCharges": 0,
+  "balanceMinorUnits": 120000,
+  "balanceFormatted": "R$ 1.200,00",
+  "cosmetics": {
+    "backgrounds": [],
+    "outlines": [],
+    "circles": [],
+    "effects": []
+  }
+}
+
+Cada item possui:
+- key
+- id
+- label
+- rarity
+- priceMinorUnits
+- priceFormatted
+- owned
+- applied
+- detalhes visuais: stops/accent/rainbow/color/frozen/saturn/snowflakes
+
+POST /api/account/local/cosmetics
+
+Corpo de compra/aplicacao:
+{
+  "platform": "discord",
+  "groupId": "123456789012345678",
+  "action": "set",
+  "background": "key"
+}
+
+Actions:
+- set + background
+- setOutline + outline
+- setCircle + circle
+- setEffect + effect
+- reset
+- resetOutline
+- resetCircle
+- resetEffect
+
+Resposta:
+{
+  "success": true,
+  "background": "key",
+  "boughtNow": true,
+  "balance": "R$ 1.150,00"
+}
+
+4.5 Loja
+
+GET /api/account/local/shop?platform=discord&groupId=ID&shop=bot
+
+shop pode ser:
+- bot: Loja do Bot.
+- market: Mercado Local do grupo.
+
+Resposta:
+{
+  "platform": "discord",
+  "group": {"id":"...", "name":"..."},
+  "user": {"id":"...", "name":"...", "avatarUrl":"..."},
+  "economyEnabled": true,
+  "balanceMinorUnits": 120000,
+  "balanceFormatted": "R$ 1.200,00",
+  "shop": "bot",
+  "title": "Loja do Bot",
+  "notice": "",
   "items": [
     {
-      "id": 1001,
-      "name": "Caneca da Comunidade",
-      "category": "Colecionáveis",
-      "priceMinorUnits": 25000,
-      "priceFormatted": "250.00💷",
-      "quantity": 4,
-      "rarity": "rare",
+      "id": "item-id",
+      "name": "Nome",
+      "category": "Categoria",
+      "priceMinorUnits": 1000,
+      "priceFormatted": "R$ 10,00",
+      "quantity": 1,
+      "rarity": "common",
       "inStock": true,
       "affordable": true,
       "available": true,
@@ -1079,356 +650,1147 @@ O exemplo de resposta do Mercado Local:
   ]
 }
 
-No item do Mercado Local, quantity é null para estoque ilimitado ou um inteiro
-para unidades restantes; inStock indica se ainda há unidade, affordable compara
-o preço com a carteira e available só é true quando há estoque e saldo
-suficiente e a economia está ativa. availabilityReason é null, "out_of_stock",
-"insufficient_balance" ou "economy_disabled".
+POST /api/account/local/shop-purchase
 
-O exemplo de resposta da Loja do Bot:
+Corpo:
 {
-  "shop": "bot",
   "platform": "discord",
-  "group": {"id":"123456789012345678","name":"Comunidade Exemplo"},
-  "user": {"id":"987654321012345678","name":"Ana Silva"},
+  "groupId": "123456789012345678",
+  "shop": "bot",
+  "selection": "key-do-item",
+  "quantity": 1
+}
+
+- shop bot: selection e a key do item.
+- shop market: selection pode ser ID do item, vip-<id> ou vip-order-<id>.
+- quantity e opcional; padrao 1.
+
+Para comprar Monocromos, use:
+{
+  "platform": "discord",
+  "groupId": "123456789012345678",
+  "shop": "bot",
+  "selection": "monocromo",
+  "quantity": 10
+}
+
+O servidor aceita quantidade inteira positiva. Com 10 ou mais unidades,
+aplica 10% de desconto. A resposta inclui quantity, balanceValue,
+monochromes e discount.
+
+Resposta:
+{
+  "success": true,
+  "balance": "R$ 1.190,00",
+  "balanceValue": 119000,
+  "itemId": "item-id",
+  "itemName": "Nome",
+  "orderId": null,
+  "quantity": 1
+}
+
+4.6 Loja & tarefas
+
+GET /api/account/local/store-tasks?platform=discord&groupId=ID
+
+Esta rota foi criada para o app nativo substituir a pagina /tarefas-economia.
+Ela reune tarefas economicas, estado de espera, Loja da economia, Monocromos
+e alvos de roubo em uma unica resposta JSON.
+
+Resposta:
+{
+  "apiVersion": 1,
+  "platform": "discord",
+  "group": {"id":"...", "name":"..."},
+  "user": {"id":"...", "name":"..."},
   "economyEnabled": true,
-  "balanceMinorUnits": 125000,
-  "balanceFormatted": "1 250.00💷",
-  "title": "Loja do Bot",
-  "notice": "Resets só podem ser comprados quando o limite diário da atividade acabar.",
+  "platformOffline": false,
+  "actionsAvailable": true,
+  "balanceMinorUnits": 120000,
+  "balanceFormatted": "R$ 1.200,00",
+  "monochromes": 3,
   "shieldCharges": 0,
-  "items": [
+  "cooldownSeconds": 3,
+  "taskState": null,
+  "pendingTask": null,
+  "tasks": [
     {
-      "key": "work",
-      "name": "resetar trabalho",
-      "position": 1,
-      "priceMinorUnits": 10000,
-      "priceFormatted": "100.00💷",
-      "rarity": "common",
-      "product": false,
-      "available": false,
-      "availabilityReason": "not_ready"
-    },
+      "key": "trabalho",
+      "title": "Trabalhar",
+      "icon": "💼",
+      "description": "...",
+      "status": {
+        "key": "trabalho",
+        "name": "Trabalho",
+        "emoji": "💼",
+        "command": "trabalhar",
+        "used": 0,
+        "limit": 5,
+        "remaining": 5,
+        "available": true,
+        "secondsUntilReset": 3600
+      }
+    }
+  ],
+  "taskStatuses": [],
+  "store": {
+    "title": "Loja da economia",
+    "items": [
+      {
+        "key": "work",
+        "name": "resetar trabalho",
+        "position": 1,
+        "priceMinorUnits": 10000,
+        "priceFormatted": "R$ 100,00",
+        "rarity": "common",
+        "product": false,
+        "requirements": ["trabalho"],
+        "available": false,
+        "availabilityReason": "not_ready"
+      }
+    ]
+  },
+  "monochromePurchase": {
+    "unitPriceMinorUnits": 50000,
+    "unitPriceFormatted": "R$ 500,00",
+    "discountPercent": 10,
+    "minimumQuantityForDiscount": 10
+  },
+  "robberyTargets": [
     {
-      "key": "shield",
-      "name": "escudo anti-roubo",
-      "position": 8,
-      "priceMinorUnits": 20000,
-      "priceFormatted": "200.00💷",
-      "rarity": "rare",
-      "product": true,
-      "available": true,
-      "availabilityReason": null
+      "id": "...",
+      "name": "Alvo",
+      "username": "alvo",
+      "walletMinorUnits": 25000,
+      "walletFormatted": "R$ 250,00",
+      "vaultMinorUnits": 10000,
+      "vaultFormatted": "R$ 100,00"
     }
   ]
 }
 
-Os exemplos mostram apenas alguns itens; a resposta real contém o catálogo
-completo. Na Loja do Bot, key é o identificador a enviar na compra e position
-é a posição no catálogo. available e availabilityReason já consideram saldo,
-limite diário dos resets, pré-requisitos do reset geral e estado do escudo.
-Possíveis motivos: "not_ready", "all_not_ready", "shield_active",
-"shield_min_balance", "insufficient_balance" e "economy_disabled". O servidor
-valida tudo de novo no momento da compra; não use o estado em cache como
-autorização.
+Campos importantes:
+- actionsAvailable: false se economia estiver desativada ou plataforma offline.
+- taskState: estado completo da tarefa salva. Pode conter status pending,
+  completed ou result.
+- pendingTask: resumo da tarefa em andamento; null se nao houver.
+- tasks: metadados para montar a tela. O campo status vem de taskStatuses.
+- taskStatuses: limites diarios completos.
+- store.items: itens da Loja da economia. Use availabilityReason para mostrar
+  por que o item nao pode ser comprado.
+- robberyTargets: carteiras que podem ser selecionadas no roubo.
 
-Detalhes dos resets da Loja do Bot
-----------------------------------
-Os preços abaixo são em SatCoins. Os limites são o máximo de usos por dia;
-o reset só fica disponível depois que o usuário atinge o limite da atividade.
-O dia é contado pela data local do servidor do bot.
+availabilityReason pode ser:
+- economy_disabled
+- platform_offline
+- pending_task
+- not_ready
+- shield_active
+- shield_min_balance
+- insufficient_balance
+- monochrome_limit
 
-| key | Item | Preço | Limite diário | Quando fica disponível |
-| --- | --- | ---: | ---: | --- |
-| work | Resetar trabalho | 100.00 | 2 | Depois de usar os 2 trabalhos do dia |
-| fishing | Resetar pesca | 80.00 | 2 | Depois de usar as 2 pescarias do dia |
-| mining | Resetar mineração | 90.00 | 2 | Depois de usar as 2 minerações do dia |
-| casino | Resetar cassino | 50.00 | 5 | Depois de usar as 5 jogadas do dia |
-| transfer | Resetar transferência | 100.00 | 3 | Depois de fazer as 3 transferências do dia |
-| robbery | Resetar roubo | 200.00 | 3 | Depois de fazer as 3 tentativas de roubo do dia |
-| all | Resetar todos | 620.00 | — | Depois que trabalho, pesca, mineração e roubo atingirem seus limites |
+Para iniciar uma tarefa, use POST /api/account/local/tasks/start.
+Para concluir uma tarefa pendente, use POST
+/api/account/local/tasks/complete.
+Para comprar item da Loja da economia, use POST
+/api/account/local/shop-purchase com shop="bot".
 
-Um reset individual zera o contador daquela atividade para o dia atual,
-permitindo usá-la novamente. Não é uma compra limitada a uma por dia: após
-comprar e esgotar de novo o limite, o item pode voltar a ficar disponível. O
-reset all zera trabalho, pesca, mineração, cassino, transferência e roubo. Para
-comprar all, os requisitos são apenas os limites de trabalho, pesca, mineração
-e roubo; cassino ou transferência não precisam estar no limite. Depois do
-reset, os quatro requisitos precisam ser atingidos novamente antes de outra
-compra all.
+ESTETICA, ANIMACOES E FLUXO DA TELA
 
-O escudo é o item de proteção da Loja do Bot, não um reset: custa 200.00,
-exige saldo de carteira de pelo menos 500.00 e concede 5 cargas anti-roubo. Só
-pode comprar outro quando as cargas atuais chegarem a zero. Sua entrada tem
-product: true; os resets têm product: false.
+O app Android deve reproduzir o comportamento da pagina Loja & tarefas,
+sem usar WebView. A tela pode usar Material/Compose, mas deve preservar os
+seguintes estados e regras.
 
-Em ambas as lojas, os campos MinorUnits são inteiros em centésimos de SatCoin
-(100 = 1.00 SatCoin); Formatted é texto pronto para exibição. balance considera
-somente a carteira, que é de onde sai o pagamento; o cofre não pode ser usado.
-Se items vier vazio, exiba o estado de catálogo vazio.
+1. Estrutura visual recomendada
 
-Comprar item
-------------
-POST /api/account/local/shop-purchase
+- Cabecalho: nome do grupo/servidor e plataforma.
+- Card de saldo: carteira, Monocromos e cargas do escudo.
+- Secao "Tarefas": cards de resgate, trabalho, pesca, mineracao, cassino e
+  roubo.
+- Secao "Loja da economia": resets, escudo e Monocromos.
+- Ao clicar em uma tarefa, mostrar o fluxo apropriado:
+  - Cassino: dialogo para informar aposta.
+  - Roubo: dialogo com sortear, selecionar carteira ou informar ID.
+  - Demais tarefas: iniciar diretamente.
+- Ao comprar Monocromos: abrir dialogo de quantidade, total e desconto.
+- Mostrar feedback inline para erro, saldo insuficiente e plataforma offline.
 
-Envie cookie satbot_session, Origin do mesmo host e JSON:
+2. Estados dos cards
+
+Cada tarefa usa taskStatuses:
+- available=true: botao habilitado.
+- available=false: botao desabilitado e texto "Indisponivel".
+- remaining=1: mostrar "Ultimo uso disponivel hoje".
+- remaining>1: mostrar "x/y usos disponiveis hoje".
+- resgate ja usado: mostrar "Recompensa diaria resgatada".
+- tarefa pendente: mostrar "Tarefa em andamento" e desabilitar todas as
+  tarefas, inclusive o botao da tarefa atual.
+
+Cada item da loja usa store.items[].availabilityReason:
+- economy_disabled: economia desativada.
+- platform_offline: plataforma offline.
+- pending_task: aguarde a tarefa em andamento.
+- not_ready: limite diario ainda nao acabou.
+- shield_active: escudo ja ativo.
+- shield_min_balance: saldo minimo do escudo nao atingido.
+- insufficient_balance: saldo insuficiente.
+- monochrome_limit: limite de Monocromos atingido.
+
+O item deve ficar visualmente indisponivel quando available=false.
+Use uma borda ou fundo de alerta, desabilite o botao e mostre o motivo
+correspondente. Itens disponiveis devem ter destaque positivo.
+
+3. Animacao do cooldown
+
+Ao iniciar uma tarefa, o app deve abrir uma animacao/modal de espera.
+
+- Mostrar o icone da tarefa.
+- Mostrar titulo: Resgatando, Trabalhando, Pescando, Minerando,
+  Girando no cassino ou Preparando o roubo.
+- Mostrar circulo de progresso.
+- O progresso deve usar startedAt e completesAt do taskState.
+- Atualizar a porcentagem a cada frame ou a cada 250 ms.
+- Mostrar o tempo restante em segundos.
+- Nao permitir fechar a animacao enquanto status=pending.
+- No cassino, usar a animacao de tres rolos girando.
+- Para os demais tipos, usar o icone da tarefa com movimento suave.
+- Quando remainingMs chegar a zero, chamar POST
+  /api/account/local/tasks/complete.
+
+Nao use apenas um timer local iniciado do zero. O servidor controla o
+timestamp real. Ao abrir a tela, recarregar ou retornar ao app, consulte
+novamente GET /api/account/local/store-tasks e restaure o progresso usando
+startedAt/completesAt.
+
+4. Validacao contra reload e retorno ao app
+
+O app deve considerar o servidor a fonte da verdade:
+
+1. Ao abrir Loja & tarefas, chamar GET /api/account/local/store-tasks.
+2. Ler taskState:
+   - status=pending: restaurar a animacao de espera.
+   - status=completed: mostrar o resultado salvo.
+   - taskState=null: tela normal.
+3. Calcular remainingMs usando completesAt - hora atual do dispositivo.
+4. Se remainingMs > 0, continuar a animacao.
+5. Se remainingMs <= 0, chamar tasks/complete.
+6. Se tasks/complete responder HTTP 409 com remainingMs, ajustar o timer
+   para o valor informado pelo servidor e tentar novamente.
+7. Se tasks/complete responder HTTP 200, mostrar result e atualizar
+   taskStatuses, balanceValue e balanceFormatted.
+
+Nao permita que o usuario "pule" a espera apenas recarregando a pagina.
+O endpoint tasks/complete valida o tempo no servidor.
+
+Ao voltar ao app depois de muito tempo:
+- Recarregar a API.
+- Se a tarefa ja terminou no servidor, completar.
+- Se taskState.status=completed, nao chamar complete novamente; apenas
+  mostrar result.
+
+5. Resultado da tarefa
+
+Quando taskState.status=completed, o campo result pode conter:
+- title
+- icon
+- success
+- message
+- amountLabel
+- amountFormatted
+- balanceFormatted
+- monochromeText
+- resultLabel
+- resultValue
+- extraLabel
+- extraValue
+- remainingLabel
+- remaining
+- xp
+
+Mostrar:
+- Modal/card de resultado.
+- Icone e titulo.
+- Mensagem.
+- Destaque positivo para amountFormatted ou balanceFormatted.
+- Usar is-warning quando success=false.
+- Botao "Continuar" fecha o resultado.
+
+O app deve guardar localmente o ID da ultima tarefa cujo resultado foi
+fechado, para nao reapresentar o mesmo popup toda vez. Esse controle e
+apenas UI; o servidor continua retornando taskState.
+
+6. Fluxo de compra
+
+Para reset, escudo ou Monocromos:
+- Usar POST /api/account/local/shop-purchase.
+- Enviar shop="bot".
+- Enviar selection com a key do item.
+- quantity e opcional; para Monocromos, quantidade inteira positiva.
+- Atualizar saldo, Monocromos e cargas do escudo com a resposta.
+- Atualizar taskStatuses apos compra de reset.
+- Mostrar erro do campo error.
+
+Para Monocromos:
+- Mostrar preco unitario e desconto de 10% a partir de 10 unidades.
+- Calcular o total no app apenas para preview.
+- O servidor decide o total final e aplica o desconto.
+- Nao confiar no total calculado pelo app para debitar o saldo.
+
+7. Offline e erros
+
+- actionsAvailable=false: desabilitar tarefas e compras.
+- Ainda permitir consultar dados locais salvos.
+- HTTP 401: limpar sessao e voltar ao login.
+- HTTP 403: mostrar falta de permissao.
+- HTTP 409: conflito ou espera ainda em andamento.
+- HTTP 503: plataforma indisponivel.
+- Mostrar error do JSON ao usuario.
+
+8. Recomendacao de animacoes no Android
+
+- Usar MotionLayout ou AnimatedVisibility para entrada dos cards.
+- Usar Canvas/DrawScope para o circulo de progresso.
+- Usar animacao de rolos no cassino, mas sem bloquear a resposta do servidor.
+- Usar HapticFeedback leve ao concluir uma tarefa.
+- Respeitar prefers-reduced-motion/animacoes reduzidas do sistema.
+- Nao usar animacoes que mudem o tempo real da tarefa.
+
+4.7 Cofre
+
+POST /api/account/local/vault
+
+Corpo:
 {
   "platform": "discord",
   "groupId": "123456789012345678",
-  "shop": "market",
-  "selection": "1001"
+  "action": "deposit",
+  "amount": "10.50"
 }
 
-shop aceita "market" ou "bot". Para market, selection deve ser o ID do item
-(recomendado) ou o nome. Para bot, envie o key, como "work" ou "shield"; o
-servidor também aceita aliases, nome ou posição. A compra usa a carteira do
-usuário autenticado, não um userId arbitrário. O usuário precisa estar
-vinculado à plataforma e pertencer ao grupo.
+action: deposit ou withdraw.
+amount aceita texto decimal com ponto ou virgula.
 
-Sucesso (HTTP 200) no Mercado Local:
+Resposta:
 {
   "success": true,
-  "balance": "1 000.00💷",
-  "balanceValue": 100000,
-  "itemId": 1001,
-  "itemName": "Caneca da Comunidade",
-  "orderId": 42,
-  "quantity": 3
+  "balance": "R$ 100,00",
+  "vaultBalance": "R$ 10,50",
+  "totalBalance": "R$ 110,50",
+  "amount": "R$ 10,50",
+  "requestedAmount": "R$ 10,50",
+  "taxPaid": null,
+  "taxPeriods": 0,
+  "shortfall": null
 }
 
-A compra do Mercado Local desconta o preço e cria um pedido pendente para
-entrega manual pela equipe. Guarde orderId para referência e quantity para
-atualizar o estoque. Um cancelamento pelo grupo reembolsa o comprador e repõe
-uma unidade, se o item tiver estoque limitado.
+4.8 Transferencia
 
-Sucesso (HTTP 200) na Loja do Bot:
-{
-  "success": true,
-  "balance": "1 150.00💷",
-  "balanceValue": 115000,
-  "itemName": "resetar trabalho",
-  "itemKey": "work",
-  "price": "100.00💷",
-  "shieldCharges": 0
-}
+POST /api/account/local/transfer
 
-Um reset só pode ser comprado depois de esgotado o limite diário correspondente.
-O reset "all" exige que trabalho, pesca, mineração e roubo tenham atingido o
-limite. O escudo exige saldo mínimo de 500.00💷, custa 200.00💷 e não pode ser
-comprado novamente enquanto houver cargas ativas. A compra é aplicada
-imediatamente; shieldCharges indica as cargas do escudo (5 ao comprar).
-
-Após comprar, use balanceValue como novo saldo em centésimos e balance como
-texto de exibição. Para obter catálogo, disponibilidade e saldo atualizados,
-faça novamente o GET da loja selecionada.
-
-Erros da API de loja
---------------------
-- HTTP 400: loja ou item inválido, item inexistente, estoque esgotado, saldo
-  insuficiente, economia desativada, limite de reset ainda disponível ou
-  escudo/pré-requisito incompatível. O corpo contém {"error":"mensagem"}.
-- HTTP 401: sessão ausente, expirada ou inválida.
-- HTTP 403: Origin inválido no POST ou usuário não participa do grupo.
-- HTTP 404: plataforma não vinculada à Conta Central.
-- HTTP 503: integração ou loja indisponível.
-- HTTP 500: erro inesperado; exiba uma mensagem genérica e permita tentar de
-  novo.
-
-Contrato da API da Loja de Resets
----------------------------------
-A Loja de Resets é a modalidade "bot" da Loja do Bot. O app usa o mesmo GET
-de catálogo e POST de compra descritos acima, selecionando shop="bot":
-
-1. Carregue o catálogo e o estado atual do usuário:
-   GET /api/account/local/shop?platform=discord&groupId=ID_DO_GRUPO&shop=bot
-2. Mostre os itens de response.items. Use key como ID estável do produto,
-   priceFormatted para exibição e available para habilitar/desabilitar Comprar.
-3. Ao tocar em Comprar, envie POST /api/account/local/shop-purchase com
-   platform, groupId, shop="bot" e selection igual ao key.
-4. Em HTTP 200, atualize o saldo com balance/balanceValue e mostre o resultado.
-   Recarregue o GET para obter as disponibilidades e os contadores atualizados.
-
-A lista da Loja do Bot contém estes identificadores estáveis:
-work, fishing, mining, casino, transfer, robbery, all e shield. Os seis
-primeiros resets individuais e "all" têm product=false; shield é proteção e
-tem product=true. position é apenas a posição atual do item na lista, então
-prefira key para chamadas de compra.
-
-Para cada item, available é uma indicação de interface, não uma autorização:
-- true: economia ativa, saldo suficiente e condições atuais satisfeitas.
-- false: consulte availabilityReason. Os valores possíveis são
-  "economy_disabled", "insufficient_balance", "not_ready",
-  "all_not_ready", "shield_min_balance" e "shield_active".
-O servidor recalcula saldo, limites e estado do escudo na compra; pode recusar
-com HTTP 400 se o estado mudar depois do GET.
-
-Exemplo de compra de reset de trabalho:
-POST /api/account/local/shop-purchase
-Headers: Cookie: satbot_session=...; Origin: https://painel.exemplo.com
-Content-Type: application/json
+Corpo:
 {
   "platform": "discord",
   "groupId": "123456789012345678",
-  "shop": "bot",
-  "selection": "work"
+  "recipientId": "987654321012345678",
+  "amount": "10.50"
 }
 
-O POST usa sempre o usuário da sessão e sua conta de plataforma vinculada; não
-envie userId ou saldo no corpo. A resposta de sucesso contém success, balance
-(texto formatado), balanceValue (centésimos de SatCoin), itemName, itemKey,
-price e shieldCharges. Para o shield, shieldCharges será 5 após a compra; para
-os resets será 0. Não considere o reset concluído até receber HTTP 200.
+Valor minimo atual: 10.00 SatCoins.
 
-Para navegador ou WebView, inclua credentials: "include" no fetch para enviar
-o cookie automaticamente. No app nativo, armazene e envie o cookie de sessão
-recebido no login. POST exige Origin do mesmo host. Os erros de sessão,
-participação no grupo, economia desativada e compra recusada seguem os códigos
-descritos em "Erros da API de loja" acima.
-
-API de cosméticos de perfil
----------------------------
-A loja de cosméticos tem um GET para carregar o catálogo e os cosméticos do
-usuário e um POST, no mesmo caminho, para comprar/equipar ou remover um item.
-Os cosméticos e o saldo pertencem ao usuário naquela plataforma e naquele
-grupo/servidor.
-
-Carregar catálogo, saldo e aparência atual:
-GET /api/account/local/cosmetics?platform=discord&groupId=ID_DO_GRUPO
-
-Envie o cookie satbot_session. O usuário precisa ter a plataforma vinculada à
-Conta Central e participar do grupo. O GET não exige Origin. Em WebView, use
-credentials: "include"; em app nativo, reutilize o cookie recebido no login.
-
-Exemplo de resposta (HTTP 200):
+Resposta:
 {
-  "platform": "discord",
-  "group": {"id":"123456789012345678","name":"Comunidade Exemplo"},
-  "user": {
-    "id": "987654321012345678",
-    "name": "Ana Silva",
-    "avatarUrl": "https://cdn.discordapp.com/avatars/987654321012345678/avatar.png"
-  },
-  "economyEnabled": true,
-  "balanceMinorUnits": 125000,
-  "balanceFormatted": "1 250.00💷",
-  "cosmetics": {
-    "backgrounds": [
-      {
-        "key": "azul",
-        "id": 2000,
-        "label": "Azul",
-        "rarity": "rare",
-        "priceMinorUnits": 100000,
-        "priceFormatted": "1 000.00💷",
-        "owned": true,
-        "applied": true,
-        "stops": ["#354f82","#1c2a43","#101722"],
-        "accent": "#8fb5ff",
-        "rainbow": false
-      }
-    ],
-    "outlines": [
-      {
-        "key": "congelado_azul",
-        "id": 3011,
-        "label": "Congelado Azul-claro",
-        "rarity": "epic",
-        "priceMinorUnits": 400000,
-        "priceFormatted": "4 000.00💷",
-        "owned": false,
-        "applied": false,
-        "color": "#91dcff",
-        "rainbow": false,
-        "frozen": true
-      }
-    ],
-    "circles": [
-      {
-        "key": "azul",
-        "id": 4000,
-        "label": "Azul",
-        "rarity": "rare",
-        "priceMinorUnits": 100000,
-        "priceFormatted": "1 000.00💷",
-        "owned": false,
-        "applied": false,
-        "color": "#8fb5ff",
-        "rainbow": false,
-        "frozen": false
-      }
-    ],
-    "effects": [
-      {
-        "key": "congelado",
-        "id": 5000,
-        "label": "Congelado",
-        "rarity": "epic",
-        "priceMinorUnits": 400000,
-        "priceFormatted": "4 000.00💷",
-        "owned": false,
-        "applied": false,
-        "snowflakes": true
-      }
-    ]
+  "success": true,
+  "balance": "R$ 100,00",
+  "vaultBalance": "R$ 0,00",
+  "totalBalance": "R$ 100,00",
+  "amount": "R$ 10,50",
+  "receipt": {
+    "reference": "SAT-...",
+    "transferredAt": "2026-12-13T15:00:00.000Z",
+    "senderName": "Ana",
+    "senderId": "...",
+    "recipientName": "Beto",
+    "recipientId": "...",
+    "amount": "R$ 10,50",
+    "banner": "base64-ou-null",
+    "bannerError": null
   }
 }
 
-cosmetics contém quatro listas: backgrounds, outlines, circles e effects.
-Cada item tem key (identificador para ações), id, label, rarity, preço,
-owned (já pertence ao usuário) e applied (está equipado). O catálogo real
-contém todos os itens; o exemplo mostra apenas um de cada categoria.
-- Fundos: stops são as três cores do gradiente, accent é a cor de destaque e
-  rainbow indica um fundo animado.
-- Outlines e circles: color é a cor da linha; rainbow indica o estilo animado
-  e frozen indica o acabamento congelado.
-- Efeitos: snowflakes informa se o efeito desenha flocos de neve.
-- Os campos MinorUnits são centésimos de SatCoin (100 = 1.00 SatCoin);
-  Formatted já pode ser exibido. balanceMinorUnits é o saldo da carteira.
-- Itens já owned podem ser equipados sem custo; para item ainda não owned, a
-  ação de equipar compra e aplica o cosmético. Remover um item aplicado não o
-  remove da coleção.
+4.9 Unir Conta Central
 
-Comprar e equipar ou trocar o cosmético aplicado:
-POST /api/account/local/cosmetics
-Headers: Cookie: satbot_session=...; Origin: https://painel.exemplo.com
-Content-Type: application/json
+POST /api/account/local/merge
 
-Envie a plataforma e o grupo selecionado, mais uma ação e a key da categoria:
+Corpo:
 {
   "platform": "discord",
   "groupId": "123456789012345678",
-  "action": "set",
-  "background": "azul"
+  "code": "A1B2C3D4"
 }
 
-Ações e campos aceitos:
-- action "set" com background: aplicar um fundo.
-- action "setOutline" com outline: aplicar um outline.
-- action "setCircle" com circle: aplicar um círculo ao avatar.
-- action "setEffect" com effect: aplicar um efeito visual.
-- action "reset", "resetOutline", "resetCircle" ou "resetEffect": remover o
-  cosmético atualmente aplicado naquela categoria; não apaga itens owned.
+Resposta:
+{"success":true,"centralId":"uuid"}
 
-As ações set/setOutline/setCircle/setEffect compram automaticamente quando o
-item ainda não é owned e equipam sem cobrar se o usuário já o possui. Exemplo
-de sucesso ao aplicar um fundo:
+4.10 Tarefas economicas
+
+POST /api/account/local/tasks/start
+
+Corpo:
+{
+  "platform": "discord",
+  "groupId": "123456789012345678",
+  "task": "trabalho",
+  "bet": "10.00",
+  "targetId": "random"
+}
+
+task aceita os comandos economicos configurados pelo servidor.
+Campos opcionais:
+- bet: obrigatorio para cassino.
+- targetId: obrigatorio para roubo; use "random" para sortear.
+
+Resposta:
 {
   "success": true,
-  "background": "azul",
-  "boughtNow": true,
-  "balance": "250.00💷"
+  "state": {},
+  "cooldownSeconds": 3
 }
 
-boughtNow true significa que houve compra e desconto; false significa que o
-item já era do usuário e apenas foi equipado. O campo específico retornado é
-background, outline, circle ou effect. As ações reset retornam success,
-changed e balance; changed false significa que a categoria já estava sem item
-aplicado. Após qualquer alteração, faça novamente o GET para sincronizar todo o
-catálogo, saldo e estado aplicado.
+POST /api/account/local/tasks/complete
 
-O POST usa o usuário identificado pela sessão, não aceite um userId vindo do
-app. Exige cookie, Origin do mesmo host e participação no grupo. HTTP 400 pode
-indicar cosmético ou ação inválida, ou saldo insuficiente; HTTP 401 indica
-sessão inválida; HTTP 403 indica Origin inválido ou falta de participação;
-HTTP 404 indica plataforma não vinculada; HTTP 503/500 indicam indisponibilidade
-da plataforma ou falha inesperada. O corpo de erro é {"error":"mensagem"}.
+Corpo:
+{
+  "platform": "discord",
+  "groupId": "123456789012345678",
+  "taskId": "32-caracteres-hex"
+}
+
+Resposta:
+{
+  "success": true,
+  "state": {},
+  "taskStatuses": [],
+  "balanceValue": 120000,
+  "balanceFormatted": "R$ 1.200,00"
+}
+
+HTTP 409 indica que o intervalo ainda nao terminou ou que existe outra tarefa.
+
+5. VIP GLOBAL E VIP LOCAL
+
+5.1 Criar/consultar/retry pedido VIP Global
+
+POST /api/account/vip-global
+
+Corpo:
+{"action":"order.create","planId":"id","email":"usuario@example.com"}
+
+Actions:
+- order.create
+- order.report
+- order.retry
+
+Campos por action:
+- order.create: planId, email.
+- order.report: orderId.
+- order.retry: orderId.
+
+Resposta:
+{"order":{}}
+
+5.2 Comprar VIP local por saldo
+
+POST /api/account/local/vip-purchase
+
+Corpo:
+{
+  "platform": "discord",
+  "groupId": "123456789012345678",
+  "offerId": "1"
+}
+
+5.3 Criar pedido manual VIP local
+
+POST /api/account/local/vip-order
+
+Corpo:
+{
+  "platform": "discord",
+  "groupId": "123456789012345678",
+  "offerId": "1"
+}
+
+Resposta:
+{
+  "success": true,
+  "orderId": "id",
+  "message": "Pedido criado."
+}
+
+5.4 Administrar VIP local
+
+POST /api/account/local/admin-community-vip
+
+Corpo base:
+{
+  "platform": "discord",
+  "groupId": "123456789012345678",
+  "action": "state"
+}
+
+Actions:
+- state: consulta o estado atual.
+- member-set: userId, permanent, durationMs.
+- member-remove: userId.
+- offer-upsert: type, durationMs, price ou priceCents, offerId opcional.
+- offer-remove: type, offerId.
+- order-resolve: orderId, status (approved/rejected).
+- command-set: command, enabled.
+- settings-set: followGlobalVip, stickerDescription, customStickerTagVipOnly.
+- role-set: roleId; Discord somente.
+
+Resposta:
+{
+  "success": true,
+  "message": "...",
+  "communityVip": {}
+}
+
+6. ADMINISTRACAO DO GRUPO
+
+As rotas administrativas exigem sessao, plataforma vinculada e permissao
+administrativa no grupo. O app deve tratar HTTP 403 como falta de permissao.
+
+6.1 Abrir/fechar chat
+
+POST /api/account/local/admin-chat-control
+
+Corpo:
+{
+  "platform": "discord",
+  "groupId": "123456789012345678",
+  "channelId": "987654321012345678",
+  "action": "open"
+}
+
+action: open, close ou status.
+WhatsApp usa o grupo como chat e nao exige channelId.
+
+6.2 Logs de auditoria
+
+POST /api/account/local/admin-audit-logs
+
+Consulta:
+{
+  "platform": "discord",
+  "groupId": "123456789012345678"
+}
+
+Atualizacao:
+{
+  "platform": "discord",
+  "groupId": "123456789012345678",
+  "auditLogs": {
+    "enabled": true,
+    "categories": {
+      "moderation": true,
+      "economy": true
+    }
+  }
+}
+
+O objeto categories deve conter todas as chaves aceitas pelo servidor.
+
+6.3 Canal de logs do Discord
+
+POST /api/account/local/admin-log-channel
+
+Corpo:
+{
+  "platform": "discord",
+  "groupId": "123456789012345678",
+  "channelId": "987654321012345678"
+}
+
+channelId vazio remove o canal.
+
+6.4 Opcoes de escopo
+
+POST /api/account/local/admin-systems-options
+
+Corpo:
+{
+  "platform": "discord",
+  "groupId": "123456789012345678"
+}
+
+Resposta varia por plataforma:
+- Discord: categories, chatChannels, logChannels, logChannelId.
+- Telegram: topics, isForum.
+- WhatsApp: hasCommunity, communityName.
+
+6.5 Configuracao geral de sistema
+
+POST /api/account/local/admin-settings-state
+
+Corpo:
+{
+  "platform": "discord",
+  "groupId": "123456789012345678",
+  "scope": {
+    "level": "server",
+    "categoryId": null,
+    "chatId": null,
+    "threadId": null
+  }
+}
+
+Resposta:
+{"settings":{}}
+
+POST /api/account/local/admin-settings
+
+Corpo:
+{
+  "platform": "discord",
+  "groupId": "123456789012345678",
+  "scope": {},
+  "setting": "economy",
+  "enabled": true
+}
+
+setting aceita as chaves de ADMIN_SYSTEM_SETTINGS:
+antilink, antimedia, antipalavras, antiraid, blockcmd, welcome, goodbye,
+autoApprove, autofigu, autodownload, autoTranscribe, autoia, autorepo,
+agendar, monitorStock, monitorCafe, monitorWeather, monitorRandomWeather,
+activity, xp, economy, soadm.
+
+6.6 Protecao e automacao
+
+Rotas de estado e atualizacao:
+
+- /api/account/local/admin-antilink-state
+- /api/account/local/admin-antilink
+- /api/account/local/admin-antimedia-state
+- /api/account/local/admin-antimedia
+- /api/account/local/admin-antipalavras-state
+- /api/account/local/admin-antipalavras
+- /api/account/local/admin-antiraid-state
+- /api/account/local/admin-antiraid
+- /api/account/local/admin-blockcmd-state
+- /api/account/local/admin-blockcmd
+- /api/account/local/admin-welcome-state
+- /api/account/local/admin-welcome
+- /api/account/local/admin-goodbye-state
+- /api/account/local/admin-goodbye
+- /api/account/local/admin-autorepo-state
+- /api/account/local/admin-autorepo
+- /api/account/local/admin-autodownload-state
+- /api/account/local/admin-autodownload
+- /api/account/local/admin-autoia-state
+- /api/account/local/admin-autoia
+- /api/account/local/admin-monitor-state
+- /api/account/local/admin-monitor
+
+Corpo base:
+{
+  "platform": "discord",
+  "groupId": "123456789012345678",
+  "scope": {},
+  "config": {}
+}
+
+Para monitor, inclua:
+{"setting":"monitorStock"}
+
+setting aceita monitorStock, monitorCafe, monitorWeather ou
+monitorRandomWeather.
+
+Media de boas-vindas/despedidas:
+- /api/account/local/admin-welcome-media
+- /api/account/local/admin-goodbye-media
+
+Corpo:
+{
+  "platform": "discord",
+  "groupId": "...",
+  "scope": {},
+  "fileName": "imagem.png",
+  "mimeType": "image/png",
+  "data": "data:image/png;base64,..."
+}
+
+Limite: 12 MB no upload.
+
+6.7 Agendamentos
+
+POST /api/account/local/admin-schedules-state
+
+Corpo:
+{
+  "platform": "discord",
+  "groupId": "123456789012345678",
+  "scope": {}
+}
+
+POST /api/account/local/admin-schedules
+
+Actions:
+- create
+- update
+- delete
+- toggle
+- test
+- removeMedia
+
+Exemplo:
+{
+  "platform": "discord",
+  "groupId": "123456789012345678",
+  "scope": {},
+  "action": "create",
+  "config": {}
+}
+
+POST /api/account/local/admin-schedules-media
+
+Corpo:
+{
+  "platform": "discord",
+  "groupId": "...",
+  "scope": {},
+  "id": "schedule-id",
+  "fileName": "arquivo.mp4",
+  "mimeType": "video/mp4",
+  "data": "data:video/mp4;base64,..."
+}
+
+POST /api/account/local/admin-schedules-overview
+
+Retorna a lista de agendamentos no escopo selecionado.
+
+6.8 XP, RP e autoaprovação
+
+POST /api/account/local/admin-xp-state
+
+Corpo:
+{
+  "platform":"discord",
+  "groupId":"...",
+  "scope":{}
+}
+
+Retorna config e destinations.
+
+POST /api/account/local/admin-xp
+
+Corpo:
+{
+  "platform":"discord",
+  "groupId":"...",
+  "scope":{},
+  "config":{
+    "muted":true,
+    "destination":"channel-id"
+  }
+}
+
+POST /api/account/local/admin-rp-state
+
+Corpo:
+{
+  "platform":"discord",
+  "groupId":"...",
+  "scope":{},
+  "setting":"economy",
+  "query":"nome-ou-id"
+}
+
+setting: economy, xp ou activity.
+
+POST /api/account/local/admin-rp-action
+
+Corpo:
+{
+  "platform":"discord",
+  "groupId":"...",
+  "scope":{},
+  "setting":"economy",
+  "action":"set",
+  "userId":"...",
+  "amount":"10.50"
+}
+
+Actions:
+- resetAll
+- reset
+- set
+- add
+- subtract
+
+Para activity, somente reset.
+Para economy/xp, set/add/subtract aceitam amount.
+
+POST /api/account/local/admin-autoApprove-state
+
+Retorna a configuracao atual.
+
+POST /api/account/local/admin-autoApprove
+
+Corpo:
+{
+  "platform":"whatsapp",
+  "groupId":"...",
+  "scope":{},
+  "config":{
+    "intervalSeconds":30,
+    "maxMembers":100,
+    "blockedNames":[],
+    "blockedSymbols":[],
+    "schedules":[{"start":"08:00","end":"18:00"}]
+  }
+}
+
+6.9 Ranking da economia e cofre
+
+POST /api/account/local/admin-economy-ranking-state
+
+Consulta o includeVault atual.
+
+POST /api/account/local/admin-economy-ranking
+
+Corpo:
+{
+  "platform":"discord",
+  "groupId":"...",
+  "includeVault":true
+}
+
+POST /api/account/local/admin-vault-config-state
+
+Consulta a configuracao do cofre.
+
+POST /api/account/local/admin-vault-config
+
+Corpo:
+{
+  "platform":"discord",
+  "groupId":"...",
+  "config":{
+    "mode":"...",
+    "minimumMovement":100,
+    "taxType":"...",
+    "taxRateBasisPoints":0,
+    "taxFixedAmount":0,
+    "robberyVaultChance":0
+  }
+}
+
+6.10 Busca Local
+
+POST /api/account/local/admin-local-signal-search-state
+
+Consulta a configuracao atual.
+
+POST /api/account/local/admin-local-signal-search
+
+Corpo:
+{
+  "platform":"discord",
+  "groupId":"...",
+  "config":{
+    "enabled":true,
+    "specializedEnabled":true,
+    "price":3000,
+    "tiers":{},
+    "featured":null
+  }
+}
+
+A soma das chances deve ser 100%. O servidor valida premios, garantias,
+destaques e itens cadastrados.
+
+6.11 Loja 2 / Mercado Local
+
+POST /api/account/local/admin-store2-state
+
+Consulta a loja e os pedidos.
+
+POST /api/account/local/admin-store2
+
+Corpo base:
+{
+  "platform":"discord",
+  "groupId":"...",
+  "action":"details"
+}
+
+Actions:
+- details: title, notice.
+- add: item.
+- edit: itemId, item.
+- remove: itemId.
+- delivered: orderId.
+- cancelled: orderId.
+
+item:
+{
+  "name":"Nome",
+  "category":"Categoria",
+  "price":1000,
+  "quantity":1,
+  "rarity":"common"
+}
+
+quantity pode ser inteiro ou "infinite".
+
+6.12 Moderacao
+
+POST /api/account/local/moderation-config
+
+Corpo:
+{
+  "platform":"discord",
+  "groupId":"...",
+  "max":3,
+  "action":"kick"
+}
+
+action: kick ou ban.
+
+POST /api/account/local/moderation-options
+
+Retorna roles no Discord ou levels no Telegram.
+
+POST /api/account/local/moderation-data
+
+Retorna max, action, entries e total.
+
+POST /api/account/local/moderation-search
+
+Corpo:
+{
+  "platform":"discord",
+  "groupId":"...",
+  "query":"nome-ou-id"
+}
+
+POST /api/account/local/moderation-action
+
+Corpo:
+{
+  "platform":"discord",
+  "groupId":"...",
+  "action":"warn",
+  "userId":"...",
+  "reason":"...",
+  "durationMinutes":60,
+  "roleId":"...",
+  "level":"..."
+}
+
+Actions:
+- warn
+- removeWarnings
+- kick
+- ban
+- mute
+- unmute
+- unban
+- promote
+- demote
+- addRole
+- removeRole
+
+Nem todas as actions existem em todas as plataformas. O app deve usar
+moderation-options para montar escolhas.
+
+7. SUPERUSUARIO
+
+Estas rotas exigem uma Conta Central vinculada a uma conta de superusuario
+na plataforma informada.
+
+7.1 Destaque global da Busca de Sinais
+
+POST /api/account/su/signal-search
+
+Corpo:
+{
+  "platform":"discord",
+  "characterId":123
+}
+
+characterId null ou "" remove o destaque.
+
+7.2 VIP Global administrativo
+
+POST /api/account/su/global-vip
+
+Corpo base:
+{
+  "platform":"discord",
+  "action":"plan.create"
+}
+
+Actions:
+- payment.manual.update
+- plan.create
+- plan.edit
+- plan.archive
+- order.send-pix
+- order.approve
+- order.reject
+- user.update
+
+7.3 Aluguel, Mercado Pago, OnlyChats e sugestoes
+
+POST /api/account/su/rental
+
+Corpo base:
+{
+  "platform":"discord",
+  "action":"settings.update"
+}
+
+Actions principais:
+- mercadopago.update
+- settings.update
+- plan.create
+- plan.edit
+- plan.delete
+- order.edit
+- order.pix
+- order.mercadopago.resend
+- order.approve
+- order.reject
+- order.delete
+- subscription.create
+- subscription.edit
+- subscription.delete
+- onlychats.update
+- onlychats.add
+- onlychats.remove
+- suggestion.settings
+- suggestion.accept
+- suggestion.thank
+- suggestion.reject
+- suggestion.delete
+
+Use targetPlatform quando a action for feita em outra plataforma.
+
+7.4 Imagem de sugestao
+
+GET /api/account/su/suggestions/media?plataforma=discord&id=ID
+
+Retorna a imagem binaria ou HTTP 404.
+
+8. RPG MAKER
+
+GET /api/rpg-maker/catalog?plataforma=discord
+
+Exige sessao de superusuario da plataforma.
+
+Resposta:
+{"catalog":{}}
+
+POST /api/rpg-maker/catalog
+
+Exige Origin.
+
+Actions:
+- attribute
+- attribute.update
+- effect
+- effect.update
+- move
+- move.update
+- character
+- character.update
+
+Corpo base:
+{
+  "platform":"discord",
+  "action":"attribute",
+  "nome":"Forca"
+}
+
+character e character.update aceitam imageData em data URL:
+data:image/png;base64,...
+
+GET /api/rpg/characters/<id>/image
+
+Retorna a imagem do personagem, sem sessao.
+
+9. PERFIL E RANKINGS PUBLICOS
+
+Estes endpoints nao exigem cookie.
+
+GET /api/perfil?plataforma=discord&usuario=ID
+
+Retorna dados do perfil.
+
+GET /api/rankxp?plataforma=discord&grupo=ID
+
+Retorna top 5 de XP.
+
+GET /api/rankrico?plataforma=discord&grupo=ID
+
+Retorna top 5 de riqueza.
+
+GET /api/rankatividade?plataforma=discord&grupo=ID
+
+Retorna top 5 de atividade.
+
+GET /api/rankatividade-all?plataforma=discord&grupo=ID
+
+Retorna todos os registros de atividade.
+
+Aliases aceitos:
+- plataforma ou platform
+- grupo ou group
+- /api/rankativos alias de /api/rankatividade
+
+Resposta de ranking:
+{
+  "type": "xp",
+  "platform": "discord",
+  "groupId": "123456789012345678",
+  "groupName": "Comunidade Exemplo",
+  "entries": []
+}
+
+O campo entries varia por ranking:
+- XP: xp, level.
+- Riqueza: balance, vaultBalance, totalBalance.
+- Atividade: total, messages, commands, stickers, files.
+
+10. CHECKLIST DE IMPLEMENTACAO NO ANDROID
+
+1. Criar um HTTP client com CookieJar persistente.
+2. Configurar base URL sem barra final.
+3. Enviar Origin igual ao host da base em todos os POST.
+4. Enviar Content-Type application/json.
+5. Fazer GET /api/ping antes do login.
+6. Fazer POST /api/login e guardar o cookie.
+7. Fazer GET /api/account/me.
+8. Fazer POST /api/account/platform-groups.
+9. Escolher platform e groupId.
+10. Fazer GET /api/account/local/home.
+11. Tratar 401 limpando sessao e voltando ao login.
+12. Tratar 403 como falta de permissao.
+13. Tratar 503 como plataforma offline.
+14. Nunca registrar cookie, senha, token ou chave em logs.
+15. Usar os campos ...Formatted para texto e os campos numericos para calculos.
+
+11. REGRAS DE COMPATIBILIDADE
+
+- A API atual usa JSON e cookies; nao use WebView para autenticar.
+- O backend pode retornar campos adicionais. O app deve ignorar campos
+  desconhecidos.
+- O app nao deve assumir que uma resposta sempre tera todos os campos.
+- Datas sao ISO 8601 em UTC.
+- IDs sao strings, mesmo quando aparentam numeros.
+- Valores monetarios sao minor units; o campo Formatted e apenas exibicao.
+- A rota /api/ping e a unica validacao publica de instancia.
+- Toda rota autenticada depende do cookie satbot_session.

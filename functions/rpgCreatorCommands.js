@@ -121,6 +121,8 @@ function promptForCharacter(message, draft, interaction = null) {
         imagem: `Anexe uma imagem PNG, JPEG, GIF ou WebP e envie \`${prefix}rpgpersonagem continuar\`.`,
         fraquezas: "Selecione uma ou mais fraquezas/afinidades de combate. Conclua quando terminar.",
         clonador: "O personagem pode clonar golpes?",
+        respawn: "O personagem pode usar respawn? Ele revive quando houver outro membro vivo na equipe.",
+        respawnNivel: "Informe o nível mínimo para o personagem usar respawn.",
         golpes: "Selecione os golpes permanentes. Conclua quando terminar.",
         limite: "Informe o limite total de golpes, ou escolha ilimitado.",
         raridade: "Escolha a raridade. Personagens comuns podem ser escolhidos como personagem inicial gratuito.",
@@ -141,6 +143,11 @@ function promptForCharacter(message, draft, interaction = null) {
         buttons = [
             { id: "rpgpersonagem:clone:yes", label: "Sim, pode clonar", style: ButtonStyle.Success },
             { id: "rpgpersonagem:clone:no", label: "Não clona", style: ButtonStyle.Secondary }
+        ];
+    } else if (draft.step === "respawn") {
+        buttons = [
+            { id: "rpgpersonagem:respawn:yes", label: "Ativar respawn", style: ButtonStyle.Success },
+            { id: "rpgpersonagem:respawn:no", label: "Sem respawn", style: ButtonStyle.Secondary }
         ];
     } else if (draft.step === "golpes") {
         buttons = selectionChoices("rpgpersonagem", "golpes", catalog.golpes, draft.data.golpesPermanentes);
@@ -173,7 +180,8 @@ function beginDraft(message, command, kind) {
                 fraquezas: [],
                 afinidades: [],
                 golpesPermanentes: [],
-                podeClonarGolpes: false
+                podeClonarGolpes: false,
+                respawnLevel: null
             }
         };
     drafts.set(draftKey(command, message), draft);
@@ -182,7 +190,7 @@ function beginDraft(message, command, kind) {
 
 function advanceDraft(draft, kind) {
     const moveSteps = ["nome", "dano", "mana", "stamina", "hp", "tipo", "nivel", "frases", "efeitos"];
-    const characterSteps = ["nome", "base", "sexo", "hp", "mana", "stamina", "agilidade", "imagem", "fraquezas", "clonador"];
+    const characterSteps = ["nome", "base", "sexo", "hp", "mana", "stamina", "agilidade", "imagem", "fraquezas", "clonador", "respawn"];
     const steps = kind === "move" ? moveSteps : characterSteps;
     const currentIndex = steps.indexOf(draft.step);
     draft.step = steps[currentIndex + 1] || "complete";
@@ -345,6 +353,10 @@ async function executeCharacter(message, args) {
             } else if (draft.step === "limite") {
                 draft.data.limiteGolpesAprendidos = parseNumber(value, "Limite", true);
                 draft.step = "raridade";
+            } else if (draft.step === "respawnNivel") {
+                draft.data.respawnLevel = parseNumber(value, "Nível de respawn", true);
+                if (draft.data.respawnLevel < 1) throw new Error("O nível de respawn precisa ser maior que zero.");
+                draft.step = draft.data.podeClonarGolpes ? "limite" : "golpes";
             } else if (draft.step === "raridade") {
                 const rarity = value.toLocaleLowerCase();
                 if (!catalogStore.CHARACTER_RARITIES.includes(rarity)) {
@@ -382,7 +394,7 @@ async function executeCharacter(message, args) {
             throw new Error(`Use \`${prefix}rpgpersonagem clonar sim\` ou \`${prefix}rpgpersonagem clonar nao\`.`);
         }
         draft.data.podeClonarGolpes = value === "sim";
-        draft.step = draft.data.podeClonarGolpes ? "limite" : "golpes";
+        draft.step = "respawn";
         return promptForCharacter(message, draft);
     }
     if (action === "raridade" && draft.step === "raridade") {
@@ -404,7 +416,20 @@ async function executeCharacter(message, args) {
     }
     if (action === "limite" && args[1]?.toLowerCase() === "ilimitado") {
         draft.data.limiteGolpesAprendidos = null;
-        draft.step = "complete";
+        draft.step = "raridade";
+        return promptForCharacter(message, draft);
+    }
+    if (action === "respawn" && draft.step === "respawn") {
+        const value = String(args[1] || "").toLowerCase();
+        if (!["sim", "nao", "não"].includes(value)) {
+            throw new Error(`Use \`${prefix}rpgpersonagem respawn sim\` ou \`${prefix}rpgpersonagem respawn nao\`.`);
+        }
+        if (value === "sim") {
+            draft.step = "respawnNivel";
+        } else {
+            draft.data.respawnLevel = null;
+            draft.step = draft.data.podeClonarGolpes ? "limite" : "golpes";
+        }
         return promptForCharacter(message, draft);
     }
     if (action === "salvar") {
@@ -415,7 +440,7 @@ async function executeCharacter(message, args) {
         drafts.delete(key);
         return message.reply({ text: `✅ Personagem "${character.nome}" criado com ID ${character.id}.` });
     }
-    throw new Error(`Use ${prefix}rpgpersonagem criar, continuar <valor>, sexo <opção>, fim, golpe <id>, limite ilimitado, salvar ou cancelar.`);
+    throw new Error(`Use ${prefix}rpgpersonagem criar, continuar <valor>, sexo <opção>, respawn sim|nao, fim, golpe <id>, limite ilimitado, salvar ou cancelar.`);
 }
 
 function createAttributeCommand() {
@@ -567,10 +592,13 @@ function createCharacterCommand() {
                 draft.step = "hp";
             } else if (action === "clone") {
                 draft.data.podeClonarGolpes = field === "yes";
-                if (draft.data.podeClonarGolpes) {
-                    draft.step = "limite";
+                draft.step = "respawn";
+            } else if (action === "respawn") {
+                if (field === "yes") {
+                    draft.step = "respawnNivel";
                 } else {
-                    draft.step = "golpes";
+                    draft.data.respawnLevel = null;
+                    draft.step = draft.data.podeClonarGolpes ? "limite" : "golpes";
                 }
             } else if (action === "limit" && field === "unlimited") {
                 draft.data.limiteGolpesAprendidos = null;

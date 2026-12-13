@@ -105,6 +105,14 @@ const ADMIN_SETTING_CARD_ICONS = {
   xp: "LV", economy: "◎", soadm: "♙"
 };
 const ADMIN_SYSTEM_SETTING_KEYS = new Set(ADMIN_SYSTEM_SETTINGS.map(setting => setting.key));
+const ECONOMY_TASK_DEFINITIONS = [
+  { key: "resgate", title: "Resgatar", icon: "🎁", description: "Colete sua recompensa diária de SatCoins." },
+  { key: "trabalho", title: "Trabalhar", icon: "💼", description: "Faça um trabalho e receba SatCoins e XP." },
+  { key: "pesca", title: "Pescar", icon: "🎣", description: "Pesque para encontrar peixes, recompensas ou imprevistos." },
+  { key: "mineracao", title: "Minerar", icon: "⛏️", description: "Explore a mina em busca de minérios e recompensas." },
+  { key: "cassino", title: "Cassino", icon: "🎰", description: "Escolha sua aposta e gire a máquina de frutas." },
+  { key: "roubo", title: "Roubo", icon: "🥷", description: "Escolha uma vítima entre as carteiras salvas ou informe um ID." }
+];
 const webSessions = new Map();
 const webLoginAttempts = new Map();
 
@@ -2948,14 +2956,6 @@ function renderEconomyTasks(data) {
   const defaultCasinoBet = (webEconomyTaskCommands.cassino.defaultBet / 100).toFixed(2);
   const groupType = data.platform === "discord" ? "Servidor" : "Grupo";
   const profileLink = `/painel-local?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}`;
-  const taskDefinitions = [
-    { key: "resgate", title: "Resgatar", icon: "🎁", description: "Colete sua recompensa diária de SatCoins." },
-    { key: "trabalho", title: "Trabalhar", icon: "💼", description: "Faça um trabalho e receba SatCoins e XP." },
-    { key: "pesca", title: "Pescar", icon: "🎣", description: "Pesque para encontrar peixes, recompensas ou imprevistos." },
-    { key: "mineracao", title: "Minerar", icon: "⛏️", description: "Explore a mina em busca de minérios e recompensas." },
-    { key: "cassino", title: "Cassino", icon: "🎰", description: "Escolha sua aposta e gire a máquina de frutas." },
-    { key: "roubo", title: "Roubo", icon: "🥷", description: "Escolha uma vítima entre as carteiras salvas ou informe um ID." }
-  ];
   const resetRequirements = {
     work: ["trabalho"],
     fishing: ["pesca"],
@@ -2979,7 +2979,7 @@ function renderEconomyTasks(data) {
   const displayedCooldownSeconds = hasPendingTask
     ? Math.max(1, Math.ceil((data.taskState.completesAt - data.taskState.startedAt) / 1000))
     : Math.max(1, Number(data.cooldownSeconds) || 1);
-  const taskCards = taskDefinitions.map(task => {
+  const taskCards = ECONOMY_TASK_DEFINITIONS.map(task => {
     const status = taskStatuses.get(task.key);
     const isActive = hasPendingTask && data.taskState.task === task.key;
     const statusClass = status?.available ? "ready" : "exhausted";
@@ -3724,15 +3724,7 @@ function renderLocalAccount(data) {
     : data.communityVip.permanent
       ? "Permanente"
       : `Ativo até ${escapeHtml(vipHelper.formatDateTimeDetailed(data.communityVip.expiresAt))}`;
-  const vipOfferCards = [
-    ...data.communityVip.shopOffers.map(offer =>
-      `<article class="local-stat"><small>Loja · oferta #${offer.id}</small><strong>${escapeHtml(vipHelper.formatDurationText(offer.durationMs))}</strong><span>${currency(offer.price)}</span><button type="button" class="admin-panel-button" data-local-vip-action="purchase" data-offer-id="${offer.id}">Comprar com SatCoins</button></article>`
-    ),
-    ...data.communityVip.manualOffers.map(offer =>
-      `<article class="local-stat"><small>Pedido manual · oferta #${offer.id}</small><strong>${escapeHtml(vipHelper.formatDurationText(offer.durationMs))}</strong><span>R$ ${(offer.priceCents / 100).toFixed(2).replace(".", ",")}</span><button type="button" class="admin-panel-button" data-local-vip-action="order" data-offer-id="${offer.id}">Criar pedido</button></article>`
-    )
-  ];
-  const localVipSection = `<section class="local-panel local-vip-panel" id="localVipSection"><h2>VIP local</h2><p class="muted">O benefício vale somente neste grupo ou servidor. VIPG global controla apenas o uso do bot no privado.</p><div class="local-vip-status">${communityVipStatus}</div><div class="local-stats">${vipOfferCards.length ? vipOfferCards.join("") : '<p class="muted">Nenhuma oferta VIP está disponível neste grupo.</p>'}</div><p class="local-feedback" id="localVipFeedback" role="status" aria-live="polite"></p></section>`;
+  const localVipSection = `<section class="local-panel local-vip-panel" id="localVipSection"><h2>VIP local</h2><p class="muted">O benefício vale somente neste grupo ou servidor. VIPG global controla apenas o uso do bot no privado.</p><div class="local-vip-status">${communityVipStatus}</div><a class="admin-panel-button" href="/mercado-local?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">Ver ofertas VIP na loja local</a></section>`;
 
   const superUserLink = data.isSuperUser
     ? `<a class="admin-panel-button" href="/painel-su?plataforma=${encodeURIComponent(data.platform)}">✦ Painel de superusuário</a>`
@@ -3851,7 +3843,7 @@ function renderLocalAccount(data) {
     <nav class="local-topbar"><a href="/dashboard">← Conta Central</a><span>${safeBotName} · Painel local</span></nav>
     <header class="${localHeroClasses}"><div class="local-hero-main"><span class="${avatarFrameClasses}" ${avatarFrameStyle}><img class="local-avatar" src="${escapeHtml(data.avatarUrl || "/semfoto.jpg")}" alt="Foto de perfil de ${escapeHtml(data.userName)}" onerror="this.onerror=null;this.src='/semfoto.jpg'">${avatarFrostMarks}</span><div><div class="eyebrow">Painel da conta local</div><h1>${escapeHtml(data.userName)}</h1><p>${groupType}: ${escapeHtml(data.groupName)} · ${escapeHtml(data.platform)}</p></div></div>${data.canManage || data.isSuperUser ? `<div class="local-hero-actions"><div class="local-hero-action-links">${adminPanelLink}${superUserLink}</div></div>` : ""}</header>
     ${offlineNotice}
-    <aside class="local-vip-overview" aria-label="Status do VIP local"><span class="local-vip-overview-icon" aria-hidden="true">👑</span><div class="local-vip-overview-info"><small>VIP local neste ${groupType.toLowerCase()}</small><strong>${communityVipStatus}</strong></div><a href="#localVipSection">Ver benefícios e ofertas</a></aside>
+    <aside class="local-vip-overview" aria-label="Status do VIP local"><span class="local-vip-overview-icon" aria-hidden="true">👑</span><div class="local-vip-overview-info"><small>VIP local neste ${groupType.toLowerCase()}</small><strong>${communityVipStatus}</strong></div><a href="/mercado-local?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">Ver ofertas na loja local</a></aside>
     <section class="local-section" aria-labelledby="displaySectionTitle">
       <header class="local-section-heading"><div><h2 id="displaySectionTitle">Exibição</h2><p>Consulte seus dados e posições neste grupo ou servidor.</p></div></header>
       <div class="local-layout">
@@ -3898,15 +3890,6 @@ function renderLocalAccount(data) {
       try{const result=await submitLocalAction("/api/account/local/merge",{code:document.getElementById("mergeCode").value.trim().toUpperCase()});feedback("joinFeedback","Contas unidas. Conta Central: "+result.centralId,false);event.currentTarget.reset();}
       catch(error){feedback("joinFeedback",error.message,true)}finally{button.disabled=false}
     });
-    document.querySelectorAll("[data-local-vip-action]").forEach(button=>button.addEventListener("click",async()=>{
-      const action=button.dataset.localVipAction,offerId=button.dataset.offerId;
-      button.disabled=true;feedback("localVipFeedback","Enviando solicitação...",false);
-      try{
-        const result=await submitLocalAction(action==="purchase"?"/api/account/local/vip-purchase":"/api/account/local/vip-order",{offerId});
-        feedback("localVipFeedback",(result.message||"Solicitação concluída.")+(result.warning?" "+result.warning:""),false);
-        window.setTimeout(()=>window.location.reload(),900);
-      }catch(error){feedback("localVipFeedback",error.message,true);button.disabled=false}
-    }));
   </script></body></html>`;
 }
 
@@ -5318,15 +5301,18 @@ function renderShopCatalog(data, shopType) {
       <section class="catalog-category"><h2>${escapeHtml(category)}</h2>
         <div class="catalog-items">${entries.map(item => {
           const selection = botShop ? item.key : item.id;
+          const isVipOrder = Boolean(item.vipOrderOfferId);
           const outOfStock = !botShop && item.quantity === 0;
           const shieldActive = botShop && item.key === "shield" && shopContext.shieldCharges > 0;
-          const detail = botShop
+          const detail = isVipOrder
+            ? `Oferta #${item.vipOrderOfferId} · Pedido manual em reais`
+            : botShop
             ? rarityLabels[item.rarity] || "Item da economia"
             : `ID ${item.id} · <span class="catalog-stock">${item.quantity === null ? "Estoque ilimitado" : `Estoque: ${item.quantity}`}</span>`;
           return `<article class="catalog-item" data-shop-item="${escapeHtml(String(selection))}" data-shop-price="${Number(item.price) || 0}">
             <div><h3>${escapeHtml(item.name)}</h3><p>${detail}</p></div>
             ${(() => {
-              const affordable = balance >= Number(item.price);
+              const affordable = isVipOrder || balance >= Number(item.price);
               let ready = true;
               let unavailableReason = "";
               if (!affordable) unavailableReason = "Saldo insuficiente";
@@ -5343,8 +5329,11 @@ function renderShopCatalog(data, shopType) {
                 unavailableReason = "Esgotado";
               }
               const canPurchase = affordable && ready;
-              return `<div class="catalog-item-action"><strong>${economy.formatMoney(item.price)}</strong>${canPurchase
-                ? `<button class="catalog-buy" type="button" data-shop-purchase="${escapeHtml(String(selection))}">Comprar</button>`
+              const priceLabel = isVipOrder
+                ? `R$ ${(Number(item.priceCents) / 100).toFixed(2).replace(".", ",")}`
+                : economy.formatMoney(item.price);
+              return `<div class="catalog-item-action"><strong>${priceLabel}</strong>${canPurchase
+                ? `<button class="catalog-buy" type="button" data-shop-purchase="${escapeHtml(String(selection))}">${isVipOrder ? "Criar pedido" : "Comprar"}</button>`
                 : `<span class="catalog-unavailable">${escapeHtml(unavailableReason || "Indisponível")}</span>`}</div>`;
             })()}
           </article>`;
@@ -8116,6 +8105,240 @@ function sendJson(response, statusCode, payload, headers = {}) {
     ...headers
   });
   response.end(JSON.stringify(payload));
+}
+
+function buildSignalSearchApiPayload({
+  platform,
+  data,
+  searchState,
+  localSearch
+}) {
+  const specialized = searchState.levels.especializada;
+  const monochromePrice = Number(specialized?.price) ||
+    Number(economy.SIGNAL_SEARCH_LEVELS.especializada.price) || 0;
+  const levels = Object.fromEntries(Object.entries(searchState.levels).map(([key, level]) => [
+    key,
+    {
+      label: level.label,
+      priceMinorUnits: Number(level.price) || 0,
+      priceFormatted: economy.formatMoney(Number(level.price) || 0),
+      pullsUntilEpic: Number(level.pullsUntilEpic) || 0,
+      monochromeEligible: key === "especializada"
+    }
+  ]));
+
+  return {
+    apiVersion: 2,
+    platform,
+    group: { id: data.groupId, name: data.groupName },
+    user: { id: data.platformId, name: data.userName },
+    economyEnabled: data.economyEnabled,
+    balanceMinorUnits: Number(searchState.balance) || 0,
+    balanceFormatted: economy.formatMoney(Number(searchState.balance) || 0),
+    monochromes: Number(searchState.monochromes) || 0,
+    monochromePriceMinorUnits: monochromePrice,
+    monochromePriceFormatted: economy.formatMoney(monochromePrice),
+    monochromePurchase: {
+      discountPercent: 10,
+      minimumQuantityForDiscount: 10,
+      unitPriceMinorUnits: monochromePrice,
+      unitPriceFormatted: economy.formatMoney(monochromePrice)
+    },
+    specializedEnabled: localSearch.specializedEnabled !== false,
+    levels,
+    local: {
+      enabled: localSearch.enabled,
+      specializedEnabled: localSearch.specializedEnabled !== false,
+      rpgEnabled: localSearch.rpgEnabled !== false,
+      priceMinorUnits: Number(localSearch.price) || 0,
+      priceFormatted: economy.formatMoney(Number(localSearch.price) || 0),
+      tiers: localSearch.tiers,
+      featured: localSearch.featured,
+      pullsUntilGuarantee: localSearch.pullsUntilGuarantee,
+      marketItems: localSearch.marketItems,
+      botItems: localSearch.botItems,
+      backgrounds: localSearch.backgrounds,
+      outlines: localSearch.outlines,
+      characters: localSearch.characters
+    }
+  };
+}
+
+function buildEconomyStoreTasksApiPayload({
+  platform,
+  data,
+  taskState,
+  taskStatuses,
+  storeItems,
+  cooldownSeconds,
+  robberyTargets
+}) {
+  const statusByKey = new Map(taskStatuses.map(status => [status.key, status]));
+  const resetRequirements = {
+    work: ["trabalho"],
+    fishing: ["pesca"],
+    mining: ["mineracao"],
+    casino: ["cassino"],
+    transfer: ["transferencia"],
+    robbery: ["roubo"],
+    all: ["trabalho", "pesca", "mineracao", "roubo"]
+  };
+  const balance = Number(data.account?.balance) || 0;
+  const monochromes = Number(data.account?.monochromes) || 0;
+  const shieldCharges = Number(data.account?.shieldCharges) || 0;
+  const actionsAvailable = data.economyEnabled && !data.platformOffline;
+  const pending = taskState?.status === "pending";
+  const pendingTask = pending
+    ? {
+        task: taskState.task,
+        id: taskState.id,
+        startedAt: taskState.startedAt,
+        completesAt: taskState.completesAt,
+        remainingMs: Math.max(0, Number(taskState.completesAt) - Date.now())
+      }
+    : null;
+  const items = storeItems.map(item => {
+    const requirements = resetRequirements[item.key] || [];
+    let availabilityReason = null;
+    if (!data.economyEnabled) availabilityReason = "economy_disabled";
+    else if (data.platformOffline) availabilityReason = "platform_offline";
+    else if (pending) availabilityReason = "pending_task";
+    else if (item.key === "monocromo") {
+      if (monochromes >= Number.MAX_SAFE_INTEGER) availabilityReason = "monochrome_limit";
+    } else if (item.key === "shield") {
+      if (shieldCharges > 0) availabilityReason = "shield_active";
+      else if (balance < economy.MIN_SHIELD_BALANCE) availabilityReason = "shield_min_balance";
+    } else if (requirements.length &&
+        !requirements.every(key => Number(statusByKey.get(key)?.remaining) === 0)) {
+      availabilityReason = "not_ready";
+    }
+    if (!availabilityReason && balance < Number(item.price)) {
+      availabilityReason = "insufficient_balance";
+    }
+    const price = Number(item.price) || 0;
+    return {
+      key: item.key,
+      name: item.name,
+      position: item.position,
+      priceMinorUnits: price,
+      priceFormatted: economy.formatMoney(price),
+      rarity: item.rarity,
+      product: Boolean(item.product),
+      requirements,
+      available: availabilityReason === null,
+      availabilityReason
+    };
+  });
+
+  return {
+    apiVersion: 1,
+    platform,
+    group: { id: data.groupId, name: data.groupName },
+    user: { id: data.platformId, name: data.userName },
+    economyEnabled: data.economyEnabled,
+    platformOffline: data.platformOffline,
+    actionsAvailable,
+    balanceMinorUnits: balance,
+    balanceFormatted: economy.formatMoney(balance),
+    monochromes,
+    shieldCharges,
+    cooldownSeconds: Math.max(1, Number(cooldownSeconds) || 1),
+    taskState,
+    pendingTask,
+    tasks: ECONOMY_TASK_DEFINITIONS.map(task => ({
+      ...task,
+      status: statusByKey.get(task.key) || null
+    })),
+    taskStatuses,
+    store: {
+      title: "Loja da economia",
+      items
+    },
+    monochromePurchase: {
+      unitPriceMinorUnits: Number(storeItems.find(item => item.key === "monocromo")?.price) || 0,
+      unitPriceFormatted: economy.formatMoney(Number(storeItems.find(item => item.key === "monocromo")?.price) || 0),
+      discountPercent: 10,
+      minimumQuantityForDiscount: 10
+    },
+    robberyTargets: robberyTargets.map(target => ({
+      id: String(target.id),
+      name: target.name,
+      username: target.username,
+      walletMinorUnits: Number(target.walletMinorUnits) || 0,
+      walletFormatted: target.walletFormatted || economy.formatMoney(Number(target.walletMinorUnits) || 0),
+      vaultMinorUnits: Number(target.vaultMinorUnits) || 0,
+      vaultFormatted: target.vaultFormatted || economy.formatMoney(Number(target.vaultMinorUnits) || 0)
+    }))
+  };
+}
+
+function buildBankApiPayload({
+  platform,
+  data,
+  balance,
+  vaultBalance,
+  totalBalance,
+  transferMinimum,
+  today,
+  vaultConfig,
+  minimumVaultAmount,
+  depositUsedToday,
+  withdrawalUsedToday,
+  statementEntries
+}) {
+  const groupType = platform === "discord" ? "server" : "group";
+  const groupTypeLabel = platform === "discord" ? "Servidor" : "Grupo";
+
+  return {
+    apiVersion: 3,
+    platform,
+    group: {
+      id: data.groupId,
+      name: data.groupName,
+      type: groupType,
+      typeLabel: groupTypeLabel
+    },
+    user: {
+      id: data.platformId,
+      name: data.userName,
+      avatarUrl: data.avatarUrl
+    },
+    economyEnabled: data.economyEnabled,
+    balances: {
+      walletMinorUnits: balance,
+      walletFormatted: economy.formatMoney(balance),
+      vaultMinorUnits: vaultBalance,
+      vaultFormatted: economy.formatMoney(vaultBalance),
+      totalMinorUnits: totalBalance,
+      totalFormatted: economy.formatMoney(totalBalance),
+      position: data.ranks.balance
+    },
+    statement: {
+      date: today,
+      entries: statementEntries,
+      netMinorUnits: Number(data.dailyProfitTotal) || 0,
+      netFormatted: economy.formatMoney(Number(data.dailyProfitTotal) || 0)
+    },
+    limits: {
+      transferMinimumMinorUnits: transferMinimum,
+      transferMinimumFormatted: economy.formatMoney(transferMinimum),
+      transfersPerDay: economy.MAX_TRANSFERS_PER_DAY,
+      depositsPerDay: 1,
+      withdrawalsPerDay: 1
+    },
+    vault: {
+      enabled: data.economyEnabled,
+      mode: vaultConfig.mode,
+      modeDescription: vaultModeDescription(vaultConfig),
+      configuredMinimumMinorUnits: vaultConfig.minimumMovement,
+      minimumAmountMinorUnits: minimumVaultAmount,
+      minimumAmountFormatted: economy.formatMoney(minimumVaultAmount),
+      depositUsedToday,
+      depositsRemainingToday: depositUsedToday ? 0 : 1,
+      withdrawalUsedToday,
+      withdrawalsRemainingToday: withdrawalUsedToday ? 0 : 1
+    }
+  };
 }
 
 async function readJsonBody(request, maxBytes = 8192) {
@@ -11804,6 +12027,28 @@ function start(options = {}) {
           }
 
           const vipOfferMatch = /^vip-(\d+)$/.exec(selection);
+          const vipOrderMatch = /^vip-order-(\d+)$/.exec(selection);
+          if (vipOrderMatch) {
+            const order = economy.createCommunityVipOrder(message, String(platformAccount.platformId), vipOrderMatch[1]);
+            if (!order) {
+              sendJson(response, 400, { error: "Oferta de pedido VIP local não encontrada." });
+              return;
+            }
+            if (order.error === "already_permanent") {
+              sendJson(response, 400, { error: "Você já possui VIP local permanente neste grupo ou servidor." });
+              return;
+            }
+            sendJson(response, 200, {
+              success: true,
+              balance: economy.formatMoney(economy.getAccount(message).account.balance),
+              balanceValue: economy.getAccount(message).account.balance,
+              itemId: `vip-order-${order.offerId}`,
+              itemName: `VIP local · ${vipHelper.formatDurationText(order.durationMs)}`,
+              orderId: order.id,
+              quantity: null
+            });
+            return;
+          }
           const result = vipOfferMatch
             ? economy.buyCommunityVipOffer(message, String(platformAccount.platformId), vipOfferMatch[1])
             : economy.buyCommunityStoreItem(message, selection);
@@ -11899,19 +12144,41 @@ function start(options = {}) {
             }
             const dailyProfits = economy.getDailyProfits(message);
             const totalBalance = economy.getTotalBalance(economy.getAccount(message).account);
+            const currentSearchState = economy.getSignalSearchState(message);
+            const resultPrice = Number(result.price) || 0;
+            const fullPrice = isLocalSearch
+              ? resultPrice
+              : Number(result.fullPrice) || resultPrice;
+            const paidSearches = Math.max(0, quantity - (Number(result.monochromesUsed) || 0));
+            const balanceValue = Number(result.balance) || 0;
+            const totalBalanceValue = Number(totalBalance) || 0;
             sendJson(response, 200, {
+              apiVersion: 2,
               success: true,
-              balance: economy.formatMoney(result.balance),
-              totalBalance: economy.formatMoney(totalBalance),
-              monochromes: economy.getSignalSearchState(message).monochromes,
+              balance: economy.formatMoney(balanceValue),
+              balanceFormatted: economy.formatMoney(balanceValue),
+              balanceMinorUnits: balanceValue,
+              totalBalance: economy.formatMoney(totalBalanceValue),
+              totalBalanceFormatted: economy.formatMoney(totalBalanceValue),
+              totalBalanceMinorUnits: totalBalanceValue,
+              monochromes: currentSearchState.monochromes,
               monochromesUsed: Number(result.monochromesUsed) || 0,
-              price: economy.formatMoney(result.price),
+              paidSearches,
+              fullPrice: economy.formatMoney(fullPrice),
+              fullPriceFormatted: economy.formatMoney(fullPrice),
+              fullPriceMinorUnits: fullPrice,
+              price: economy.formatMoney(resultPrice),
+              priceFormatted: economy.formatMoney(resultPrice),
+              priceMinorUnits: resultPrice,
               rewards: result.rewards.map(reward => ({
                 ...reward,
+                amountMinorUnits: reward.type === "money" ? Number(reward.amount) || 0 : undefined,
                 amountFormatted: reward.type === "money" ? economy.formatMoney(reward.amount) : undefined
               })),
               dailyProfitTotal: economy.formatMoney(dailyProfits.total),
+              dailyProfitTotalMinorUnits: Number(dailyProfits.total) || 0,
               dailySearchProfit: economy.formatMoney(dailyProfits.profits.busca),
+              dailySearchProfitMinorUnits: Number(dailyProfits.profits.busca) || 0,
               state: isLocalSearch ? { local: result.state } : result.state.levels
             });
             return;
@@ -12742,36 +13009,12 @@ function start(options = {}) {
         const message = getLocalGroupMessage(platform, groupId, data.platformId);
         const searchState = economy.getSignalSearchState(message, data.platformId);
         const localSearch = economy.getLocalSignalSearch(message);
-        sendJson(response, 200, {
+        sendJson(response, 200, buildSignalSearchApiPayload({
           platform,
-          group: { id: data.groupId, name: data.groupName },
-          user: { id: data.platformId, name: data.userName },
-          economyEnabled: data.economyEnabled,
-          balanceMinorUnits: searchState.balance,
-          balanceFormatted: economy.formatMoney(searchState.balance),
-          levels: Object.fromEntries(Object.entries(searchState.levels).map(([key, level]) => [
-            key,
-            {
-              label: level.label,
-              priceMinorUnits: level.price,
-              priceFormatted: economy.formatMoney(level.price),
-              pullsUntilEpic: level.pullsUntilEpic,
-              pullsUntilWorkReset: level.pullsUntilWorkReset
-            }
-          ])),
-          local: {
-            enabled: localSearch.enabled,
-            priceMinorUnits: localSearch.price,
-            priceFormatted: economy.formatMoney(localSearch.price),
-            tiers: localSearch.tiers,
-            featured: localSearch.featured,
-            pullsUntilGuarantee: localSearch.pullsUntilGuarantee,
-            marketItems: localSearch.marketItems,
-            botItems: localSearch.botItems,
-            backgrounds: localSearch.backgrounds,
-            outlines: localSearch.outlines
-          }
-        });
+          data,
+          searchState,
+          localSearch
+        }));
       } catch (error) {
         const reason = String(error?.message || "");
         const statusCode = /não participa|não está vinculada/i.test(reason) ? 403
@@ -13042,6 +13285,72 @@ function start(options = {}) {
       return;
     }
 
+    if (request.method === "GET" && requestUrl.pathname === "/api/account/local/store-tasks") {
+      let central;
+      try {
+        central = await getSessionCentral(request);
+      } catch (error) {
+        console.error("[WEB] Falha ao validar sessão para a Loja & tarefas do app:", error.message || error);
+        sendJson(response, 500, { error: "Não foi possível validar sua sessão agora." });
+        return;
+      }
+      if (!central) {
+        sendJson(response, 401, { error: "Sua sessão expirou. Entre novamente para continuar." });
+        return;
+      }
+
+      const platform = String(requestUrl.searchParams.get("platform") || "").toLowerCase();
+      const groupId = String(requestUrl.searchParams.get("groupId") || "");
+      if (!["discord", "telegram", "whatsapp"].includes(platform) || !isValidPlatformGroupId(groupId)) {
+        sendJson(response, 400, { error: "Plataforma ou identificador do grupo inválido." });
+        return;
+      }
+
+      try {
+        const data = await getLocalAccountData(central, platform, groupId, { allowOffline: true });
+        const message = getLocalGroupMessage(platform, groupId, data.platformId);
+        const taskState = economy.getWebTaskState(message);
+        const taskStatuses = economy.getDailyTaskStatuses(message);
+        const storeItems = economy.getStoreItems();
+        const cooldownSeconds = Math.max(1, Number(config.getAntiSpamConfig().seconds) || 1);
+        const robberyTargets = economy.listAccounts(message)
+          .filter(account => String(account.userId) !== String(message.userId))
+          .map(account => ({
+            id: String(account.userId),
+            name: String(account.displayName || account.username || account.userId),
+            username: account.username ? String(account.username) : null,
+            walletMinorUnits: Number(account.balance) || 0,
+            walletFormatted: economy.formatMoney(Number(account.balance) || 0),
+            vaultMinorUnits: Number(account.vaultBalance) || 0,
+            vaultFormatted: economy.formatMoney(Number(account.vaultBalance) || 0)
+          }));
+        sendJson(response, 200, buildEconomyStoreTasksApiPayload({
+          platform,
+          data,
+          taskState,
+          taskStatuses,
+          storeItems,
+          cooldownSeconds,
+          robberyTargets
+        }));
+      } catch (error) {
+        const reason = String(error?.message || "");
+        const statusCode = /não participa|não está vinculada/i.test(reason) ? 403
+          : /offline|não está disponível/i.test(reason) ? 503
+            : /inválido/i.test(reason) ? 400 : 500;
+        if (statusCode === 500 || statusCode === 503) {
+          console.error("[WEB] Falha ao carregar Loja & tarefas do app:", error.message || error);
+        }
+        const errorMessage = statusCode === 400 || statusCode === 403
+          ? reason
+          : statusCode === 503
+            ? "A plataforma está indisponível no momento."
+            : "Não foi possível carregar Loja & tarefas.";
+        sendJson(response, statusCode, { error: errorMessage });
+      }
+      return;
+    }
+
     if (request.method === "GET" && requestUrl.pathname === "/api/account/local/bank") {
       let central;
       try {
@@ -13072,12 +13381,6 @@ function start(options = {}) {
         const minimumVaultAmount = Math.max(1, Number(vaultConfig?.minimumMovement) || 0);
         const balance = Number(data.account.balance) || 0;
         const vaultBalance = Number(data.account.vaultBalance) || 0;
-        const taskStatus = (used, maximum, extra = {}) => ({
-          used,
-          maximum,
-          remaining: Math.max(0, maximum - used),
-          ...extra
-        });
         const statementLabels = [
           ["resgate", "Resgate diário"],
           ["trabalho", "Trabalho"],
@@ -13103,77 +13406,25 @@ function start(options = {}) {
               : economy.formatMoney(amount)
           };
         });
-        const groupType = platform === "discord" ? "server" : "group";
-        const groupTypeLabel = platform === "discord" ? "Servidor" : "Grupo";
         const totalBalance = balance + vaultBalance;
         const transferMinimum = economy.MIN_TRANSFER_AMOUNT;
         const depositUsedToday = account?.vaultDepositDate === today;
         const withdrawalUsedToday = account?.vaultWithdrawDate === today;
 
-        sendJson(response, 200, {
+        sendJson(response, 200, buildBankApiPayload({
           platform,
-          group: {
-            id: data.groupId,
-            name: data.groupName,
-            type: groupType,
-            typeLabel: groupTypeLabel
-          },
-          user: {
-            id: data.platformId,
-            name: data.userName,
-            avatarUrl: data.avatarUrl
-          },
-          economyEnabled: data.economyEnabled,
-          balances: {
-            walletMinorUnits: balance,
-            walletFormatted: economy.formatMoney(balance),
-            vaultMinorUnits: vaultBalance,
-            vaultFormatted: economy.formatMoney(vaultBalance),
-            totalMinorUnits: totalBalance,
-            totalFormatted: economy.formatMoney(totalBalance),
-            position: data.ranks.balance
-          },
-          dailyActivities: {
-            date: today,
-            dailyClaim: {
-              claimed: data.account.dailyClaimed,
-              ...taskStatus(data.account.dailyClaimed ? 1 : 0, 1)
-            },
-            work: taskStatus(data.account.workCount, economy.MAX_WORKS_PER_DAY, {
-              lastJob: data.account.lastJob
-            }),
-            fishing: taskStatus(data.account.fishingCount, economy.MAX_WORKS_PER_DAY),
-            mining: taskStatus(data.account.miningCount, economy.MAX_WORKS_PER_DAY),
-            casino: taskStatus(data.account.casinoCount, economy.MAX_CASINO_PER_DAY),
-            robberies: taskStatus(data.account.robberyCount, economy.MAX_ROBBERIES_PER_DAY),
-            transfers: taskStatus(data.account.transferCount, economy.MAX_TRANSFERS_PER_DAY)
-          },
-          statement: {
-            date: today,
-            entries: statementEntries,
-            netMinorUnits: Number(data.dailyProfitTotal) || 0,
-            netFormatted: economy.formatMoney(Number(data.dailyProfitTotal) || 0)
-          },
-          limits: {
-            transferMinimumMinorUnits: transferMinimum,
-            transferMinimumFormatted: economy.formatMoney(transferMinimum),
-            transfersPerDay: economy.MAX_TRANSFERS_PER_DAY,
-            depositsPerDay: 1,
-            withdrawalsPerDay: 1
-          },
-          vault: {
-            enabled: data.economyEnabled,
-            mode: vaultConfig.mode,
-            modeDescription: vaultModeDescription(vaultConfig),
-            configuredMinimumMinorUnits: vaultConfig.minimumMovement,
-            minimumAmountMinorUnits: minimumVaultAmount,
-            minimumAmountFormatted: economy.formatMoney(minimumVaultAmount),
-            depositUsedToday,
-            depositsRemainingToday: depositUsedToday ? 0 : 1,
-            withdrawalUsedToday,
-            withdrawalsRemainingToday: withdrawalUsedToday ? 0 : 1
-          }
-        });
+          data,
+          balance,
+          vaultBalance,
+          totalBalance,
+          transferMinimum,
+          today,
+          vaultConfig,
+          minimumVaultAmount,
+          depositUsedToday,
+          withdrawalUsedToday,
+          statementEntries
+        }));
       } catch (error) {
         const reason = String(error?.message || "");
         const statusCode = /não participa|não está vinculada/i.test(reason) ? 403
@@ -13877,4 +14128,4 @@ function start(options = {}) {
   return server;
 }
 
-module.exports = { start, readProfile, renderProfile, readRanking, readActivityRanking, renderRanking, renderChangelog, renderLocalAccount, renderLocalBank, renderEconomyTasks, renderSignalSearch, renderCosmeticsStore, renderShopCatalog, renderGroupAdmin, renderCommunityVipAdmin, renderEconomyAdmin, renderAntilinkAdmin, renderAntipalavrasAdmin, renderAntimediaAdmin, renderAntiraidAdmin, renderBlockcmdAdmin, renderWelcomeAdmin, renderAutomationAdmin, renderRpSystemAdmin, renderSchedulesAdmin, renderMonitorsAdmin, canManagePlatformGroup, canManageLocalVipPanel };
+module.exports = { start, readProfile, renderProfile, readRanking, readActivityRanking, renderRanking, renderChangelog, renderLocalAccount, renderLocalBank, renderEconomyTasks, renderSignalSearch, renderCosmeticsStore, renderShopCatalog, renderGroupAdmin, renderCommunityVipAdmin, renderEconomyAdmin, renderAntilinkAdmin, renderAntipalavrasAdmin, renderAntimediaAdmin, renderAntiraidAdmin, renderBlockcmdAdmin, renderWelcomeAdmin, renderAutomationAdmin, renderRpSystemAdmin, renderSchedulesAdmin, renderMonitorsAdmin, canManagePlatformGroup, canManageLocalVipPanel, buildSignalSearchApiPayload, buildEconomyStoreTasksApiPayload, buildBankApiPayload };

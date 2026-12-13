@@ -67,6 +67,10 @@ function readCatalog() {
             character.sexo = LEGACY_CHARACTER_SEX;
             migrated = true;
         }
+        if (character && character.respawnLevel === undefined) {
+            character.respawnLevel = null;
+            migrated = true;
+        }
     }
     for (const effect of Array.isArray(catalog?.efeitos) ? catalog.efeitos : []) {
         if (effect && typeof effect === "object" && effect.afinidadeId === undefined) {
@@ -118,6 +122,7 @@ function validateCatalog(catalog) {
         );
     }
 
+    const characterIds = new Set(catalog.personagens.map(character => character.id));
     for (const move of catalog.golpes) {
         requireText(move.nome, `Nome do golpe ${move.id}`);
         if (!Array.isArray(move.frases) || !move.frases.length ||
@@ -138,6 +143,31 @@ function validateCatalog(catalog) {
         if (!Array.isArray(move.efeitos) || move.efeitos.some(id => !effectIds.has(id))) {
             throw new Error(`O golpe ${move.id} referencia efeitos inválidos.`);
         }
+        if (move.tipoAcao !== undefined && !["ataque", "cura"].includes(move.tipoAcao)) {
+            throw new Error(`O golpe ${move.id} precisa ter uma ação válida.`);
+        }
+        if (move.personagemSecundarioId !== undefined &&
+            move.personagemSecundarioId !== null &&
+            (!Number.isSafeInteger(move.personagemSecundarioId) ||
+                !characterIds.has(move.personagemSecundarioId))) {
+            throw new Error(`O golpe ${move.id} referencia um personagem secundário inexistente.`);
+        }
+        if (move.personagemSecundarioId !== null &&
+            move.personagemSecundarioId !== undefined &&
+            move.custoSecundario === undefined) {
+            throw new Error(`O golpe ${move.id} precisa definir custos do personagem secundário.`);
+        }
+        if (move.custoSecundario !== undefined) {
+            if (!move.custoSecundario || typeof move.custoSecundario !== "object") {
+                throw new Error(`O golpe ${move.id} precisa definir custos do personagem secundário.`);
+            }
+            for (const resource of ["mana", "stamina", "hp"]) {
+                requireNonNegativeNumber(
+                    move.custoSecundario[resource],
+                    `Custo secundário de ${resource} do golpe ${move.id}`
+                );
+            }
+        }
     }
 
     for (const character of catalog.personagens) {
@@ -154,6 +184,10 @@ function validateCatalog(catalog) {
         }
         if (typeof character.podeClonarGolpes !== "boolean") {
             throw new Error(`O personagem ${character.id} precisa definir podeClonarGolpes.`);
+        }
+        if (character.respawnLevel !== null &&
+            (!Number.isInteger(character.respawnLevel) || character.respawnLevel < 1)) {
+            throw new Error(`O nível de respawn do personagem ${character.id} precisa ser um inteiro positivo ou null.`);
         }
         requirePositiveNumber(character.hp, `HP do personagem ${character.id}`);
         for (const resource of ["mana", "stamina", "agilidade"]) {
@@ -341,7 +375,18 @@ function buildMove(id, input) {
             stamina: Number(input.custo?.stamina),
             hp: Number(input.custo?.hp)
         },
+        personagemSecundarioId: input.personagemSecundarioId === null ||
+            input.personagemSecundarioId === undefined ||
+            input.personagemSecundarioId === ""
+            ? null
+            : Number(input.personagemSecundarioId),
+        custoSecundario: {
+            mana: Number(input.custoSecundario?.mana ?? 0),
+            stamina: Number(input.custoSecundario?.stamina ?? 0),
+            hp: Number(input.custoSecundario?.hp ?? 0)
+        },
         tipoFraquezaId: input.tipoFraquezaId === null ? null : Number(input.tipoFraquezaId),
+        tipoAcao: input.tipoAcao === "cura" ? "cura" : "ataque",
         nivelDesbloqueio: Number(input.nivelDesbloqueio),
         efeitos: Array.isArray(input.efeitos) ? [...new Set(input.efeitos.map(Number))] : []
     };
@@ -442,6 +487,9 @@ function buildCharacter(catalog, id, input, media) {
         fraquezas: [...new Set((input.fraquezas || []).map(Number))],
         agilidade: Number(input.agilidade),
         podeClonarGolpes: input.podeClonarGolpes === true,
+        respawnLevel: input.respawnLevel === null || input.respawnLevel === undefined
+            ? null
+            : Number(input.respawnLevel),
         limiteGolpesAprendidos: input.limiteGolpesAprendidos === null
             ? null
             : Number(input.limiteGolpesAprendidos)

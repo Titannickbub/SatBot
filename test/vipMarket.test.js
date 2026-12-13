@@ -23,14 +23,22 @@ test("local VIP offers appear in the Mercado Local catalog", () => {
             durationMs: 24 * 60 * 60 * 1000,
             price: 500
         });
+        const manualOffer = economy.upsertCommunityVipOffer(message, "manual", {
+            durationMs: 2 * 24 * 60 * 60 * 1000,
+            priceCents: 1500
+        });
 
         assert.ok(offer);
+        assert.ok(manualOffer);
 
         const market = economy.getCommunityMarket(message);
         assert.ok(market);
         const vipItem = market.items.find(item => item.id === `vip-${offer.id}`);
         assert.ok(vipItem);
         assert.equal(vipItem.category, "VIP local");
+        const manualVipItem = market.items.find(item => item.id === `vip-order-${manualOffer.id}`);
+        assert.ok(manualVipItem);
+        assert.equal(manualVipItem.vipOrderOfferId, manualOffer.id);
 
         const html = webServer.renderShopCatalog({
             platform: "whatsapp",
@@ -49,6 +57,9 @@ test("local VIP offers appear in the Mercado Local catalog", () => {
 
         assert.match(html, /VIP local/);
         assert.match(html, new RegExp(`data-shop-purchase="vip-${offer.id}"`));
+        assert.match(html, new RegExp(`data-shop-purchase="vip-order-${manualOffer.id}"`));
+        assert.match(html, /Criar pedido/);
+        assert.match(html, /R\$ 15,00/);
     } finally {
         fs.rmSync(filePath, { force: true });
     }

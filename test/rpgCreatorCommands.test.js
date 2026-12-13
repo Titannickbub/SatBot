@@ -40,6 +40,51 @@ test("character command creator asks for the source base", async () => {
         data: { nome: "Teste" }
     });
 
+    test("character command creator configures respawn and its unlock level", async () => {
+        let replyPayload;
+        await creatorCommands._internals.promptForCharacter({
+            platform: "discord",
+            reply: async payload => {
+                replyPayload = payload;
+            }
+        }, {
+            step: "respawn",
+            data: {}
+        });
+        const buttons = replyPayload.components.flatMap(row => row.components);
+        assert.deepEqual(buttons.map(button => button.data.custom_id), [
+            "rpgpersonagem:respawn:yes",
+            "rpgpersonagem:respawn:no"
+        ]);
+
+        const key = "rpgpersonagem:discord:respawn-step-test";
+        creatorCommands._internals.drafts.set(key, {
+            step: "respawn",
+            data: {
+                podeClonarGolpes: false,
+                golpesPermanentes: [],
+                respawnLevel: null
+            }
+        });
+        const message = {
+            platform: "discord",
+            userId: "respawn-step-test",
+            args: ["respawn", "sim"],
+            reply: async payload => payload
+        };
+        try {
+            await creatorCommands._internals.executeCharacter(message, message.args);
+            assert.equal(creatorCommands._internals.drafts.get(key).step, "respawnNivel");
+
+            message.args = ["continuar", "3"];
+            await creatorCommands._internals.executeCharacter(message, message.args);
+            assert.equal(creatorCommands._internals.drafts.get(key).data.respawnLevel, 3);
+            assert.equal(creatorCommands._internals.drafts.get(key).step, "golpes");
+        } finally {
+            creatorCommands._internals.drafts.delete(key);
+        }
+    });
+
     assert.match(replyPayload.text, /base\/obra de origem/);
     assert.match(replyPayload.text, /REZERO/);
     assert.match(replyPayload.text, /\?rpgpersonagem continuar <base>/);

@@ -2143,15 +2143,27 @@ function getCommunityVip(message) {
 function getCommunityVipMarketItems(message) {
     const vip = getCommunityVip(message);
     if (!vip) return [];
-    return vip.shopOffers.map(offer => ({
-        id: `vip-${offer.id}`,
-        name: `VIP local · ${vipHelper.formatDurationText(offer.durationMs)}`,
-        category: "VIP local",
-        price: offer.price,
-        quantity: null,
-        rarity: null,
-        vipOfferId: offer.id
-    }));
+    return [
+        ...vip.shopOffers.map(offer => ({
+            id: `vip-${offer.id}`,
+            name: `VIP local · ${vipHelper.formatDurationText(offer.durationMs)}`,
+            category: "VIP local",
+            price: offer.price,
+            quantity: null,
+            rarity: null,
+            vipOfferId: offer.id
+        })),
+        ...vip.manualOffers.map(offer => ({
+            id: `vip-order-${offer.id}`,
+            name: `VIP local · ${vipHelper.formatDurationText(offer.durationMs)}`,
+            category: "VIP local",
+            price: 0,
+            priceCents: offer.priceCents,
+            quantity: null,
+            rarity: null,
+            vipOrderOfferId: offer.id
+        }))
+    ];
 }
 
 function isCommunityVipActive(message, userId, now = Date.now()) {

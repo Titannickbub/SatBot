@@ -169,6 +169,7 @@ function makeCatalog() {
         mana: 20,
         stamina: 20,
         agilidade: agility,
+        respawnLevel: id === 0 ? 1 : null,
         fraquezas: weaknesses,
         afinidades: affinities,
         golpesPermanentes: id === 0 ? [0, 1] : [1]
@@ -322,6 +323,159 @@ test("teams keep their selected order, apply damage and effects, and award battl
         filePath: path.join(directory, "batalhas.json"),
         scheduleTimers: false
     });
+
+    test("combined moves require the secondary character level and consume both characters' resources", async () => {
+        const directory = await fs.mkdtemp(path.join(os.tmpdir(), "satbot-rpg-combined-"));
+        const accounts = makeAccounts();
+        const catalog = makeCatalog();
+        catalog.golpes[0].personagemSecundarioId = 1;
+        catalog.golpes[0].custoSecundario = { mana: 3, stamina: 2, hp: 5 };
+        const store = battleModule.createBattleStore({
+            filePath: path.join(directory, "batalhas.json"),
+            scheduleTimers: false
+        });
+
+        test("healing moves target the own team and automatically choose the member needing most HP", async () => {
+            const directory = await fs.mkdtemp(path.join(os.tmpdir(), "satbot-rpg-heal-"));
+            const accounts = makeAccounts();
+            const catalog = makeCatalog();
+            catalog.golpes[0].personagemSecundarioId = 1;
+            catalog.golpes[0].custoSecundario = { mana: 0, stamina: 0, hp: 30 };
+            catalog.golpes[1].tipoAcao = "cura";
+            catalog.golpes[1].dano = 15;
+            const store = battleModule.createBattleStore({
+                filePath: path.join(directory, "batalhas.json"),
+                scheduleTimers: false
+            });
+
+            await initializeStore(store, accounts);
+
+            try {
+                await accounts.updateRpgProfile("central-a", current => {
+                    current.characters.push({
+                        characterId: 1,
+                        level: 1,
+                        learnedMoveIds: [1]
+                    });
+                    return current;
+                });
+                await store.setTeam("central-a", [0, 1], catalog, "discord:guild-1");
+                await store.setTeam("central-c", [2], catalog, "discord:guild-1");
+                const challenge = store.createChallenge({
+                    message: makeMessage("user-a"),
+                    centralId: "central-a",
+                    centralName: "Alpha",
+                    opponentCentralId: "central-c",
+                    opponentPlatformId: "user-c",
+                    opponentName: "Gamma",
+                    catalog
+                });
+                const battle = await store.acceptChallenge({
+                    challengeId: challenge.id,
+                    message: makeMessage("user-c"),
+                    centralId: "central-c",
+                    centralName: "Gamma",
+                    catalog
+                });
+
+                const turn = store.getTurnState(battle);
+                assert.deepEqual(
+                    turn.availableHealingTargets.map(target => target.targetIndex),
+                    [1, 2]
+                );
+
+                await store.attack({
+                    battleId: battle.id,
+                    centralId: "central-a",
+                    moveId: 0
+                });
+                await store.attack({
+                    battleId: battle.id,
+                    centralId: "central-c",
+                    moveId: 1
+                });
+                const healed = await store.attack({
+                    battleId: battle.id,
+                    centralId: "central-a",
+                    moveId: 1
+                });
+
+                assert.equal(healed.battle.players[0].team[0].hp, 100);
+                assert.equal(healed.battle.players[0].team[1].hp, 85);
+                assert.match(healed.events[0], /Cura: 15/);
+
+                await store.attack({
+                    battleId: battle.id,
+                    centralId: "central-c",
+                    moveId: 1
+                });
+                const manuallyHealed = await store.attack({
+                    battleId: battle.id,
+                    centralId: "central-a",
+                    moveId: 1,
+                    targetIndex: 2
+                });
+                assert.equal(manuallyHealed.battle.players[0].team[1].hp, 100);
+            } finally {
+                await fs.rm(directory, { recursive: true, force: true });
+            }
+        });
+
+        await initializeStore(store, accounts);
+
+        try {
+            await accounts.updateRpgProfile("central-a", current => {
+                current.characters.push({
+                    characterId: 1,
+                    level: 1,
+                    learnedMoveIds: [1]
+                });
+                return current;
+            });
+            await store.setTeam("central-a", [0, 1], catalog, "discord:guild-1");
+            await store.setTeam("central-c", [2], catalog, "discord:guild-1");
+            const challenge = store.createChallenge({
+                message: makeMessage("user-a"),
+                centralId: "central-a",
+                centralName: "Alpha",
+                opponentCentralId: "central-c",
+                opponentPlatformId: "user-c",
+                opponentName: "Gamma",
+                catalog
+            });
+            const battle = await store.acceptChallenge({
+                challengeId: challenge.id,
+                message: makeMessage("user-c"),
+                centralId: "central-c",
+                centralName: "Gamma",
+                catalog
+            });
+
+            const turn = store.getTurnState(battle);
+            assert.equal(turn.availableMoves.find(move => move.id === 0).personagemSecundarioNome, "Beta");
+
+            const lowLevelBattle = structuredClone(battle);
+            lowLevelBattle.players[0].team[1].level = 0;
+            assert.equal(
+                store.getTurnState(lowLevelBattle).availableMoves.some(move => move.id === 0),
+                false
+            );
+
+            const attack = await store.attack({
+                battleId: battle.id,
+                centralId: "central-a",
+                moveId: 0
+            });
+            assert.equal(attack.battle.players[0].team[0].mana, 18);
+            assert.equal(attack.battle.players[0].team[0].stamina, 19);
+            assert.equal(attack.battle.players[0].team[1].mana, 17);
+            assert.equal(attack.battle.players[0].team[1].stamina, 18);
+            assert.equal(attack.battle.players[0].team[1].hp, 95);
+        } finally {
+            await fs.rm(directory, { recursive: true, force: true });
+        }
+    });
+
     await initializeStore(store, accounts);
 
     try {
@@ -440,6 +594,229 @@ test("battles past the SatCoins stock still award XP to both players", async () 
         assert.deepEqual(completed.satcoinRewards.map(reward => reward.remaining), [0, 0]);
     } finally {
         store.stop();
+        await fs.rm(directory, { recursive: true, force: true });
+    }
+});
+
+test("battle attacks can select a living target or choose one randomly", async () => {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), "satbot-rpg-targets-"));
+    const accounts = makeAccounts();
+    const catalog = makeCatalog();
+    const store = battleModule.createBattleStore({
+        filePath: path.join(directory, "batalhas.json"),
+        scheduleTimers: false
+    });
+    await initializeStore(store, accounts);
+
+    try {
+        accounts.accounts.get("central-b").profile.characters.push({
+            characterId: 2,
+            level: 1,
+            learnedMoveIds: [1]
+        });
+        await store.setTeam("central-a", [0], catalog, "discord:guild-1");
+        await store.setTeam("central-b", [1, 2], catalog, "discord:guild-1");
+        const challenge = store.createChallenge({
+            message: makeMessage("user-a"),
+            centralId: "central-a",
+            centralName: "Alpha",
+            opponentCentralId: "central-b",
+            opponentPlatformId: "user-b",
+            opponentName: "Beta",
+            catalog
+        });
+        const battle = await store.acceptChallenge({
+            challengeId: challenge.id,
+            message: makeMessage("user-b"),
+            centralId: "central-b",
+            centralName: "Beta",
+            catalog
+        });
+
+        const turn = store.getTurnState(battle);
+        assert.deepEqual(
+            turn.availableTargets.map(target => target.targetIndex),
+            [1, 2]
+        );
+        const selected = await store.attack({
+            battleId: battle.id,
+            centralId: "central-a",
+            moveId: 0,
+            targetIndex: 2
+        });
+        assert.equal(selected.battle.players[1].team[0].hp, 100);
+        assert.equal(selected.battle.players[1].team[1].hp, 80);
+
+        const randomChallengeMessage = makeMessage("user-a");
+        randomChallengeMessage.chatId = "channel-2";
+        const randomOpponentMessage = makeMessage("user-b");
+        randomOpponentMessage.chatId = "channel-2";
+        const randomBattle = await store.acceptChallenge({
+            challengeId: store.createChallenge({
+                message: randomChallengeMessage,
+                centralId: "central-a",
+                centralName: "Alpha",
+                opponentCentralId: "central-b",
+                opponentPlatformId: "user-b",
+                opponentName: "Beta",
+                catalog
+            }).id,
+            message: randomOpponentMessage,
+            centralId: "central-b",
+            centralName: "Beta",
+            catalog
+        });
+        const randomAttack = await store.attack({
+            battleId: randomBattle.id,
+            centralId: "central-a",
+            moveId: 0
+        });
+        assert.equal(
+            randomAttack.battle.players[1].team.filter(fighter => fighter.hp < fighter.maxHp).length,
+            1
+        );
+    } finally {
+        await fs.rm(directory, { recursive: true, force: true });
+    }
+});
+
+test("a character respawns with its own maximum status when another teammate is alive", async () => {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), "satbot-rpg-respawn-"));
+    const accounts = makeAccounts();
+    const catalog = makeCatalog();
+    catalog.golpes[1].dano = 100;
+    accounts.accounts.get("central-a").profile.characters.push({
+        characterId: 1,
+        level: 1,
+        learnedMoveIds: [1]
+    });
+    accounts.accounts.get("central-b").profile.characters.push({
+        characterId: 2,
+        level: 1,
+        learnedMoveIds: [1]
+    });
+    const store = battleModule.createBattleStore({
+        filePath: path.join(directory, "batalhas.json"),
+        scheduleTimers: false
+    });
+    await initializeStore(store, accounts);
+
+    try {
+        await store.setTeam("central-a", [0, 1], catalog, "discord:guild-1");
+        await store.setTeam("central-b", [1, 2], catalog, "discord:guild-1");
+        const challenge = store.createChallenge({
+            message: makeMessage("user-a"),
+            centralId: "central-a",
+            centralName: "Alpha",
+            opponentCentralId: "central-b",
+            opponentPlatformId: "user-b",
+            opponentName: "Beta",
+            catalog
+        });
+        const battle = await store.acceptChallenge({
+            challengeId: challenge.id,
+            message: makeMessage("user-b"),
+            centralId: "central-b",
+            centralName: "Beta",
+            catalog
+        });
+
+        await store.attack({
+            battleId: battle.id,
+            centralId: "central-a",
+            moveId: 0,
+            targetIndex: 1
+        });
+        const respawn = await store.attack({
+            battleId: battle.id,
+            centralId: "central-b",
+            moveId: 1,
+            targetIndex: 1
+        });
+
+        assert.equal(respawn.battle.status, "active");
+        assert.equal(respawn.battle.players[0].team[0].hp, 100);
+        assert.equal(respawn.battle.players[0].team[0].mana, 20);
+        assert.equal(respawn.battle.players[0].team[0].stamina, 20);
+        assert.deepEqual(respawn.battle.players[0].team[0].effects, []);
+        assert.ok(respawn.events.some(event => /respawnou/.test(event)));
+
+        catalog.personagens[0].respawnLevel = 2;
+        await store.setTeam("central-a", [0, 1], catalog, "discord:guild-1");
+        await store.setTeam("central-b", [1, 2], catalog, "discord:guild-1");
+        const gatedChallengeMessage = makeMessage("user-a");
+        gatedChallengeMessage.chatId = "channel-3";
+        const gatedOpponentMessage = makeMessage("user-b");
+        gatedOpponentMessage.chatId = "channel-3";
+        const gatedChallenge = store.createChallenge({
+            message: gatedChallengeMessage,
+            centralId: "central-a",
+            centralName: "Alpha",
+            opponentCentralId: "central-b",
+            opponentPlatformId: "user-b",
+            opponentName: "Beta",
+            catalog
+        });
+        const gatedBattle = await store.acceptChallenge({
+            challengeId: gatedChallenge.id,
+            message: gatedOpponentMessage,
+            centralId: "central-b",
+            centralName: "Beta",
+            catalog
+        });
+        await store.attack({
+            battleId: gatedBattle.id,
+            centralId: "central-a",
+            moveId: 0,
+            targetIndex: 1
+        });
+        const gatedRespawn = await store.attack({
+            battleId: gatedBattle.id,
+            centralId: "central-b",
+            moveId: 1,
+            targetIndex: 1
+        });
+        assert.equal(gatedRespawn.battle.players[0].team[0].hp, 0);
+        assert.equal(gatedRespawn.battle.status, "active");
+        assert.doesNotMatch(gatedRespawn.events.join("\n"), /respawnou/);
+
+        catalog.personagens[0].respawnLevel = 1;
+        await store.setTeam("central-a", [0], catalog, "discord:guild-1");
+        const soloChallengeMessage = makeMessage("user-a");
+        soloChallengeMessage.chatId = "channel-4";
+        const soloOpponentMessage = makeMessage("user-b");
+        soloOpponentMessage.chatId = "channel-4";
+        const soloChallenge = store.createChallenge({
+            message: soloChallengeMessage,
+            centralId: "central-a",
+            centralName: "Alpha",
+            opponentCentralId: "central-b",
+            opponentPlatformId: "user-b",
+            opponentName: "Beta",
+            catalog
+        });
+        const soloBattle = await store.acceptChallenge({
+            challengeId: soloChallenge.id,
+            message: soloOpponentMessage,
+            centralId: "central-b",
+            centralName: "Beta",
+            catalog
+        });
+        await store.attack({
+            battleId: soloBattle.id,
+            centralId: "central-a",
+            moveId: 0,
+            targetIndex: 1
+        });
+        const soloRespawn = await store.attack({
+            battleId: soloBattle.id,
+            centralId: "central-b",
+            moveId: 1,
+            targetIndex: 1
+        });
+        assert.equal(soloRespawn.battle.players[0].team[0].hp, 0);
+        assert.doesNotMatch(soloRespawn.events.join("\n"), /respawnou/);
+    } finally {
         await fs.rm(directory, { recursive: true, force: true });
     }
 });

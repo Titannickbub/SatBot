@@ -1111,7 +1111,7 @@ async function handleComponentInteraction(interaction) {
         "cosmetic", "details", "discord", "editplan", "extend", "initial", "items",
         "menu", "open", "close", "temporary", "orders", "paid", "permanent", "pixhelp", "cancelorder", "reject", "rejectconfirm", "remove",
         "removeconfirm", "renewal", "select", "setplan", "subscriptions",
-        "telegram", "tc", "tx", "cc", "cx", "accept", "decline", "attack",
+        "telegram", "tc", "tx", "cc", "cx", "accept", "decline", "attack", "target",
         "surrender", "thank", "delete", "run"
     ]);
     const action = componentParts.slice(1, 4)

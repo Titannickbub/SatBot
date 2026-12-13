@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const whatsappConnection = require("../functions/whatsappConnection");
 const economy = require("../functions/economy");
 const webServer = require("../functions/webServer");
+const cosmeticosCommand = require("../commands/economia/cosmeticos");
 
 function createLocalPanelData() {
   return {
@@ -39,13 +40,250 @@ function createLocalPanelData() {
 }
 
 test("offline member panel shows saved data and keeps the local superuser link", () => {
-  const html = webServer.renderLocalAccount(createLocalPanelData());
+  const data = createLocalPanelData();
+  data.communityVip.shopOffers = [{
+    id: 1,
+    durationMs: 24 * 60 * 60 * 1000,
+    price: 500
+  }];
+  const html = webServer.renderLocalAccount(data);
 
   assert.match(html, /WhatsApp está offline/);
   assert.match(html, /\/painel-su\?plataforma=whatsapp/);
   assert.equal((html.match(/\/tarefas-economia\?plataforma=whatsapp/g) || []).length, 1);
   assert.match(html, /Loja &amp; tarefas/);
+  assert.match(html, /\/mercado-local\?plataforma=whatsapp/);
+  assert.doesNotMatch(html, /data-local-vip-action/);
+  assert.doesNotMatch(html, /Comprar com SatCoins/);
   assert.doesNotMatch(html, /\/painel-admin\?plataforma=whatsapp/);
+});
+
+test("store tasks API exposes tasks, store availability and robbery targets", () => {
+  const payload = webServer.buildEconomyStoreTasksApiPayload({
+    platform: "discord",
+    data: {
+      groupId: "store-tasks-group",
+      groupName: "Store Tasks",
+      platformId: "store-tasks-user",
+      userName: "API User",
+      economyEnabled: true,
+      platformOffline: false,
+      account: {
+        balance: 100000,
+        monochromes: 3,
+        shieldCharges: 0
+      }
+    },
+    taskState: null,
+    taskStatuses: [
+      { key: "trabalho", available: false, used: 5, limit: 5, remaining: 0 },
+      { key: "pesca", available: true, used: 0, limit: 5, remaining: 5 }
+    ],
+    storeItems: [
+      { key: "work", name: "resetar trabalho", position: 1, price: 10000, rarity: "common", product: false },
+      { key: "monocromo", name: "monocromo", position: 8, price: 50000, rarity: "common", product: true }
+    ],
+    cooldownSeconds: 3,
+    robberyTargets: [{
+      id: "target-1",
+      name: "Alvo",
+      username: "alvo",
+      walletMinorUnits: 25000,
+      vaultMinorUnits: 10000
+    }]
+  });
+
+  assert.equal(payload.apiVersion, 1);
+  assert.equal(payload.monochromes, 3);
+  assert.equal(payload.balanceMinorUnits, 100000);
+  assert.equal(payload.tasks.length, 6);
+  assert.equal(payload.tasks.find(task => task.key === "trabalho").status.remaining, 0);
+  assert.equal(payload.store.items.find(item => item.key === "work").available, true);
+  assert.equal(payload.store.items.find(item => item.key === "monocromo").available, true);
+  assert.equal(payload.monochromePurchase.unitPriceMinorUnits, 50000);
+  assert.equal(payload.monochromePurchase.discountPercent, 10);
+  assert.equal(payload.robberyTargets[0].walletMinorUnits, 25000);
+  assert.equal(payload.robberyTargets[0].vaultMinorUnits, 10000);
+});
+
+test("WhatsApp cosmetics catalog teaches the next subcommand and separates item details", async () => {
+  const chatId = `cosmetics-command-${process.pid}-${Date.now()}`;
+  const message = {
+    platform: "whatsapp",
+    chatId,
+    chatType: "group",
+    isPrivate: false,
+    userId: "cosmetics-user",
+    prefix: "!",
+    args: ["fundo"],
+    reply: async payload => payload
+  };
+
+  const payload = await cosmeticosCommand.execute(message);
+  const text = payload.text;
+
+  assert.match(text, /COMANDOS — PRÓXIMO PASSO/);
+  assert.match(text, /!cosmeticos equipar <id>/);
+  assert.match(text, /!cosmeticos previa fundo <id\|item>/);
+  assert.match(text, /!comprar fundo <item>/);
+  assert.ok(text.indexOf("!cosmeticos previa fundo") < text.indexOf("!comprar fundo"));
+  assert.ok(text.indexOf("!comprar fundo") < text.indexOf("!cosmeticos adquiridos"));
+  assert.ok(text.indexOf("COMANDOS — PRÓXIMO PASSO") < text.indexOf("OPÇÕES"));
+  assert.match(text, /Nome: /);
+  assert.match(text, /Chave: /);
+  assert.match(text, /Status: /);
+  assert.doesNotMatch(text, /ID \d+\. .* — /);
+
+  economy.invalidateScope("whatsapp", chatId);
+});
+
+test("WhatsApp cosmetics acquired list shows equip commands", async () => {
+  const chatId = `cosmetics-owned-${process.pid}-${Date.now()}`;
+  const message = {
+    platform: "whatsapp",
+    chatId,
+    chatType: "group",
+    isPrivate: false,
+    userId: "cosmetics-owned-user",
+    prefix: "!",
+    args: ["adquiridos"],
+    reply: async payload => payload
+  };
+  const account = economy.getAccount(message).account;
+  account.cosmetics = {
+    backgrounds: ["grafite"],
+    background: "grafite",
+    outlines: [],
+    circles: [],
+    effects: []
+  };
+
+  const payload = await cosmeticosCommand.execute(message);
+  const text = payload.text;
+
+  assert.match(text, /COSMÉTICOS ADQUIRIDOS/);
+  assert.match(text, /Grafite/);
+  assert.match(text, /Status: em uso/);
+  assert.match(text, /Equipar: !cosmeticos fundo grafite/);
+  assert.match(text, /Total adquirido: 1/);
+
+  economy.invalidateScope("whatsapp", chatId);
+});
+
+test("WhatsApp cosmetics equipar resolves an acquired cosmetic by ID", async () => {
+  const chatId = `cosmetics-equip-id-${process.pid}-${Date.now()}`;
+  const message = {
+    platform: "whatsapp",
+    chatId,
+    chatType: "group",
+    isPrivate: false,
+    userId: "cosmetics-equip-id-user",
+    prefix: "!",
+    args: ["equipar", "2008"],
+    reply: async payload => payload
+  };
+  const account = economy.getAccount(message).account;
+  account.cosmetics = {
+    backgrounds: ["grafite"],
+    background: null,
+    outlines: [],
+    circles: [],
+    effects: []
+  };
+
+  const payload = await cosmeticosCommand.execute(message);
+
+  assert.match(payload.text, /Fundo Grafite equipado pelo ID 2008/);
+  assert.equal(economy.getProfileCosmetics(message).background, "grafite");
+
+  economy.invalidateScope("whatsapp", chatId);
+});
+
+test("cosmetics help puts commands and WhatsApp tutorial at the top", async () => {
+  const message = {
+    platform: "whatsapp",
+    chatId: `cosmetics-help-${process.pid}-${Date.now()}`,
+    chatType: "group",
+    isPrivate: false,
+    userId: "cosmetics-help-user",
+    prefix: "!",
+    args: ["help"],
+    reply: async payload => payload
+  };
+
+  const payload = await cosmeticosCommand.execute(message);
+  const text = payload.text;
+
+  assert.match(text, /COMANDOS PRINCIPAIS/);
+  assert.match(text, /FLUXO NO WHATSAPP/);
+  assert.match(text, /!cosmeticos equipar <id>/);
+  assert.ok(text.indexOf("COMANDOS PRINCIPAIS") < text.indexOf("Consulte fundos"));
+  assert.ok(text.indexOf("FLUXO NO WHATSAPP") < text.indexOf("Consulte fundos"));
+
+  economy.invalidateScope("whatsapp", message.chatId);
+});
+
+test("cosmetics info teaches purchase and equip flows", () => {
+  const text = cosmeticosCommand.info({
+    prefix: "!"
+  });
+
+  assert.match(text, /COMANDOS PRINCIPAIS/);
+  assert.match(text, /FLUXO PARA COMPRAR/);
+  assert.match(text, /FLUXO PARA EQUIPAR/);
+  assert.match(text, /!cosmeticos equipar <id>/);
+  const purchaseFlow = text.slice(text.indexOf("FLUXO PARA COMPRAR"), text.indexOf("FLUXO PARA EQUIPAR"));
+  const equipFlow = text.slice(text.indexOf("FLUXO PARA EQUIPAR"));
+  assert.ok(purchaseFlow.indexOf("!cosmeticos") < purchaseFlow.indexOf("!cosmeticos previa fundo"));
+  assert.ok(purchaseFlow.indexOf("!cosmeticos previa fundo") < purchaseFlow.indexOf("!comprar fundo"));
+  assert.ok(equipFlow.indexOf("!cosmeticos adquiridos") < equipFlow.indexOf("!cosmeticos equipar <id>"));
+  assert.match(text, /!cosmeticos fundo padrao/);
+});
+
+test("bank API v3 keeps bank operations separate from tasks", () => {
+  const payload = webServer.buildBankApiPayload({
+    platform: "discord",
+    data: {
+      groupId: "bank-api-group",
+      groupName: "Bank API",
+      platformId: "bank-api-user",
+      userName: "API User",
+      avatarUrl: null,
+      economyEnabled: true,
+      dailyProfitTotal: 12500,
+      ranks: { balance: 3 }
+    },
+    balance: 100000,
+    vaultBalance: 25000,
+    totalBalance: 125000,
+    transferMinimum: 1000,
+    today: "2026-12-13",
+    vaultConfig: {
+      mode: "secure",
+      minimumMovement: 50000
+    },
+    minimumVaultAmount: 50000,
+    depositUsedToday: false,
+    withdrawalUsedToday: true,
+    statementEntries: [{
+      key: "trabalho",
+      label: "Trabalho",
+      amountMinorUnits: 12500,
+      amountFormatted: "R$ 125,00"
+    }]
+  });
+
+  assert.equal(payload.apiVersion, 3);
+  assert.equal(payload.balances.walletMinorUnits, 100000);
+  assert.equal(payload.balances.vaultMinorUnits, 25000);
+  assert.equal(payload.statement.entries[0].key, "trabalho");
+  assert.equal(payload.vault.withdrawalsRemainingToday, 0);
+  assert.equal("taskState" in payload, false);
+  assert.equal("pendingTask" in payload, false);
+  assert.equal("taskStatuses" in payload, false);
+  assert.equal("dailyActivities" in payload, false);
+  assert.equal("monochromes" in payload, false);
+  assert.equal("shieldCharges" in payload, false);
 });
 
 test("local VIP admin exposes global-follow and WhatsApp sticker settings", () => {

@@ -1,7 +1,8 @@
 const {
     ActionRowBuilder,
     ButtonBuilder,
-    ButtonStyle
+    ButtonStyle,
+    StringSelectMenuBuilder
 } = require("discord.js");
 const battleStore = require("./rpgBattle");
 const {
@@ -32,7 +33,7 @@ function getMoveProgressEvents(message, battle) {
     ];
 }
 
-async function makeCurrentTeamPayload(message, profile, catalog) {
+async function makeCurrentTeamPayload(message, profile, catalog, { saved = false } = {}) {
     const team = (profile.teamCharacterIds || []).map(characterId => {
         const character = catalog.personagens.find(entry => entry.id === characterId);
         const save = rpgPlayer.getCharacterSave(profile, characterId);
@@ -53,8 +54,9 @@ async function makeCurrentTeamPayload(message, profile, catalog) {
     }).filter(Boolean);
     const image = await renderTeamBanner(team, { catalog });
     const prefix = getCommandPrefix(message);
+    const formation = team.map(member => `${member.characterId} · ${member.name}`).join(" → ");
     const caption = team.length
-        ? `Formação atual: ${team.length}/3 personagem(ns), na ordem em que agirão.`
+        ? `${saved ? "Equipe salva" : "Formação atual"}: ${team.length}/3 personagem(ns), na ordem em que agirão.${saved && formation ? ` ${formation}.` : ""}`
         : `Você ainda não salvou uma equipe. Escolha de 1 a 3 personagens seus com ${prefix}equipe <id1> [id2] [id3].`;
     const controls = makeButtons(message.platform, [{
         id: "equipe:open",
@@ -154,6 +156,69 @@ function makeButtons(platform, choices) {
         };
     }
     return {};
+}
+
+function makeTargetSelectionPayload(message, battle, store, moveId) {
+    const turn = store.getTurnState(battle);
+    const move = turn.availableMoves.find(entry => entry.id === Number(moveId));
+    if (!move) throw new Error("Esse golpe não está disponível neste turno.");
+    const isHealing = move.tipoAcao === "cura";
+    const targets = isHealing ? turn.availableHealingTargets : turn.availableTargets;
+    if (!targets?.length) {
+        throw new Error(isHealing
+            ? "Não há personagem da própria equipe disponível para cura."
+            : "Não há personagem adversário disponível.");
+    }
+
+    const choices = [
+        {
+            id: `equipe:target:${battle.id}:${move.id}:0`,
+            label: isHealing ? "💚 Mais ferido" : "🎲 Alvo aleatório"
+        },
+        ...targets.map(target => ({
+            id: `equipe:target:${battle.id}:${move.id}:${target.targetIndex}`,
+            label: `${target.targetIndex}. ${target.name} — ${target.hp}/${target.maxHp} HP`
+        }))
+    ];
+    const description = `Golpe escolhido: ${move.nome} (ID ${move.id}).\n${isHealing
+        ? "Escolha um membro da própria equipe ou use o membro que precisa de mais cura."
+        : "Escolha um alvo da equipe adversária ou use o alvo aleatório."}`;
+
+    if (message.platform === "discord") {
+        const menu = new StringSelectMenuBuilder()
+            .setCustomId(`equipe:target:${battle.id}:${move.id}`)
+            .setPlaceholder("Selecione o alvo do golpe")
+            .addOptions([
+                {
+                    label: isHealing ? "Mais ferido" : "Alvo aleatório",
+                    description: isHealing
+                        ? "Escolher o personagem vivo que precisa de mais cura"
+                        : "Escolher um personagem vivo aleatoriamente",
+                    value: "0"
+                },
+                ...targets.map(target => ({
+                    label: `${target.targetIndex}. ${String(target.name).slice(0, 90)}`,
+                    description: `${target.hp}/${target.maxHp} HP · ID ${target.characterId}`,
+                    value: String(target.targetIndex)
+                }))
+            ]);
+        return {
+            embed: {
+                color: 0x2787d4,
+                title: "🎯 Escolha o alvo",
+                description: escapeMarkdown(description)
+            },
+            components: [new ActionRowBuilder().addComponents(menu)]
+        };
+    }
+
+    const caption = `<b>🎯 ESCOLHA O ALVO</b>\n\n${escapeHtml(description)}`;
+    return {
+        text: caption,
+        caption,
+        parse_mode: "HTML",
+        ...makeButtons(message.platform, choices)
+    };
 }
 
 async function makeChallengePayload(message, challenge, catalog = null) {
@@ -310,7 +375,7 @@ async function makeBattlePayload(message, battle, store, extraEvents = [], catal
         turnLineIndex = lines.length;
         addLine(turnMention.line);
         addLine(`🧑‍🎤 Atacante: ${turn.actor.fighter.name}`);
-        addLine(`🎯 Alvo: ${turn.target.name}`);
+        addLine("🎯 Alvo: aleatório se não informar");
         if (turn.availableMoves.length) {
             addBlank();
             addLine(
@@ -332,6 +397,12 @@ async function makeBattlePayload(message, battle, store, extraEvents = [], catal
                 addLine(`🔷 Mana: ${move.custo.mana}`, "moveDetails");
                 addLine(`🟡 Stamina: ${move.custo.stamina}`, "moveDetails");
                 addLine(`❤️ HP: ${move.custo.hp}`, "moveDetails");
+                if (move.personagemSecundarioId !== null && move.personagemSecundarioId !== undefined) {
+                    addLine(`🤝 Secundário: ${move.personagemSecundarioNome}`, "moveDetails");
+                    addLine(`🔷 Mana do secundário: ${move.custoSecundario?.mana || 0}`, "moveDetails");
+                    addLine(`🟡 Stamina do secundário: ${move.custoSecundario?.stamina || 0}`, "moveDetails");
+                    addLine(`❤️ HP do secundário: ${move.custoSecundario?.hp || 0}`, "moveDetails");
+                }
                 if (index < availableMoves.length - 1) addBlank();
                 choices.push({
                     id: `equipe:attack:${battle.id}:${move.id}`,
@@ -344,6 +415,28 @@ async function makeBattlePayload(message, battle, store, extraEvents = [], catal
                 ? `🚫 Sem golpes disponíveis que possa pagar. Envie 0 ou use ${getCommandPrefix(message)}desistir_desafio para encerrar.`
                 : `🚫 Sem golpes disponíveis que possa pagar. Use ${getCommandPrefix(message)}desistir_desafio para encerrar.`);
         }
+        if (turn.availableTargets?.length) {
+            addBlank();
+            addLine("🎯 Alvos disponíveis", "heading");
+            for (const target of turn.availableTargets) {
+                addLine(
+                    message.platform === "whatsapp"
+                        ? `${target.targetIndex}. 👤 ${target.name} (ID ${target.characterId}) — ${target.hp}/${target.maxHp} HP`
+                        : `🔹 ${target.targetIndex} · ${target.name} (ID ${target.characterId}) — ${target.hp}/${target.maxHp} HP`
+                );
+            }
+            if (turn.availableHealingTargets?.length && turn.availableMoves.some(move => move.tipoAcao === "cura")) {
+                addBlank();
+                addLine("💚 Alvos de cura disponíveis", "heading");
+                for (const target of turn.availableHealingTargets) {
+                    addLine(
+                        message.platform === "whatsapp"
+                            ? `${target.targetIndex}. 👤 ${target.name} (ID ${target.characterId}) — ${target.hp}/${target.maxHp} HP`
+                            : `🔹 ${target.targetIndex} · ${target.name} (ID ${target.characterId}) — ${target.hp}/${target.maxHp} HP`
+                    );
+                }
+            }
+        }
         if (message.platform === "whatsapp") {
             addLine("0. 🏳️ Desistir da batalha");
         }
@@ -355,11 +448,12 @@ async function makeBattlePayload(message, battle, store, extraEvents = [], catal
         addBlank();
         addLine("💡 Como agir", "heading");
         if (message.platform === "whatsapp") {
-            addLine("Envie somente o número da ação acima em até 60s; apenas quem está na vez pode agir.");
-            addLine(`Comandos de texto também funcionam: ${getCommandPrefix(message)}ataque <nome ou id> e ${getCommandPrefix(message)}desistir_desafio.`);
+            addLine("Envie o número da ação, opcionalmente seguido do número do alvo, em até 60s; apenas quem está na vez pode agir.");
+            addLine(`Exemplo: 2 1 usa a ação 2 no alvo 1. Apenas 2 escolhe o alvo aleatoriamente.`);
+            addLine(`Comandos de texto também funcionam: ${getCommandPrefix(message)}ataque <nome ou id> [alvo] e ${getCommandPrefix(message)}desistir_desafio.`);
             addLine(`Consulte as ações novamente com ${getCommandPrefix(message)}status_batalha.`);
         } else {
-            addLine(`⌨️ Use ${getCommandPrefix(message)}ataque <nome ou id> em até 60s.`);
+            addLine(`⌨️ Use ${getCommandPrefix(message)}ataque <nome ou id> [alvo] em até 60s.`);
             addLine(`🏳️ Para encerrar, use ${getCommandPrefix(message)}desistir_desafio.`);
         }
     } else {
@@ -723,14 +817,13 @@ async function executeAction(message, action, args = []) {
             return message.reply(payload);
         }
         const teamIds = await store.setTeam(central.id, args, catalog, profileScopeId);
-        const members = teamIds.map(id => {
-            const character = catalog.personagens.find(entry => entry.id === id);
-            return `${id} · ${character?.nome || "Personagem"}`;
-        });
-        return message.reply(makeNoticePayload(message, "✅ Equipe RPG salva", [
-            ...members,
-            "A ordem define quem age primeiro entre seus personagens; o primeiro vivo também fica na linha de frente."
-        ]));
+        const previewProfile = { ...profile, teamCharacterIds: teamIds };
+        return message.reply(await makeCurrentTeamPayload(
+            message,
+            previewProfile,
+            catalog,
+            { saved: true }
+        ));
     }
 
     if (action === "challenge") {
@@ -806,21 +899,36 @@ async function executeAction(message, action, args = []) {
         const battle = store.getBattleForPlayer(central.id, message.platform, scope.id);
         if (!battle) throw new Error("Você não tem uma batalha ativa neste grupo.");
         const requestedMove = args.join(" ").trim();
-        if (!requestedMove) throw new Error(`Informe o nome ou ID do golpe: ${getCommandPrefix(message)}ataque <nome ou id>.`);
-        const numericId = /^\d+$/.test(requestedMove) ? Number(requestedMove) : null;
+        if (!requestedMove) throw new Error(`Informe o nome ou ID do golpe: ${getCommandPrefix(message)}ataque <nome ou id> [alvo].`);
+        let targetIndex = null;
+        let moveRequest = requestedMove;
+        if (args.length > 1 && /^\d+$/.test(args[args.length - 1])) {
+            const parsedTarget = Number(args[args.length - 1]);
+            const moveWithoutTarget = args.slice(0, -1).join(" ").trim();
+            const moveByFullRequest = catalog.golpes.find(move =>
+                move.nome.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase() ===
+                requestedMove.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+            );
+            if (!moveByFullRequest && !/^\d+$/.test(requestedMove)) {
+                moveRequest = moveWithoutTarget;
+                targetIndex = parsedTarget;
+            }
+        }
+        const numericId = /^\d+$/.test(moveRequest) ? Number(moveRequest) : null;
         const matchingMoves = catalog.golpes.filter(move =>
             move.nome.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase() ===
-            requestedMove.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+            moveRequest.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
         );
         if (numericId === null && matchingMoves.length > 1) {
             throw new Error("Há mais de um golpe com esse nome. Use o ID do golpe.");
         }
         const moveId = numericId ?? matchingMoves[0]?.id;
-        if (moveId === undefined) throw new Error(`Não encontrei o golpe "${requestedMove}".`);
+        if (moveId === undefined) throw new Error(`Não encontrei o golpe "${moveRequest}".`);
         const outcome = await store.attack({
             battleId: battle.id,
             centralId: central.id,
-            moveId
+            moveId,
+            targetIndex
         });
         if (outcome.expired) {
             return message.reply(makeNoticePayload(message, "⏰ Turno expirado", [
@@ -857,7 +965,7 @@ async function execute(message, action) {
 
 async function handleWhatsAppTurnInput(message) {
     const selection = String(message.text || "").trim();
-    if (message.platform !== "whatsapp" || !/^\d+$/.test(selection)) return false;
+    if (message.platform !== "whatsapp" || !/^\d+(?:\s+\d+)?$/.test(selection)) return false;
     if (!message.functions?.rpgBattle && !global.rpgBattle) return false;
 
     try {
@@ -870,7 +978,8 @@ async function handleWhatsAppTurnInput(message) {
         const turn = store.getTurnState(battle);
         if (turn.actor.player.centralId !== central.id) return false;
 
-        if (selection === "0") {
+        const [moveSelection, targetSelection] = selection.split(/\s+/);
+        if (moveSelection === "0") {
             const completed = await store.surrender({
                 battleId: battle.id,
                 centralId: central.id
@@ -882,7 +991,7 @@ async function handleWhatsAppTurnInput(message) {
         }
 
         const moves = turn.availableMoves.slice(0, 24);
-        const selectedMove = moves[Number(selection) - 1];
+        const selectedMove = moves[Number(moveSelection) - 1];
         if (!selectedMove) {
             const validChoices = moves.length
                 ? `Informe um número de 1 a ${moves.length} ou 0 para desistir.`
@@ -894,7 +1003,8 @@ async function handleWhatsAppTurnInput(message) {
         const outcome = await store.attack({
             battleId: battle.id,
             centralId: central.id,
-            moveId: selectedMove.id
+            moveId: selectedMove.id,
+            targetIndex: targetSelection ? Number(targetSelection) : null
         });
         if (outcome.expired) {
             await message.reply(makeNoticePayload(message, "⏰ Turno expirado", [
@@ -916,7 +1026,8 @@ async function handleInteraction(interaction) {
     const [prefix, action, battleId, value, pageValue] = componentId.split(":");
     const teamActions = ["pick", "page", "save", "open"];
     if (prefix !== "equipe" ||
-        (!teamActions.includes(action) && !["accept", "decline", "attack", "surrender"].includes(action))) {
+        (!teamActions.includes(action) &&
+            !["accept", "decline", "attack", "target", "surrender"].includes(action))) {
         return false;
     }
     const message = interaction[COMPONENT_CONTEXT];
@@ -1056,10 +1167,48 @@ async function handleInteraction(interaction) {
         const battle = store.getBattleForPlayer(central.id, message.platform, scope.id);
         if (!battle || battle.id !== battleId) throw new Error("Esta batalha não está ativa para você.");
         if (action === "attack") {
+            const turn = store.getTurnState(battle);
+            if (turn.actor.player.centralId !== central.id) {
+                throw new Error("Ainda não é o turno da sua equipe.");
+            }
+            const moveId = Number(value);
+            if (!Number.isSafeInteger(moveId) || !turn.availableMoves.some(move => move.id === moveId)) {
+                throw new Error("Esse golpe não está disponível neste turno.");
+            }
+            const payload = makeTargetSelectionPayload(message, battle, store, moveId);
+            if (interaction.callbackQuery) {
+                await acknowledge();
+                if (typeof interaction.editMessageCaption === "function") {
+                    await interaction.editMessageCaption(payload.caption, {
+                        parse_mode: payload.parse_mode,
+                        reply_markup: payload.reply_markup
+                    });
+                } else {
+                    await interaction.editMessageText(payload.text, {
+                        parse_mode: payload.parse_mode,
+                        reply_markup: payload.reply_markup
+                    });
+                }
+            } else {
+                acknowledged = true;
+                await interaction.update({
+                    content: null,
+                    embeds: [payload.embed],
+                    components: payload.components
+                });
+            }
+            return true;
+        }
+        if (action === "target") {
+            const selectedTarget = Number(interaction.values?.[0] ?? pageValue);
+            if (!Number.isSafeInteger(selectedTarget) || selectedTarget < 0) {
+                throw new Error("Selecione um alvo válido.");
+            }
             const outcome = await store.attack({
                 battleId,
                 centralId: central.id,
-                moveId: value
+                moveId: value,
+                targetIndex: selectedTarget || null
             });
             if (outcome.expired) throw new Error("Seu turno expirou e a batalha foi encerrada.");
             await acknowledge();
@@ -1124,6 +1273,7 @@ module.exports = {
         makeInitialCharacterGuide,
         makeCurrentTeamPayload,
         makeTeamWizardPayload,
+        makeTargetSelectionPayload,
         encodeTeamIds,
         decodeTeamIds,
         sendPublicUpdate

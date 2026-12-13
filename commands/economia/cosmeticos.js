@@ -23,6 +23,36 @@ module.exports = {
     description: "Consulte, compre e equipe fundos, outlines, círculos e efeitos cosméticos no seu perfil.",
     usage: "{prefix}cosmeticos help",
 
+    info(message) {
+        const prefix = message.prefix || "!";
+        return [
+            "🎨 COMO USAR COSMÉTICOS",
+            "",
+            "COMANDOS PRINCIPAIS",
+            `${prefix}cosmeticos`,
+            `${prefix}cosmeticos fundo`,
+            `${prefix}cosmeticos linha`,
+            `${prefix}cosmeticos circulo`,
+            `${prefix}cosmeticos efeito`,
+            `${prefix}cosmeticos adquiridos`,
+            `${prefix}cosmeticos equipar <id>`,
+            "",
+            "FLUXO PARA COMPRAR",
+            `1️⃣ ${prefix}cosmeticos — abra a loja e escolha uma categoria.`,
+            `2️⃣ ${prefix}cosmeticos fundo — consulte os itens da categoria.`,
+            `3️⃣ ${prefix}cosmeticos previa fundo <id|item> — veja a prévia.`,
+            `4️⃣ ${prefix}comprar fundo <item> — compre o item.`,
+            "",
+            "FLUXO PARA EQUIPAR",
+            `1️⃣ ${prefix}cosmeticos adquiridos — veja os itens que já pertencem ao usuário.`,
+            `2️⃣ ${prefix}cosmeticos equipar <id> — equipe qualquer item adquirido pelo ID.`,
+            `3️⃣ ${prefix}cosmeticos fundo padrao — remova o item equipado.`,
+            "",
+            "Use o mesmo fluxo trocando fundo por linha, circulo ou efeito.",
+            "Itens comprados podem ser equipados novamente sem nova cobrança."
+        ].join("\n");
+    },
+
     async execute(message) {
         if (!economy.getScope(message)) {
             return message.reply({ text: "❌ Os cosméticos só funcionam em grupos ou servidores." });
@@ -65,11 +95,25 @@ module.exports = {
                     text: `❌ Opção inválida. Use ${prefix}cosmeticos ${categoryName(type)} para consultar as opções.`
                 });
             }
-            return sendPreview(message, item, prefix, type, false);
+            return sendPreview(
+                message,
+                item,
+                prefix,
+                type,
+                message.platform === "whatsapp"
+            );
         }
 
         if (!normalizedAction) {
             return replyMenu(message, currentBackground, currentOutline, currentCircle, currentEffect, prefix);
+        }
+
+        if (["adquiridos", "comprados", "owned"].includes(normalizedAction)) {
+            return replyAcquiredCosmetics(message, state, prefix);
+        }
+
+        if (normalizedAction === "equipar" || normalizedAction === "equip") {
+            return equipById(message, category, prefix);
         }
 
         const type = cosmeticType(normalizedAction);
@@ -113,8 +157,17 @@ module.exports = {
         const freshState = economy.getProfileCosmetics(message);
         const owned = ownedForType(freshState, type);
         if (!owned.includes(key)) {
+            const tutorial = message.platform === "whatsapp"
+                ? [
+                    "📌 Próximo passo:",
+                    `1️⃣ Ver prévia: ${prefix}cosmeticos previa ${categoryName(type)} ${key}`,
+                    `2️⃣ Comprar: ${prefix}comprar ${categoryName(type)} ${key}`,
+                    `3️⃣ Ver adquiridos: ${prefix}cosmeticos adquiridos`,
+                    `4️⃣ Equipar: ${prefix}cosmeticos ${categoryName(type)} ${key}`
+                ].join("\n")
+                : `Para comprar, use ${prefix}comprar ${item.id} ou ${prefix}comprar ${categoryName(type)} ${key}.\nPara ver a prévia, use ${prefix}cosmeticos previa ${categoryName(type)} ${key}.`;
             return message.reply({
-                text: `🎨 Você ainda não possui ${typeLabel(type).toLowerCase()} ${item.label}.\nPara comprar, use ${prefix}comprar ${item.id} ou ${prefix}comprar ${categoryName(type)} ${key}.\nPara ver a prévia, use ${prefix}cosmeticos previa ${categoryName(type)} ${key}.`
+                text: `🎨 Você ainda não possui ${typeLabel(type).toLowerCase()} ${item.label}.\n${tutorial}`
             });
         }
 
@@ -320,10 +373,20 @@ function replyMenu(message, currentBackground, currentOutline, currentCircle, cu
             reply_markup: createTelegramCategoryKeyboard()
         });
     }
+    const tutorial = [
+        "📌 COMO USAR",
+        `1️⃣ Consulte uma categoria: ${prefix}cosmeticos fundo`,
+        `2️⃣ Veja a prévia: ${prefix}cosmeticos previa fundo <item>`,
+        `3️⃣ Compre: ${prefix}comprar fundo <item>`,
+        `4️⃣ Veja os adquiridos: ${prefix}cosmeticos adquiridos`,
+        `5️⃣ Equipar pelo ID: ${prefix}cosmeticos equipar <id>`
+    ].join("\n");
     return message.reply({
         text: [
             "*🎨 LOJA DE COSMÉTICOS*",
             "━━━━━━━━━━━━━━━━━━━━━━",
+            tutorial,
+            "",
             "*CATEGORIAS*",
             ...categoryLines,
             "",
@@ -335,16 +398,25 @@ function replyMenu(message, currentBackground, currentOutline, currentCircle, cu
 function formatHelp(prefix) {
     return [
         "🎨 COSMÉTICOS DO PERFIL",
-        "Consulte fundos, outlines, círculos e efeitos de perfil.",
-        "No Discord e no Telegram, selecione a categoria e o cosmético para confirmar a compra ou aplicar um item que já possui.",
-        "Os comandos de texto continuam disponíveis em todas as plataformas.",
-        "",
-        "Abra a loja e veja as opções:",
+        "COMANDOS PRINCIPAIS",
         `${prefix}cosmeticos`,
         `${prefix}cosmeticos fundo`,
         `${prefix}cosmeticos linha`,
         `${prefix}cosmeticos circulo`,
         `${prefix}cosmeticos efeito`,
+        `${prefix}cosmeticos adquiridos`,
+        `${prefix}cosmeticos equipar <id>`,
+        "",
+        "FLUXO NO WHATSAPP",
+        `1️⃣ ${prefix}cosmeticos fundo — consulte os fundos.`,
+        `2️⃣ ${prefix}cosmeticos previa fundo <id|item> — veja a prévia.`,
+        `3️⃣ ${prefix}comprar fundo <item> — compre o item.`,
+        `4️⃣ ${prefix}cosmeticos adquiridos — veja o que você possui.`,
+        `5️⃣ ${prefix}cosmeticos equipar <id> — equipe o item comprado pelo ID.`,
+        "",
+        "Consulte fundos, outlines, círculos e efeitos de perfil.",
+        "No Discord e no Telegram, selecione a categoria e o cosmético para confirmar a compra ou aplicar um item que já possui.",
+        "Os comandos de texto continuam disponíveis em todas as plataformas.",
         "",
         "Veja a prévia de um cosmético:",
         `${prefix}cosmeticos previa fundo <id|cor>`,
@@ -379,11 +451,23 @@ function replyCosmeticCatalog(message, state, type, currentBackground, currentOu
         const owned = ownedItems.includes(key);
         const price = priceForType(type, key);
         const status = selected ? "em uso" : owned ? "comprado" : economy.formatMoney(price);
-        groups.get(item.rarity).push(
-            `${selected ? "✅" : owned ? "☑️" : "🎨"} ID ${item.id}. ${item.label} (${key}) — ${status}`
-        );
+        groups.get(item.rarity).push([
+            `${selected ? "✅" : owned ? "☑️" : "🎨"} ID ${item.id}`,
+            `Nome: ${item.label}`,
+            `Chave: ${key}`,
+            `Status: ${status}`
+        ].join("\n"));
     }
 
+    const category = categoryName(type);
+    const tutorialLines = [
+        "📌 COMANDOS — PRÓXIMO PASSO",
+        `1️⃣ Ver prévia: ${prefix}cosmeticos previa ${category} <id|item>`,
+        `2️⃣ Comprar: ${prefix}comprar ${category} <item>`,
+        `3️⃣ Ver adquiridos: ${prefix}cosmeticos adquiridos`,
+        `4️⃣ Equipar pelo ID: ${prefix}cosmeticos equipar <id>`,
+        `5️⃣ Remover: ${prefix}cosmeticos ${category} padrao`
+    ];
     const lines = [
         `${typeEmoji(type)} ${typeLabel(type).toUpperCase()}`,
         "━━━━━━━━━━━━━━━━━━━━━━",
@@ -393,20 +477,18 @@ function replyCosmeticCatalog(message, state, type, currentBackground, currentOu
             circle: currentCircle,
             effect: currentEffect
         }[type]}`,
+        "",
+        ...tutorialLines,
+        "",
+        "OPÇÕES",
         ...[...groups].flatMap(([rarity, items]) => [
             "",
             `Categoria: ${RARITY_LABELS[rarity] || rarity}`,
             ...items
         ]),
         "",
-        "Para ver a prévia e aplicar uma opção comprada:",
-        `${prefix}cosmeticos ${categoryName(type)} <item>`,
-        `${prefix}cosmeticos previa ${categoryName(type)} <id|item>`,
-        "Selecione um item abaixo para confirmar a compra ou aplicar um item que já possui.",
-        "",
-        `Compre com ${prefix}comprar <id> ou ${prefix}comprar ${categoryName(type)} <item>.`,
-        `Itens épicos custam ${economy.formatMoney(economy.PROFILE_EFFECT_PRICE)}. Opções compradas podem ser equipadas novamente sem custo.`,
-        `${prefix}cosmeticos ${categoryName(type)} padrao — remover o item equipado.`
+        `Itens épicos custam ${economy.formatMoney(economy.PROFILE_EFFECT_PRICE)}.`,
+        "Opções compradas podem ser equipadas novamente sem custo."
     ];
 
     if (message.platform === "discord") {
@@ -427,6 +509,109 @@ function replyCosmeticCatalog(message, state, type, currentBackground, currentOu
         });
     }
     return message.reply({ text: lines.join("\n") });
+}
+
+function replyAcquiredCosmetics(message, state, prefix) {
+    const categories = [
+        { type: "background", label: "Fundos", owned: state.ownedBackgrounds, active: state.background },
+        { type: "outline", label: "Outlines", owned: state.ownedOutlines, active: state.outline },
+        { type: "circle", label: "Círculos", owned: state.ownedCircles, active: state.circle },
+        { type: "effect", label: "Efeitos", owned: state.ownedEffects, active: state.effect }
+    ];
+    const lines = [
+        "🎨 COSMÉTICOS ADQUIRIDOS",
+        "━━━━━━━━━━━━━━━━━━━━━━",
+        "Use o comando Equipar abaixo para aplicar o item.",
+        ""
+    ];
+    let total = 0;
+
+    for (const category of categories) {
+        const items = itemsForType(category.type);
+        const owned = category.owned.filter(key => items[key]);
+        if (!owned.length) continue;
+        total += owned.length;
+        lines.push(`${typeEmoji(category.type)} ${category.label.toUpperCase()}`);
+        for (const key of owned) {
+            const item = items[key];
+            lines.push(
+                `${category.active === key ? "✅" : "☑️"} ${item.label}`,
+                `ID: ${item.id}`,
+                `Chave: ${key}`,
+                `Status: ${category.active === key ? "em uso" : "adquirido"}`,
+                `Equipar: ${prefix}cosmeticos ${categoryName(category.type)} ${key}`,
+                `Equipar pelo ID: ${prefix}cosmeticos equipar ${item.id}`,
+                ""
+            );
+        }
+    }
+
+    if (!total) {
+        lines.push(
+            "Nenhum cosmético adquirido.",
+            "",
+            `1️⃣ Consulte uma categoria: ${prefix}cosmeticos fundo`,
+            `2️⃣ Veja a prévia: ${prefix}cosmeticos previa fundo <id|item>`,
+            `3️⃣ Compre: ${prefix}comprar fundo <item>`
+        );
+    } else {
+        lines.push(
+            `Total adquirido: ${total}`,
+            "",
+            `Para ver outra categoria: ${prefix}cosmeticos fundo`,
+            `Para ver uma prévia: ${prefix}cosmeticos previa fundo <id|item>`
+        );
+    }
+
+    return message.reply({ text: lines.join("\n") });
+}
+
+function equipById(message, rawId, prefix) {
+    const id = Number(String(rawId || "").trim());
+    if (!Number.isSafeInteger(id) || id < 1) {
+        return message.reply({
+            text: `❌ Informe o ID do cosmético. Use ${prefix}cosmeticos adquiridos para consultar os IDs.`
+        });
+    }
+
+    const state = economy.getProfileCosmetics(message);
+    const categories = [
+        { type: "background", owned: state.ownedBackgrounds },
+        { type: "outline", owned: state.ownedOutlines },
+        { type: "circle", owned: state.ownedCircles },
+        { type: "effect", owned: state.ownedEffects }
+    ];
+
+    for (const category of categories) {
+        const items = itemsForType(category.type);
+        const match = Object.entries(items).find(([, item]) => item.id === id);
+        if (!match) continue;
+        const [key] = match;
+        if (!category.owned.includes(key)) {
+            return message.reply({
+                text: `❌ Você ainda não adquiriu o cosmético ID ${id}. Use ${prefix}cosmeticos adquiridos para consultar sua coleção.`
+            });
+        }
+        const setters = {
+            background: economy.setProfileBackground,
+            outline: economy.setProfileOutline,
+            circle: economy.setProfileCircle,
+            effect: economy.setProfileEffect
+        };
+        const result = setters[category.type](message, key);
+        if (!result.purchased) {
+            return message.reply({
+                text: "❌ Não foi possível equipar esse cosmético. Tente novamente."
+            });
+        }
+        return message.reply({
+            text: `✅ ${typeLabel(category.type)} ${items[key].label} equipado pelo ID ${id}.`
+        });
+    }
+
+    return message.reply({
+        text: `❌ Cosmético ID ${id} não encontrado. Use ${prefix}cosmeticos adquiridos para consultar os IDs.`
+    });
 }
 
 function cosmeticType(value) {

@@ -50,7 +50,7 @@ function ranking(message, type) {
 
 function dashboard() {
     const baseUrl = getBaseUrl();
-    return baseUrl ? `${baseUrl}/dashboard` : null;
+    return baseUrl || null;
 }
 
 function localMarket(message) {

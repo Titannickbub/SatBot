@@ -71,6 +71,7 @@ function getTeamSnapshot(profile, catalog, characterIds = profile.teamCharacterI
             agility: stats.agilidade,
             weaknesses: [...definition.fraquezas],
             affinities: [...(definition.afinidades || [])],
+            respawnLevel: definition.respawnLevel ?? null,
             effects: [],
             moves
         };
@@ -148,11 +149,31 @@ async function persistTeamMoveLearning(profiles, centralId, preparedTeam) {
     });
 }
 
-function availableMoves(fighter) {
+function combinedMoveSupport(move, fighter, team) {
+    if (move.personagemSecundarioId === null || move.personagemSecundarioId === undefined) {
+        return { available: true, secondary: null };
+    }
+    const secondary = team.find(character =>
+        character.characterId === move.personagemSecundarioId &&
+        character.characterId !== fighter.characterId
+    );
+    return {
+        available: Boolean(secondary &&
+            secondary.hp > 0 &&
+            secondary.level >= move.nivelDesbloqueio &&
+            secondary.hp >= (move.custoSecundario?.hp || 0) &&
+            secondary.mana >= (move.custoSecundario?.mana || 0) &&
+            secondary.stamina >= (move.custoSecundario?.stamina || 0)),
+        secondary
+    };
+}
+
+function availableMoves(fighter, team) {
     return fighter.moves.filter(move =>
         fighter.hp >= move.custo.hp &&
         fighter.mana >= move.custo.mana &&
-        fighter.stamina >= move.custo.stamina
+        fighter.stamina >= move.custo.stamina &&
+        combinedMoveSupport(move, fighter, team).available
     );
 }
 
@@ -439,6 +460,28 @@ function createBattleStore({
             }
         }
         return events;
+    }
+
+    function processRespawns(battle, events) {
+        for (const player of battle.players) {
+            for (const fighter of player.team) {
+                if (fighter.hp > 0 ||
+                    fighter.respawnLevel === null ||
+                    fighter.respawnLevel === undefined ||
+                    fighter.level < fighter.respawnLevel) {
+                    continue;
+                }
+                const otherAlive = player.team.some(other =>
+                    other !== fighter && other.hp > 0
+                );
+                if (!otherAlive) continue;
+                fighter.hp = fighter.maxHp;
+                fighter.mana = fighter.maxMana;
+                fighter.stamina = fighter.maxStamina;
+                fighter.effects = [];
+                events.push(`${fighter.name} respawnou com HP, mana e stamina máximos.`);
+            }
+        }
     }
 
     async function finishBattle(battle, winnerSide, reason) {
@@ -804,19 +847,45 @@ function createBattleStore({
     function getTurnState(battle) {
         const actor = getCurrentActor(battle);
         if (!actor) throw new Error("A batalha não tem um turno válido.");
-        const target = frontCharacter(battle.players[1 - actor.side].team);
-        if (!target) throw new Error("Não há personagem adversário disponível.");
+        const availableTargets = battle.players[1 - actor.side].team
+            .map((fighter, characterIndex) => ({ fighter, characterIndex }))
+            .filter(entry => entry.fighter.hp > 0)
+            .map((entry, targetIndex) => ({
+                targetIndex: targetIndex + 1,
+                characterIndex: entry.characterIndex,
+                characterId: entry.fighter.characterId,
+                name: entry.fighter.name,
+                hp: entry.fighter.hp,
+                maxHp: entry.fighter.maxHp
+            }));
+        const availableHealingTargets = actor.player.team
+            .map((fighter, characterIndex) => ({ fighter, characterIndex }))
+            .filter(entry => entry.fighter.hp > 0)
+            .map((entry, targetIndex) => ({
+                targetIndex: targetIndex + 1,
+                characterIndex: entry.characterIndex,
+                characterId: entry.fighter.characterId,
+                name: entry.fighter.name,
+                hp: entry.fighter.hp,
+                maxHp: entry.fighter.maxHp
+            }));
+        if (!availableTargets.length) {
+            throw new Error("Não há personagem adversário disponível.");
+        }
         return {
             actor,
-            target,
-            availableMoves: availableMoves(actor.fighter).map(move => ({
+            availableTargets,
+            availableHealingTargets,
+            availableMoves: availableMoves(actor.fighter, actor.player.team).map(move => ({
                 ...move,
-                damageAtLevel: getMoveDamageAtLevel(move.dano, actor.fighter.level)
+                damageAtLevel: getMoveDamageAtLevel(move.dano, actor.fighter.level),
+                personagemSecundarioNome: combinedMoveSupport(move, actor.fighter, actor.player.team).secondary?.name || null
             }))
         };
     }
 
     async function advanceAfterAction(battle, events) {
+        processRespawns(battle, events);
         const defeatedSide = battle.players.findIndex(player => !frontCharacter(player.team));
         if (defeatedSide >= 0) {
             await finishBattle(battle, 1 - defeatedSide, "team_defeated");
@@ -827,6 +896,7 @@ function createBattleStore({
         battle.roundOrderIndex += 1;
         if (battle.roundOrderIndex >= battle.roundOrder.length) {
             events.push(...tickEffects(battle));
+            processRespawns(battle, events);
             const afterEffectsDefeatedSide = battle.players.findIndex(player => !frontCharacter(player.team));
             if (afterEffectsDefeatedSide >= 0) {
                 await finishBattle(battle, 1 - afterEffectsDefeatedSide, "effect_damage");
@@ -842,7 +912,7 @@ function createBattleStore({
         return { completed: false, events };
     }
 
-    async function attack({ battleId, centralId, moveId }) {
+    async function attack({ battleId, centralId, moveId, targetIndex = null }) {
         ensureInitialized();
         const battle = findBattle(battleId);
         if (!battle || battle.status !== "active") throw new Error("Batalha não encontrada ou já encerrada.");
@@ -863,26 +933,52 @@ function createBattleStore({
         }
 
         const attacker = state.actor.fighter;
-        const target = state.target;
+        const secondarySupport = combinedMoveSupport(move, attacker, state.actor.player.team);
+        const secondary = secondarySupport.secondary;
+        const isHealing = move.tipoAcao === "cura";
+        const targetPool = isHealing ? state.availableHealingTargets : state.availableTargets;
+        const selectedTarget = targetIndex === null
+            ? isHealing
+                ? targetPool.reduce((current, candidate) =>
+                    candidate.maxHp - candidate.hp > current.maxHp - current.hp ? candidate : current
+                )
+                : targetPool[crypto.randomInt(targetPool.length)]
+            : targetPool[targetIndex - 1];
+        if (!selectedTarget) {
+            throw new Error(`Alvo inválido. Escolha um número de 1 a ${targetPool.length}.`);
+        }
+        const target = isHealing
+            ? state.actor.player.team[selectedTarget.characterIndex]
+            : battle.players[1 - state.actor.side].team[selectedTarget.characterIndex];
         attacker.hp = Math.max(0, attacker.hp - move.custo.hp);
         attacker.mana -= move.custo.mana;
         attacker.stamina -= move.custo.stamina;
-        const damage = Math.min(
-            target.hp,
-            damageForType(
-                getMoveDamageAtLevel(move.dano, attacker.level),
-                move.tipoFraquezaId,
-                target
-            )
-        );
-        target.hp -= damage;
+        if (secondary) {
+            secondary.hp = Math.max(0, secondary.hp - (move.custoSecundario?.hp || 0));
+            secondary.mana -= move.custoSecundario?.mana || 0;
+            secondary.stamina -= move.custoSecundario?.stamina || 0;
+        }
+        const amount = getMoveDamageAtLevel(move.dano, attacker.level);
+        const damage = isHealing
+            ? Math.min(target.maxHp - target.hp, amount)
+            : Math.min(
+                target.hp,
+                damageForType(amount, move.tipoFraquezaId, target)
+            );
+        if (isHealing) target.hp += damage;
+        else target.hp -= damage;
         const phrase = move.frases[Math.floor(Math.random() * move.frases.length)]
             .replace(/\{personagem\}/g, attacker.name)
             .replace(/\{alvo\}/g, target.name);
         const events = [
-            `${phrase} Dano: ${damage}. ${target.name}: ${target.hp}/${target.maxHp} HP.`
+            isHealing
+                ? `${phrase} Cura: ${damage}. ${target.name}: ${target.hp}/${target.maxHp} HP.`
+                : `${phrase} Dano: ${damage}. ${target.name}: ${target.hp}/${target.maxHp} HP.`
         ];
         if (attacker.hp === 0) events.push(`${attacker.name} foi derrotado pelo custo de HP do golpe.`);
+        if (secondary?.hp === 0) {
+            events.push(`${secondary.name} foi derrotado pelo custo de HP do golpe.`);
+        }
 
         if (target.hp > 0) {
             for (const effect of move.efeitos) {

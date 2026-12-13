@@ -20,6 +20,15 @@ test("RPG Maker page has create, edit, and list actions for every main section",
     assert.match(html, /name="base"/);
     assert.match(html, /Base\/obra de origem/);
     assert.match(html, /name="sexo"/);
+    assert.match(html, /name="respawn"/);
+    assert.match(html, /name="respawnNivel"/);
+    assert.match(html, /Nível mínimo para respawn/);
+    assert.match(html, /name="personagemSecundario"/);
+    assert.match(html, /name="secundarioMana"/);
+    assert.match(html, /name="secundarioStamina"/);
+    assert.match(html, /name="secundarioHp"/);
+    assert.match(html, /name="tipoAcao"/);
+    assert.match(html, /<option value="cura">Cura<\/option>/);
     for (const sex of ["feminino", "masculino", "intersexo", "nao_binario", "agenero", "desconhecido"]) {
         assert.match(html, new RegExp(`<option value="${sex}">`));
     }

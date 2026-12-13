@@ -158,6 +158,37 @@ test("team command banner shows the saved formation and provides platform-specif
     assert.match(whatsapp.caption, /SUA EQUIPE RPG/);
     assert.match(whatsapp.caption, /!equipe <id1>/);
     assert.equal(Buffer.isBuffer(whatsapp.image), true);
+
+    const saved = await commands._internals.makeCurrentTeamPayload(
+        { platform: "whatsapp", prefix: "!" },
+        profile,
+        catalog,
+        { saved: true }
+    );
+    assert.match(saved.caption, /Equipe salva/);
+    assert.match(saved.caption, /0 · Fighter/);
+
+    const slot = banner._internals.renderFighterSlot({
+        characterId: 0,
+        name: "Fighter",
+        level: 1,
+        hp: 100,
+        maxHp: 100,
+        mana: 50,
+        maxMana: 50,
+        stamina: 50,
+        maxStamina: 50
+    }, {
+        x: 0,
+        y: 0,
+        slotNumber: 1,
+        sideColor: "#5aa9f5",
+        isActor: false,
+        isTarget: false,
+        isWinner: false,
+        hasPortrait: false
+    });
+    assert.match(slot, /ID 0/);
 });
 
 test("battle payload marks and mentions the player whose turn it is per platform", async () => {
@@ -211,7 +242,14 @@ test("battle payload marks and mentions the player whose turn it is per platform
                 player: battle.players[0],
                 fighter: battle.players[0].team[0]
             },
-            target: battle.players[1].team[0],
+            availableTargets: [{
+                targetIndex: 1,
+                characterIndex: 0,
+                characterId: 0,
+                name: "Target",
+                hp: 60,
+                maxHp: 110
+            }],
             availableMoves: [{
                 id: 7,
                 nome: "Corte de vento",
@@ -254,7 +292,8 @@ test("battle payload marks and mentions the player whose turn it is per platform
     const discord = await makePayload("discord");
     assert.match(discord.embed.description, /🔔 Vez de <@123456>/);
     assert.match(discord.embed.description, /Atacante: Fighter/);
-    assert.match(discord.embed.description, /Alvo: Target/);
+    assert.match(discord.embed.description, /Alvo: aleatório se não informar/);
+    assert.match(discord.embed.description, /🔹 1 · Target \\\(ID 0\\\) — 60\/110 HP/);
     assert.match(discord.embed.description, /\*\*📜 Ações da rodada\*\*/);
     assert.match(discord.embed.description, /\*\*⚔️ Golpes disponíveis\*\*/);
     assert.match(
@@ -281,7 +320,8 @@ test("battle payload marks and mentions the player whose turn it is per platform
     assert.equal(Buffer.isBuffer(telegram.image), true);
     assert.match(telegram.caption, /<a href="tg:\/\/user\?id=123456">Player One<\/a>/);
     assert.match(telegram.caption, /Atacante: Fighter/);
-    assert.match(telegram.caption, /Alvo: Target/);
+    assert.match(telegram.caption, /Alvo: aleatório se não informar/);
+    assert.match(telegram.caption, /1 · Target \(ID 0\) — 60\/110 HP/);
     assert.match(telegram.caption, /<b>📜 Ações da rodada<\/b>/);
     assert.match(telegram.caption, /<b>⚔️ Golpes disponíveis<\/b>/);
     assert.match(telegram.caption, /Dano ajustado ao nível 3: 22\n🔷 Mana: 3\n🟡 Stamina: 2\n❤️ HP: 1\n\n🔹 8 · Golpe extra/);
@@ -296,9 +336,11 @@ test("battle payload marks and mentions the player whose turn it is per platform
     assert.match(whatsapp.caption, /\*📜 Ações da rodada\*/);
     assert.match(whatsapp.caption, /\*🔢 Ações disponíveis\*/);
     assert.match(whatsapp.caption, /1\. ⚔️ Corte de vento \(ID 7\)/);
+    assert.match(whatsapp.caption, /1\. 👤 Target \(ID 0\) — 60\/110 HP/);
     assert.match(whatsapp.caption, /0\. 🏳️ Desistir da batalha/);
     assert.match(whatsapp.caption, /apenas quem está na vez pode agir/);
     assert.match(whatsapp.caption, /ataque <nome ou id>/);
+    assert.match(whatsapp.caption, /2 1 usa a ação 2 no alvo 1/);
     assert.match(
         whatsapp.caption,
         /Corte de vento \(ID 7\)\n💥 Dano ajustado ao nível 3: 22\n🔷 Mana: 3\n🟡 Stamina: 2\n❤️ HP: 1\n\n2\. ⚔️ Golpe extra/
@@ -338,6 +380,138 @@ test("battle payload marks and mentions the player whose turn it is per platform
     }
 });
 
+test("battle target selectors are available on Discord and Telegram", () => {
+    const battle = { id: "battle-1" };
+    const store = {
+        getTurnState: () => ({
+            availableMoves: [{ id: 7, nome: "Corte de vento" }],
+            availableTargets: [
+                { targetIndex: 1, characterId: 2, name: "Beta", hp: 80, maxHp: 100 },
+                { targetIndex: 2, characterId: 3, name: "Gamma", hp: 60, maxHp: 90 }
+            ]
+        })
+    };
+    const discord = commands._internals.makeTargetSelectionPayload(
+        { platform: "discord" },
+        battle,
+        store,
+        7
+    );
+    const menu = discord.components[0].components[0].toJSON();
+    assert.equal(menu.custom_id, "equipe:target:battle-1:7");
+    assert.deepEqual(menu.options.map(option => option.value), ["0", "1", "2"]);
+
+    const telegram = commands._internals.makeTargetSelectionPayload(
+        { platform: "telegram" },
+        battle,
+        store,
+        7
+    );
+    assert.deepEqual(
+        telegram.reply_markup.inline_keyboard.flat().map(button => button.callback_data),
+        [
+            "equipe:target:battle-1:7:0",
+            "equipe:target:battle-1:7:1",
+            "equipe:target:battle-1:7:2"
+        ]
+    );
+});
+
+test("Discord and Telegram battle buttons open target selection and execute the selected target", async () => {
+    const battle = { id: "battle-1" };
+    const turn = {
+        actor: {
+            player: { centralId: "central-1" }
+        },
+        availableMoves: [{ id: 7, nome: "Corte de vento" }],
+        availableTargets: [
+            { targetIndex: 1, characterId: 2, name: "Beta", hp: 80, maxHp: 100 },
+            { targetIndex: 2, characterId: 3, name: "Gamma", hp: 60, maxHp: 90 }
+        ]
+    };
+    const attacks = [];
+    const store = {
+        getBattleForPlayer: () => battle,
+        getTurnState: () => turn,
+        async attack(input) {
+            attacks.push(input);
+            return { expired: true };
+        }
+    };
+    const centralAccounts = {
+        findByPlatform: () => ({ id: "central-1", name: "Player" })
+    };
+    const makeContext = platform => ({
+        platform,
+        chatId: "group-1",
+        chatType: "group",
+        isPrivate: false,
+        userId: "user-1",
+        prefix: "?",
+        raw: platform === "discord" ? { guildId: "guild-1" } : { chat: { id: "group-1" } },
+        functions: { centralAccounts, rpgBattle: store }
+    });
+
+    const discordUpdates = [];
+    const discordAttack = {
+        customId: "equipe:attack:battle-1:7",
+        update: async payload => discordUpdates.push(payload)
+    };
+    discordAttack[Symbol.for("satbot.componentMessageContext")] = makeContext("discord");
+    assert.equal(await commands.handleInteraction(discordAttack), true);
+    assert.equal(discordUpdates[0].components[0].components[0].data.custom_id,
+        "equipe:target:battle-1:7");
+
+    const discordTarget = {
+        customId: "equipe:target:battle-1:7",
+        values: ["2"],
+        reply: async () => {}
+    };
+    discordTarget[Symbol.for("satbot.componentMessageContext")] = makeContext("discord");
+    assert.equal(await commands.handleInteraction(discordTarget), true);
+
+    const telegramEdits = [];
+    const telegramAttack = {
+        callbackQuery: { data: "equipe:attack:battle-1:7" },
+        answerCbQuery: async () => {},
+        editMessageCaption: async (text, options) => telegramEdits.push({ text, options })
+    };
+    telegramAttack[Symbol.for("satbot.componentMessageContext")] = makeContext("telegram");
+    assert.equal(await commands.handleInteraction(telegramAttack), true);
+    assert.deepEqual(
+        telegramEdits[0].options.reply_markup.inline_keyboard.flat().map(button =>
+            button.callback_data
+        ),
+        [
+            "equipe:target:battle-1:7:0",
+            "equipe:target:battle-1:7:1",
+            "equipe:target:battle-1:7:2"
+        ]
+    );
+
+    const telegramTarget = {
+        callbackQuery: { data: "equipe:target:battle-1:7:2" },
+        answerCbQuery: async () => {},
+        telegram: { sendMessage: async () => {} }
+    };
+    telegramTarget[Symbol.for("satbot.componentMessageContext")] = makeContext("telegram");
+    assert.equal(await commands.handleInteraction(telegramTarget), true);
+    assert.deepEqual(attacks, [
+        {
+            battleId: "battle-1",
+            centralId: "central-1",
+            moveId: "7",
+            targetIndex: 2
+        },
+        {
+            battleId: "battle-1",
+            centralId: "central-1",
+            moveId: "7",
+            targetIndex: 2
+        }
+    ]);
+});
+
 test("WhatsApp numeric battle input uses the selected action and ignores messages outside the player's turn", async () => {
     let attack;
     const battle = {
@@ -375,7 +549,78 @@ test("WhatsApp numeric battle input uses the selected action and ignores message
     assert.deepEqual(attack, {
         battleId: "battle-numeric",
         centralId: "central-123@s.whatsapp.net",
-        moveId: 17
+        moveId: 17,
+        targetIndex: null
+    });
+
+    test("text attack command parses an explicit target and keeps the target optional", async () => {
+        const catalogStore = require("../functions/rpgMaker");
+        const previousReadCatalog = catalogStore.readCatalog;
+        const attacks = [];
+        const message = {
+            platform: "discord",
+            chatId: "group-1",
+            chatType: "group",
+            isPrivate: false,
+            userId: "user-1",
+            prefix: "?",
+            raw: { guildId: "guild-1" },
+            functions: {
+                centralAccounts: {
+                    findByPlatform: () => ({ id: "central-1", name: "Player" })
+                },
+                rpgBattle: {
+                    getBattleForPlayer: () => ({ id: "battle-1" }),
+                    async attack(input) {
+                        attacks.push(input);
+                        return { expired: true };
+                    }
+                }
+            },
+            reply: async payload => payload
+        };
+        catalogStore.readCatalog = () => ({
+            personagens: [],
+            golpes: [{ id: 7, nome: "Corte de vento" }]
+        });
+
+        try {
+            await commands.executeAction(message, "attack", ["7", "2"]);
+            await commands.executeAction(message, "attack", ["Corte", "de", "vento", "2"]);
+            await commands.executeAction(message, "attack", ["Corte", "de", "vento"]);
+            assert.deepEqual(attacks, [
+                {
+                    battleId: "battle-1",
+                    centralId: "central-1",
+                    moveId: 7,
+                    targetIndex: 2
+                },
+                {
+                    battleId: "battle-1",
+                    centralId: "central-1",
+                    moveId: 7,
+                    targetIndex: 2
+                },
+                {
+                    battleId: "battle-1",
+                    centralId: "central-1",
+                    moveId: 7,
+                    targetIndex: null
+                }
+            ]);
+        } finally {
+            catalogStore.readCatalog = previousReadCatalog;
+        }
+    });
+
+    attack = null;
+    message.text = "1 2";
+    assert.equal(await commands.handleWhatsAppTurnInput(message), true);
+    assert.deepEqual(attack, {
+        battleId: "battle-numeric",
+        centralId: "central-123@s.whatsapp.net",
+        moveId: 17,
+        targetIndex: 2
     });
 
     attack = null;

@@ -132,6 +132,54 @@ test("specialized searches spend monochromes first and preserve them when SatCoi
     assert.equal(economy.getAccount(message).account.monochromes, 1);
 });
 
+test("signal search API v2 exposes monochromes and numeric prices", () => {
+    const payload = webServer.buildSignalSearchApiPayload({
+        platform: "discord",
+        data: {
+            groupId: "signal-api-group",
+            groupName: "Signal API",
+            platformId: "signal-api-user",
+            userName: "API User",
+            economyEnabled: true
+        },
+        searchState: {
+            balance: 123456,
+            monochromes: 3,
+            levels: {
+                especializada: {
+                    label: "Especializada",
+                    price: 50000,
+                    pullsUntilEpic: 7
+                }
+            }
+        },
+        localSearch: {
+            enabled: true,
+            specializedEnabled: true,
+            rpgEnabled: true,
+            price: 10000,
+            tiers: {},
+            featured: [],
+            pullsUntilGuarantee: {},
+            marketItems: [],
+            botItems: [],
+            backgrounds: [],
+            outlines: [],
+            characters: []
+        }
+    });
+
+    assert.equal(payload.apiVersion, 2);
+    assert.equal(payload.monochromes, 3);
+    assert.equal(payload.monochromePriceMinorUnits, 50000);
+    assert.equal(payload.monochromePurchase.discountPercent, 10);
+    assert.equal(payload.monochromePurchase.minimumQuantityForDiscount, 10);
+    assert.equal(payload.levels.especializada.priceMinorUnits, 50000);
+    assert.equal(payload.levels.especializada.monochromeEligible, true);
+    assert.equal(payload.local.specializedEnabled, true);
+    assert.equal(payload.local.rpgEnabled, true);
+});
+
 test("daily claims and level-ups grant monochromes only while specialized search is enabled", async t => {
     const chatId = `monochrome-rewards-${process.pid}-${Date.now()}`;
     registerCleanup(t, chatId);

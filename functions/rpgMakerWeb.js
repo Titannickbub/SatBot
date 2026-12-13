@@ -19,6 +19,7 @@ function renderPage(platform) {
         <div class="grid"><label>Stamina inicial<input name="stamina" type="number" min="0" step="1" required></label><label>Agilidade inicial<input name="agilidade" type="number" min="0" step="1" required></label></div>
         <div class="grid"><label>Fraquezas<select name="fraquezas" multiple required></select></label><label>Afinidades (opcional)<select name="afinidades" multiple></select></label></div>
         <label class="check"><input name="clonador" type="checkbox"> Pode clonar golpes (ganha Clone Travado, que não pode ser esquecido)</label>
+        <div class="grid"><label class="check"><input name="respawn" type="checkbox"> Respawn habilitado</label><label>Nível mínimo para respawn<input name="respawnNivel" type="number" min="1" step="1"></label></div>
         <label>Golpes permanentes<select name="golpes" multiple></select><span class="hint">Obrigatório para personagens que não clonam. O limite total inclui golpes permanentes e clonados.</span></label>
         <div class="grid"><label>Limite total de golpes<input name="limite" type="number" min="0" step="1" required></label><label class="check"><input name="ilimitado" type="checkbox"> Sem limite de golpes</label></div>
         <button class="primary" type="submit">${edit ? "Salvar alterações" : "Criar personagem"}</button>
@@ -100,7 +101,11 @@ function renderPage(platform) {
       <div class="grid"><label>Nome<input name="nome" maxlength="60" required></label><label>Dano base<input name="dano" type="number" min="0" step="1" required></label></div>
       <div class="grid"><label>Custo de mana<input name="mana" type="number" min="0" step="1" value="0" required></label><label>Custo de stamina<input name="stamina" type="number" min="0" step="1" value="0" required></label></div>
       <div class="grid"><label>Custo de HP<input name="hp" type="number" min="0" step="1" value="0" required></label><label>Nível de desbloqueio<input name="nivel" type="number" min="0" step="1" value="1" required></label></div>
+      <label>Personagem secundário obrigatório<select name="personagemSecundario"></select><span class="hint">Deixe vazio para um golpe normal.</span></label>
+      <div class="grid"><label>Custo de mana do secundário<input name="secundarioMana" type="number" min="0" step="1" value="0" required></label><label>Custo de stamina do secundário<input name="secundarioStamina" type="number" min="0" step="1" value="0" required></label></div>
+      <label>Custo de HP do secundário<input name="secundarioHp" type="number" min="0" step="1" value="0" required></label>
       <label>Tipo do golpe<select name="tipo"></select></label>
+      <label>Ação do golpe<select name="tipoAcao"><option value="ataque">Ataque</option><option value="cura">Cura</option></select></label>
       <label>Frases (uma por linha; placeholders: {personagem}, {alvo})<textarea name="frases" required></textarea></label>
       <label>Efeitos<select name="efeitos" multiple></select><span class="hint">Use Ctrl/Cmd para selecionar mais de um. Pode deixar vazio.</span></label>
       <button class="primary" type="submit">Criar golpe</button>
@@ -110,7 +115,11 @@ function renderPage(platform) {
       <div class="grid"><label>Nome<input name="nome" maxlength="60" required></label><label>Dano base<input name="dano" type="number" min="0" step="1" required></label></div>
       <div class="grid"><label>Custo de mana<input name="mana" type="number" min="0" step="1" required></label><label>Custo de stamina<input name="stamina" type="number" min="0" step="1" required></label></div>
       <div class="grid"><label>Custo de HP<input name="hp" type="number" min="0" step="1" required></label><label>Nível de desbloqueio<input name="nivel" type="number" min="0" step="1" required></label></div>
+      <label>Personagem secundário obrigatório<select name="personagemSecundario"></select><span class="hint">Deixe vazio para um golpe normal.</span></label>
+      <div class="grid"><label>Custo de mana do secundário<input name="secundarioMana" type="number" min="0" step="1" required></label><label>Custo de stamina do secundário<input name="secundarioStamina" type="number" min="0" step="1" required></label></div>
+      <label>Custo de HP do secundário<input name="secundarioHp" type="number" min="0" step="1" required></label>
       <label>Tipo do golpe<select name="tipo"></select></label>
+      <label>Ação do golpe<select name="tipoAcao"><option value="ataque">Ataque</option><option value="cura">Cura</option></select></label>
       <label>Frases (uma por linha; placeholders: {personagem}, {alvo})<textarea name="frases" required></textarea></label>
       <label>Efeitos<select name="efeitos" multiple></select><span class="hint">Use Ctrl/Cmd para selecionar mais de um.</span></label>
       <button class="primary" type="submit">Salvar alterações</button>
@@ -204,7 +213,12 @@ function fillMoveForm(form,item){
   form.elements.stamina.value=item.custo.stamina;
   form.elements.hp.value=item.custo.hp;
   form.elements.nivel.value=item.nivelDesbloqueio;
+  form.elements.personagemSecundario.value=item.personagemSecundarioId===null||item.personagemSecundarioId===undefined?"":String(item.personagemSecundarioId);
+  form.elements.secundarioMana.value=item.custoSecundario?.mana||0;
+  form.elements.secundarioStamina.value=item.custoSecundario?.stamina||0;
+  form.elements.secundarioHp.value=item.custoSecundario?.hp||0;
   form.elements.tipo.value=item.tipoFraquezaId===null?"":String(item.tipoFraquezaId);
+  form.elements.tipoAcao.value=item.tipoAcao==="cura"?"cura":"ataque";
   form.elements.frases.value=item.frases.join("\\n");
   setSelected(form.elements.efeitos,item.efeitos);
 }
@@ -224,7 +238,10 @@ function movePayload(form){
   return {
     nome:form.elements.nome.value,dano:Number(form.elements.dano.value),
     custo:{mana:Number(form.elements.mana.value),stamina:Number(form.elements.stamina.value),hp:Number(form.elements.hp.value)},
+    personagemSecundarioId:form.elements.personagemSecundario.value=== ""?null:Number(form.elements.personagemSecundario.value),
+    custoSecundario:{mana:Number(form.elements.secundarioMana.value),stamina:Number(form.elements.secundarioStamina.value),hp:Number(form.elements.secundarioHp.value)},
     tipoFraquezaId:form.elements.tipo.value===""?null:Number(form.elements.tipo.value),
+    tipoAcao:form.elements.tipoAcao.value,
     nivelDesbloqueio:Number(form.elements.nivel.value),
     frases:String(form.elements.frases.value).split(/\\r?\\n/).map(line=>line.trim()).filter(Boolean),
     efeitos:selectedValues(form.elements.efeitos)
@@ -242,6 +259,8 @@ function fillCharacterForm(form,item){
   setSelected(form.elements.fraquezas,item.fraquezas);
   setSelected(form.elements.afinidades,item.afinidades||[]);
   form.elements.clonador.checked=item.podeClonarGolpes;
+  form.elements.respawn.checked=item.respawnLevel!==null;
+  form.elements.respawnNivel.value=item.respawnLevel===null?"":item.respawnLevel;
   setSelected(form.elements.golpes,item.golpesPermanentes||[]);
   form.elements.ilimitado.checked=item.limiteGolpesAprendidos===null;
   form.elements.limite.value=item.limiteGolpesAprendidos===null?"":item.limiteGolpesAprendidos;
@@ -250,6 +269,8 @@ function fillCharacterForm(form,item){
 function syncCharacterOptions(form){
   form.elements.golpes.disabled=form.elements.clonador.checked;
   form.elements.limite.disabled=form.elements.ilimitado.checked;
+  form.elements.respawnNivel.disabled=!form.elements.respawn.checked;
+  form.elements.respawnNivel.required=form.elements.respawn.checked;
 }
 async function load(){
   const result=await api("GET");catalog=result.catalog;
@@ -262,6 +283,7 @@ async function load(){
   document.querySelectorAll('select[name="efeitos"]').forEach(select=>setOptions(select,catalog.efeitos));
   document.querySelectorAll('select[name="fraquezas"],select[name="afinidades"]').forEach(select=>setOptions(select,catalog.fraquezas));
   document.querySelectorAll('select[name="golpes"]').forEach(select=>setOptions(select,catalog.golpes));
+  document.querySelectorAll('select[name="personagemSecundario"]').forEach(select=>setOptions(select,catalog.personagens,"Nenhum"));
   setOptions(document.querySelector("#attributeEditForm select[name=id]"),catalog.fraquezas,"Selecione um atributo");
   setOptions(document.querySelector("#effectEditForm select[name=id]"),catalog.efeitos,"Selecione um efeito");
   setOptions(document.querySelector("#moveEditForm select[name=id]"),catalog.golpes.filter(move=>move.podeEsquecer!==false&&move.nome!=="Clone Travado"),"Selecione um golpe");
@@ -279,7 +301,12 @@ async function load(){
   });
   renderList(document.getElementById("moveList"),catalog.golpes,item=>
     "Dano "+item.dano+" · Mana "+item.custo.mana+" · Stamina "+item.custo.stamina+" · HP "+item.custo.hp+
+    (item.personagemSecundarioId===null||item.personagemSecundarioId===undefined
+      ?""
+      :" · Secundário "+(catalog.personagens.find(character=>character.id===item.personagemSecundarioId)?.nome||item.personagemSecundarioId)+
+        " · Mana secundária "+(item.custoSecundario?.mana||0)+" · Stamina secundária "+(item.custoSecundario?.stamina||0)+" · HP secundário "+(item.custoSecundario?.hp||0))+
     " · Tipo "+(item.tipoFraquezaId===null?"sem tipo":weaknessName(item.tipoFraquezaId))+
+    " · Ação "+(item.tipoAcao==="cura"?"cura":"ataque")+
     " · Nível "+item.nivelDesbloqueio+" · Efeitos "+(item.efeitos.map(effectName).join(", ")||"nenhum"),
     item=>{
       const form=document.getElementById("moveEditForm");selectForEdit(form.elements.id,item,()=>fillMoveForm(form,item));
@@ -288,7 +315,8 @@ async function load(){
     "Base "+item.base+" · "+rpgSexLabel(item.sexo)+" · "+rpgRarityLabel(item.raridade)+" · HP "+item.hp+" · Mana "+item.mana+" · Stamina "+item.stamina+" · Agilidade "+item.agilidade+
     " · Fraquezas "+item.fraquezas.map(weaknessName).join(", ")+
     " · Afinidades "+((item.afinidades||[]).map(weaknessName).join(", ")||"nenhuma")+
-    " · "+(item.podeClonarGolpes?"clonador":"não clonador")+" · Limite "+(item.limiteGolpesAprendidos===null?"ilimitado":item.limiteGolpesAprendidos),
+    " · "+(item.podeClonarGolpes?"clonador":"não clonador")+" · Respawn "+(item.respawnLevel===null?"desabilitado":"nível "+item.respawnLevel)+
+    " · Limite "+(item.limiteGolpesAprendidos===null?"ilimitado":item.limiteGolpesAprendidos),
     item=>{
       const form=document.getElementById("characterEditForm");selectForEdit(form.elements.id,item,()=>fillCharacterForm(form,item));
     });
@@ -334,6 +362,7 @@ function characterPayload(form){
   return {
     nome:form.elements.nome.value,base:form.elements.base.value,sexo:form.elements.sexo.value,hp:Number(form.elements.hp.value),mana:Number(form.elements.mana.value),
     raridade:form.elements.raridade.value,
+    respawnLevel:form.elements.respawn.checked?Number(form.elements.respawnNivel.value):null,
     stamina:Number(form.elements.stamina.value),agilidade:Number(form.elements.agilidade.value),
     fraquezas:selectedValues(form.elements.fraquezas),afinidades:selectedValues(form.elements.afinidades),
     podeClonarGolpes:form.elements.clonador.checked,golpesPermanentes:selectedValues(form.elements.golpes),
@@ -358,10 +387,12 @@ submitCharacter(document.getElementById("characterEditForm"),"character.update")
 document.querySelectorAll(".character-form").forEach(form=>{
   form.elements.clonador.addEventListener("change",()=>syncCharacterOptions(form));
   form.elements.ilimitado.addEventListener("change",()=>syncCharacterOptions(form));
+  form.elements.respawn.addEventListener("change",()=>syncCharacterOptions(form));
   form.elements.id?.addEventListener("change",()=>{
     const item=catalog?.personagens.find(character=>character.id===Number(form.elements.id.value));
     if(item)fillCharacterForm(form,item);
   });
+  syncCharacterOptions(form);
 });
 load().catch(error=>setFeedback(error.message,true));
 </script></body></html>`;
