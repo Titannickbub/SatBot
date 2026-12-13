@@ -6,24 +6,19 @@ const MAX_AUTHOR_LENGTH = 100;
 const MAX_DESCRIPTION_LENGTH = 500;
 
 function createStickerPreferencesStore(filePath = preferencesPath) {
-    let cache = null;
-
     function readData() {
-        if (cache) return cache;
         try {
             const parsed = JSON.parse(fs.readFileSync(filePath, "utf8"));
             if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
                 throw new Error("O arquivo de preferências de figurinhas tem formato inválido.");
             }
-            cache = Object.assign(Object.create(null), parsed);
+            return Object.assign(Object.create(null), parsed);
         } catch (error) {
             if (error.code === "ENOENT") {
-                cache = Object.create(null);
-                return cache;
+                return Object.create(null);
             }
             throw error;
         }
-        return cache;
     }
 
     function normalizeUserId(userId) {
@@ -32,11 +27,11 @@ function createStickerPreferencesStore(filePath = preferencesPath) {
         return id;
     }
 
-    function saveData() {
+    function saveData(data) {
         fs.mkdirSync(path.dirname(filePath), { recursive: true });
         const temporaryPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
         try {
-            fs.writeFileSync(temporaryPath, JSON.stringify(cache, null, 2), "utf8");
+            fs.writeFileSync(temporaryPath, JSON.stringify(data, null, 2), "utf8");
             if (fs.existsSync(filePath)) fs.rmSync(filePath, { force: true });
             fs.renameSync(temporaryPath, filePath);
         } catch (error) {
@@ -75,7 +70,7 @@ function createStickerPreferencesStore(filePath = preferencesPath) {
         if (!Object.keys(next).length) throw new Error("Informe ao menos uma preferência de figurinha.");
         const data = readData();
         data[id] = { ...(data[id] || {}), ...next };
-        saveData();
+        saveData(data);
         return getPreferences(id);
     }
 
@@ -102,7 +97,7 @@ function createStickerPreferencesStore(filePath = preferencesPath) {
                 delete preferences[field];
                 if (!preferences.authorName && !preferences.description) delete data[id];
             }
-            saveData();
+            saveData(data);
             return true;
         }
     };

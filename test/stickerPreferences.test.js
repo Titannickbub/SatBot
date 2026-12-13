@@ -4,12 +4,14 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const crypto = require("node:crypto");
+const sharp = require("sharp");
 const economy = require("../functions/economy");
 const centralAccounts = require("../functions/centralAccounts");
 const vipHelper = require("../functions/vipHelper");
 const preferences = require("../functions/stickerPreferences");
 const { resolveStickerConfig } = require("../functions/stickerConfigResolver");
 const stickerConfigCommand = require("../commands/sticker/configurar");
+const stickerCommand = require("../commands/sticker/sticker");
 
 test("WhatsApp sticker preferences persist per user and can be reset independently", t => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), "satbot-sticker-prefs-"));
@@ -39,6 +41,95 @@ test("WhatsApp sticker preferences persist per user and can be reset independent
         description: null
     });
     assert.throws(() => reloaded.set("whatsapp-user", "description", "x".repeat(501)), /500 caracteres/);
+});
+
+test("sticker preference reads reflect updates made by another store instance", t => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "satbot-sticker-prefs-"));
+    t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+    const filePath = path.join(directory, "preferences.json");
+    const commandStore = preferences.createStickerPreferencesStore(filePath);
+    const stickerStore = preferences.createStickerPreferencesStore(filePath);
+
+    assert.deepEqual(stickerStore.get("whatsapp-user"), {
+        authorName: null,
+        description: null
+    });
+    commandStore.setMany("whatsapp-user", {
+        authorName: "<autor>",
+        description: "<descrição>"
+    });
+
+    assert.deepEqual(stickerStore.get("whatsapp-user"), {
+        authorName: "<autor>",
+        description: "<descrição>"
+    });
+});
+
+test("normal sticker creation uses both personal values saved by another store instance", async t => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "satbot-sticker-prefs-"));
+    t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+    const filePath = path.join(directory, "preferences.json");
+    const commandStore = preferences.createStickerPreferencesStore(filePath);
+    const stickerStore = preferences.createStickerPreferencesStore(filePath);
+    const originalGetPreferences = preferences.get;
+    const originalGetCommunityVip = economy.getCommunityVip;
+    t.after(() => {
+        preferences.get = originalGetPreferences;
+        economy.getCommunityVip = originalGetCommunityVip;
+    });
+
+    assert.deepEqual(stickerStore.get("wa-user"), {
+        authorName: null,
+        description: null
+    });
+    commandStore.setMany("wa-user", {
+        authorName: "<autor>",
+        description: "<descrição>"
+    });
+    preferences.get = stickerStore.get;
+    economy.getCommunityVip = () => ({ customStickerTagVipOnly: false });
+
+    const imageBuffer = await sharp({
+        create: {
+            width: 64,
+            height: 64,
+            channels: 4,
+            background: "#00ff00"
+        }
+    }).png().toBuffer();
+    let sentSticker = null;
+    await stickerCommand.execute({
+        platform: "whatsapp",
+        command: "s",
+        prefix: "!",
+        userId: "wa-user",
+        chatId: "chat@g.us",
+        media: {
+            type: "image",
+            mimeType: "image/png",
+            getBuffer: async () => imageBuffer
+        },
+        functions: {
+            config: {
+                getStickerConfig: () => ({
+                    packName: "SatBot",
+                    authorName: "SatBot",
+                    description: "Descrição genérica"
+                })
+            }
+        },
+        react: async () => {},
+        replySticker: async sticker => { sentSticker = sticker; },
+        reply: async () => {}
+    });
+
+    assert.ok(Buffer.isBuffer(sentSticker));
+    const webpmux = require("node-webpmux");
+    const img = new webpmux.Image();
+    await img.load(sentSticker);
+    const parsedExif = JSON.parse(img.exif.subarray(img.exif.indexOf("{")).toString("utf8"));
+    assert.equal(parsedExif["sticker-pack-publisher"], "<autor>");
+    assert.equal(parsedExif["sticker-pack-description"], "<descrição>");
 });
 
 test("sticker configuration command preserves multiline descriptions", async t => {
