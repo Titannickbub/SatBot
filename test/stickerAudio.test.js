@@ -786,3 +786,47 @@ test("config sticker preserves newlines in description and pack", async () => {
     assert.equal(updated.description, "venha pro SatBot\nhttps://titannickbub.neocities.org/");
     assert.ok(replyMsg.text.includes("venha pro SatBot\nhttps://titannickbub.neocities.org/"));
 });
+
+test("config sticker shorthand updates visible pack and author", async () => {
+    const configCommand = require("../commands/system/configuracoes/config");
+    let savedArgs = null;
+    let replyMsg = null;
+    const fakeConfig = {
+        getStickerConfig: () => ({
+            packName: "Pacote global",
+            authorName: "Autor antigo",
+            description: "Descrição antiga"
+        }),
+        setStickerConfig: (...args) => {
+            savedArgs = args;
+            return {
+                packName: args[0],
+                authorName: args[1],
+                description: args[2]
+            };
+        }
+    };
+    const fakeMessage = {
+        platform: "whatsapp",
+        command: "config",
+        prefix: "!",
+        text: "!config sticker Meu pacote | Meu autor",
+        args: ["sticker", "Meu", "pacote", "|", "Meu", "autor"],
+        getArgText: (fromIndex) => fromIndex === 1
+            ? "Meu pacote | Meu autor"
+            : "",
+        functions: {
+            config: fakeConfig,
+            owners: {
+                isOwner: () => true
+            }
+        },
+        reply: async (payload) => { replyMsg = payload; }
+    };
+
+    await configCommand.execute(fakeMessage);
+
+    assert.deepEqual(savedArgs, ["Meu pacote", "Meu autor"]);
+    assert.match(replyMsg.text, /Pacote: \*Meu pacote\*/);
+    assert.match(replyMsg.text, /Autor: \*Meu autor\*/);
+});

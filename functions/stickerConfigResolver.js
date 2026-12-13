@@ -17,6 +17,7 @@ function resolveStickerConfig(message, baseConfig) {
     const personal = allowed ? stickerPreferences.get(message.userId) : {};
     return {
         ...resolved,
+        packName: personal.description || resolved.packName,
         authorName: personal.authorName || resolved.authorName,
         description: personal.description || communityVip?.stickerDescription || resolved.description
     };

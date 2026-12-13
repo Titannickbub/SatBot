@@ -39,7 +39,7 @@ Define quanto tempo o bot ignora mensagens antigas ao iniciar. Aceita s (segundo
 {prefix}config sticker pack <nome do pacote>
 {prefix}config sticker autor <nome do autor>
 {prefix}config sticker descricao <texto>
-{prefix}config sticker <pacote> | <autor>
+{prefix}config sticker <nome do pacote> | <autor>
 
 Define o nome do pacote, o autor e a descrição gravados nos metadados das figurinhas do WhatsApp.
 
@@ -403,7 +403,7 @@ async function alterarStickerConfig(message, subArgs) {
                   `• \`${message.prefix}config sticker pack <nome>\`\n` +
                   `• \`${message.prefix}config sticker autor <nome>\`\n` +
                   `• \`${message.prefix}config sticker descricao <texto>\`\n` +
-                  `• \`${message.prefix}config sticker <pacote> | <autor>\`\n` +
+                  `• \`${message.prefix}config sticker <nome do pacote> | <autor>\`\n` +
                   `• \`${message.prefix}config sticker reset\` (restaura padrão)`
         });
     }
@@ -489,7 +489,7 @@ async function alterarStickerConfig(message, subArgs) {
               `• \`${message.prefix}config sticker pack <nome>\`\n` +
               `• \`${message.prefix}config sticker autor <nome>\`\n` +
               `• \`${message.prefix}config sticker descricao <texto>\`\n` +
-              `• \`${message.prefix}config sticker <pacote> | <autor>\``
+              `• \`${message.prefix}config sticker <nome do pacote> | <autor>\``
     });
 }
 

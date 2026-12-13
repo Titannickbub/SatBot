@@ -6,7 +6,7 @@ const test = require("node:test");
 const globalVip = require("../functions/globalVipService");
 const globalVipDashboard = require("../functions/globalVipDashboard");
 
-function createHarness({ automatic = false, paymentStatus = "approved" } = {}) {
+function createHarness({ automatic = false, paymentStatus = "approved", notificationHandler } = {}) {
     const central = {
         id: "central-user",
         name: "Teste",
@@ -19,6 +19,7 @@ function createHarness({ automatic = false, paymentStatus = "approved" } = {}) {
     let setDuration = 0;
     let paymentRequest = null;
     let saveCount = 0;
+    const notices = [];
     const aliases = new Set();
     const centralAccountsStore = {
         getCentralById: id => id === central.id || aliases.has(id) ? central : null,
@@ -99,7 +100,10 @@ function createHarness({ automatic = false, paymentStatus = "approved" } = {}) {
         filePath: path.join(directory, "vip-global.json"),
         centralAccountsStore,
         vip,
-        paymentGateway
+        paymentGateway,
+        notificationHandler: notificationHandler || (async (order, reason) => {
+            notices.push({ orderId: order.id, reason });
+        })
     });
     return {
         central,
@@ -110,6 +114,7 @@ function createHarness({ automatic = false, paymentStatus = "approved" } = {}) {
         get setDuration() { return setDuration; },
         get paymentRequest() { return paymentRequest; },
         get saveCount() { return saveCount; },
+        notices,
         setPaymentStatus(value) { currentPaymentStatus = value; },
         mergeCentralId(newId) {
             aliases.add(central.id);
@@ -219,11 +224,28 @@ test("verified Mercado Pago payments can activate after the Pix expiration windo
 
     await harness.service.runMaintenance(afterExpiry);
     assert.equal(harness.service.getUserData("central-user").orders[0].status, "expired");
+    assert.deepEqual(harness.notices, [{ orderId: order.id, reason: "expired" }]);
 
     harness.setPaymentStatus("approved");
     await harness.service.runMaintenance(afterExpiry + 1000);
     assert.equal(harness.service.getUserData("central-user").orders[0].status, "approved");
     assert.equal(harness.addedDuration, 30 * globalVip.DAY_MS);
+});
+
+test("manual VIP Global rejection notifies the buyer automatically", async t => {
+    const harness = createHarness();
+    t.after(() => harness.cleanup());
+    const plan = harness.service.createPlan({
+        name: "30 dias",
+        priceCents: 500,
+        durationMs: 30 * globalVip.DAY_MS
+    });
+    harness.service.setManualPayment({ pixKey: "pix@example.com" });
+    const order = await harness.service.createOrder({ centralId: "central-user", planId: plan.id });
+
+    await harness.service.rejectOrder(order.id, "su");
+
+    assert.deepEqual(harness.notices, [{ orderId: order.id, reason: "rejected" }]);
 });
 
 test("admin can manually set, grant permanent VIP, and remove it by platform or central ID", async t => {

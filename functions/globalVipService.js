@@ -11,6 +11,42 @@ const MAX_DURATION_MS = 10 * 365 * DAY_MS;
 const MAX_LATE_PAYMENT_MS = 7 * DAY_MS;
 const MAX_PRICE_CENTS = 100_000_000;
 
+function formatOrderNotice(order, reason) {
+    const orderId = String(order?.id || "—");
+    if (reason === "expired") {
+        return `❌ Seu pedido ${orderId} de VIP Global expirou. O prazo para pagamento terminou. Você pode criar um novo pedido pelo painel da Conta Central.`;
+    }
+    return `❌ Seu pedido ${orderId} de VIP Global foi recusado. Se você tiver dúvidas sobre o pagamento, fale com o suporte.`;
+}
+
+async function sendOrderNotice(order, reason, centralAccountsStore) {
+    const central = centralAccountsStore.getCentralById(order.centralId);
+    const accounts = (central?.platformAccounts || []).filter(account =>
+        ["discord", "telegram", "whatsapp"].includes(account.platform) && account.platformId
+    );
+    if (!accounts.length) return false;
+
+    const text = formatOrderNotice(order, reason);
+    const results = await Promise.allSettled(accounts.map(async account => {
+        const platform = account.platform;
+        const module = require(`../platforms/${platform}`);
+        if (typeof module.sendText !== "function") {
+            throw new Error(`Envio de texto indisponível para ${platform}.`);
+        }
+        await module.sendText(String(account.platformId), null, text);
+    }));
+    const failures = results.filter(result => result.status === "rejected");
+    if (failures.length) {
+        console.error(
+            `[VIP_GLOBAL] Falha ao enviar aviso do pedido ${order.id} para ${failures.length} plataforma(s):`,
+            failures.map(result => result.reason?.message || result.reason).join("; ")
+        );
+    }
+    const sent = results.some(result => result.status === "fulfilled");
+    if (!sent) throw new Error("Não foi possível enviar o aviso do pedido em nenhuma plataforma vinculada.");
+    return true;
+}
+
 function defaultStore() {
     return {
         version: 1,
@@ -42,7 +78,8 @@ function createGlobalVipService({
     filePath = SETTINGS_FILE,
     centralAccountsStore = centralAccounts,
     vip = vipHelper,
-    paymentGateway = mercadoPago
+    paymentGateway = mercadoPago,
+    notificationHandler = (order, reason) => sendOrderNotice(order, reason, centralAccountsStore)
 } = {}) {
     let maintenanceTimer = null;
     let maintenanceRunning = false;
@@ -283,6 +320,35 @@ function createGlobalVipService({
         });
     }
 
+    async function notifyOrderResult(order, reason) {
+        if (!order || typeof notificationHandler !== "function") return false;
+        try {
+            return await notificationHandler(order, reason);
+        } catch (error) {
+            console.error(
+                `[VIP_GLOBAL] Não foi possível notificar o pedido ${order.id} (${reason}):`,
+                error.message || error
+            );
+            return false;
+        }
+    }
+
+    async function transitionOrder(orderId, status, expectedStatuses, decidedAt, decidedBy) {
+        const before = findOrder(readStore(), orderId);
+        if (!before || !expectedStatuses.includes(before.status)) return null;
+        const updated = updateOrder(orderId, current => {
+            if (!expectedStatuses.includes(current.status)) return current;
+            current.status = status;
+            current.decidedAt = decidedAt;
+            current.decidedBy = decidedBy;
+            return current;
+        });
+        if (updated.status === status) {
+            await notifyOrderResult(updated, status);
+        }
+        return updated;
+    }
+
     async function persistCentralAccountChanges() {
         if (typeof centralAccountsStore._persistSensitiveUpdate === "function") {
             await centralAccountsStore._persistSensitiveUpdate();
@@ -484,7 +550,7 @@ function createGlobalVipService({
         if (order.paymentProvider === "mercado_pago" && order.paymentId) {
             await paymentGateway.cancelPayment(order.paymentId);
         }
-        return updateOrder(orderId, current => {
+        const updated = updateOrder(orderId, current => {
             if (!["pending", "creating_payment", "payment_error", "awaiting_payment"].includes(current.status)) {
                 throw new Error("O status do pedido mudou. Atualize a página e tente novamente.");
             }
@@ -493,6 +559,8 @@ function createGlobalVipService({
             current.decidedBy = String(actorId || "");
             return current;
         });
+        await notifyOrderResult(updated, "rejected");
+        return updated;
     }
 
     async function updateVipUser({ targetId, platform, mode, operation = "set", durationMs } = {}) {
@@ -542,12 +610,7 @@ function createGlobalVipService({
         if (!order) return;
         if (order.status === "creating_payment") {
             if (Number(order.paymentExpiresAt) <= now) {
-                updateOrder(order.id, current => {
-                    if (current.status === "creating_payment") current.status = "expired";
-                    current.decidedAt = now;
-                    current.decidedBy = "system";
-                    return current;
-                });
+                await transitionOrder(order.id, "expired", ["creating_payment"], now, "system");
                 return;
             }
             const central = centralAccountsStore.getCentralById(order.centralId);
@@ -597,21 +660,17 @@ function createGlobalVipService({
                 return;
             }
             if (["rejected", "cancelled"].includes(payment.status)) {
-                updateOrder(order.id, current => {
-                    current.status = "rejected";
-                    current.decidedAt = now;
-                    current.decidedBy = "mercado_pago";
-                    return current;
-                });
+                await transitionOrder(
+                    order.id,
+                    "rejected",
+                    ["awaiting_payment", "expired"],
+                    now,
+                    "mercado_pago"
+                );
                 return;
             }
             if (order.status === "awaiting_payment" && Number(order.paymentExpiresAt) <= now) {
-                updateOrder(order.id, current => {
-                    if (current.status === "awaiting_payment") current.status = "expired";
-                    current.decidedAt = now;
-                    current.decidedBy = "system";
-                    return current;
-                });
+                await transitionOrder(order.id, "expired", ["awaiting_payment"], now, "system");
             }
             paymentPollErrors.delete(order.id);
         } catch (error) {
@@ -632,12 +691,7 @@ function createGlobalVipService({
                 if (order.paymentProvider === "mercado_pago" &&
                     order.status === "payment_error" &&
                     Number(order.paymentExpiresAt) <= now) {
-                    updateOrder(order.id, current => {
-                        if (current.status === "payment_error") current.status = "expired";
-                        current.decidedAt = now;
-                        current.decidedBy = "system";
-                        return current;
-                    });
+                    await transitionOrder(order.id, "expired", ["payment_error"], now, "system");
                     continue;
                 }
                 if (order.paymentProvider === "mercado_pago" &&
@@ -648,14 +702,7 @@ function createGlobalVipService({
                 } else if (order.paymentProvider === "manual" &&
                     order.status === "awaiting_payment" &&
                     Number(order.paymentExpiresAt) <= now) {
-                    updateOrder(order.id, current => {
-                        if (current.status === "awaiting_payment") {
-                            current.status = "expired";
-                            current.decidedAt = now;
-                            current.decidedBy = "system";
-                        }
-                        return current;
-                    });
+                    await transitionOrder(order.id, "expired", ["awaiting_payment"], now, "system");
                 }
             }
             return true;
