@@ -28,6 +28,36 @@ function normalizeCommandName(value) {
         .trim();
 }
 
+function getIncomingLogScope(message) {
+    if (message?.isPrivate || message?.chatType === "private") return null;
+
+    const raw = message?.raw || {};
+    const platform = String(message?.platform || "");
+    let name;
+    let id;
+
+    if (platform === "whatsapp") {
+        name = message?.groupName || raw?.metadata?.subject || null;
+        id = message?.chatId;
+    } else if (platform === "discord") {
+        name = raw?.guild?.name || raw?.guild?.guild?.name || null;
+        id = raw?.guild?.id || raw?.guildId || message?.guildId;
+    } else if (platform === "telegram") {
+        name = raw?.chat?.title || null;
+        id = raw?.chat?.id || message?.chatId;
+    }
+
+    if (!id) return null;
+    return name ? `${name} (${id})` : String(id);
+}
+
+function formatIncomingLog(message, incomingDescription, mediaType) {
+    const scope = getIncomingLogScope(message);
+    const user = `${message?.username || "desconhecido"} (${message?.userId})`;
+    const media = mediaType ? ` [mídia: ${mediaType}]` : "";
+    return `📩[${message?.platform}]${scope ? ` [${scope}]` : ""} ${user}${media}: ${incomingDescription}`;
+}
+
 function migrateLegacyDataFiles() {
     const settingsDir = path.join(__dirname, "settings");
     const migrations = [
@@ -423,16 +453,12 @@ async function handleMessage(message) {
         incomingDescription = `reação: ${reactionEmoji}`;
     } else if (isSensitiveCommand) {
         incomingDescription = `${configuredPrefix}${incomingCommandName} [dados sensíveis ocultos]`;
-    } else if (mediaType && incomingText) {
-        incomingDescription = `${incomingText} [mídia: ${mediaType}]`;
-    } else if (mediaType) {
-        incomingDescription = `[mídia: ${mediaType}]`;
     } else {
         incomingDescription = incomingText || "[sem conteúdo]";
     }
 
     console.log(
-        `${_ts()} 📩[${message.platform}] ${message.username || "desconhecido"} (${message.userId}): ${incomingDescription}`
+        `${_ts()} ${formatIncomingLog(message, incomingDescription, mediaType)}`
     );
 
     const ignoreInitialSeconds = typeof config.ignoreInitialSeconds === "number" ? config.ignoreInitialSeconds : 30;
@@ -1312,6 +1338,8 @@ module.exports = {
 
     getCommands,
     normalizeCommandName,
+    getIncomingLogScope,
+    formatIncomingLog,
     getFunctions,
     handleMessage,
     handleComponentInteraction

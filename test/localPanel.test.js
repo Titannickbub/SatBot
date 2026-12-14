@@ -39,6 +39,76 @@ function createLocalPanelData() {
   };
 }
 
+test("dashboard uses a compact app-style platform bar and inline group expansion", () => {
+  const html = webServer.renderHome("SatBot", {
+    id: "central-test",
+    name: "Titannickbub",
+    platformAccounts: [
+      { platform: "whatsapp", platformId: "551199999999" },
+      { platform: "telegram", platformId: "123456" },
+      { platform: "discord", platformId: "987654" }
+    ]
+  });
+
+  assert.match(html, /<div class="platform-list">/);
+  assert.match(html, /platform-card whatsapp/);
+  assert.match(html, /platform-card telegram/);
+  assert.match(html, /platform-card discord/);
+  assert.doesNotMatch(html, /platform-account-meta/);
+  assert.match(html, /platform-copy/);
+  assert.match(html, /platform-status/);
+  assert.doesNotMatch(html, /Painel de administração/);
+  assert.match(html, /id="platformDetails"/);
+  assert.match(html, /id="closePlatformDetails"/);
+  assert.match(html, /class="vip-mark"[^>]*>♛/);
+});
+
+test("local shops use the compact wallet and store navigation bar", () => {
+  const marketHtml = webServer.renderShopCatalog({
+    platform: "whatsapp",
+    groupId: "group@g.us",
+    groupName: "Grupo de teste",
+    balance: 7500000,
+    account: { balance: 7500000, monochromes: 5 },
+    store: { title: "Mercado Local", notice: "Itens locais", items: [] }
+  }, "market");
+  assert.match(marketHtml, /catalog-walletbar/);
+  assert.match(marketHtml, /catalog-nav/);
+  assert.match(marketHtml, /id="shopBalance"/);
+  assert.match(marketHtml, /id="shopMonochromes">5<\/strong>/);
+  assert.match(marketHtml, /Itens disponíveis para o usuário/);
+  assert.match(marketHtml, /catalog-item-icon/);
+  assert.doesNotMatch(marketHtml, /animation:cosmetic-rainbow-cycle/);
+
+  const cosmeticsHtml = webServer.renderCosmeticsStore({
+    platform: "whatsapp",
+    groupId: "group@g.us",
+    groupName: "Grupo de teste",
+    userName: "Usuária de teste",
+    balance: 7500000,
+    account: { monochromes: 5 },
+    cosmetics: {
+      ownedBackgrounds: [],
+      ownedOutlines: [],
+      ownedCircles: [],
+      ownedEffects: [],
+      background: null,
+      outline: null,
+      circle: null,
+      effect: null
+    }
+  });
+  assert.match(cosmeticsHtml, /store-walletbar/);
+  assert.match(cosmeticsHtml, /store-nav/);
+  assert.match(cosmeticsHtml, /id="storeTopBalance"/);
+  assert.match(cosmeticsHtml, /Monocromos <strong>5<\/strong>/);
+  assert.match(cosmeticsHtml, /id="liveProfileCard"/);
+  assert.match(cosmeticsHtml, /class="cosmetic-category-nav"/);
+  assert.match(cosmeticsHtml, /data-cosmetic-tab="background"/);
+  assert.match(cosmeticsHtml, /class="color-card/);
+  assert.match(cosmeticsHtml, /updateLiveProfile\(\)/);
+});
+
 test("offline member panel shows saved data and keeps the local superuser link", () => {
   const data = createLocalPanelData();
   data.communityVip.shopOffers = [{
@@ -56,6 +126,18 @@ test("offline member panel shows saved data and keeps the local superuser link",
   assert.doesNotMatch(html, /data-local-vip-action/);
   assert.doesNotMatch(html, /Comprar com SatCoins/);
   assert.doesNotMatch(html, /\/painel-admin\?plataforma=whatsapp/);
+});
+
+test("member panel places admin and superuser links outside the user card", () => {
+  const data = createLocalPanelData();
+  data.canManage = true;
+  const html = webServer.renderLocalAccount(data);
+
+  assert.match(html, /<div class="local-admin-actions">/);
+  assert.match(html, /\/painel-admin\?plataforma=whatsapp/);
+  assert.match(html, /\/painel-su\?plataforma=whatsapp/);
+  const profileHeader = html.match(/<header class="[^"]*">[\s\S]*?<\/header>/)?.[0] || "";
+  assert.doesNotMatch(profileHeader, /local-admin-actions|painel-admin|painel-su/);
 });
 
 test("store tasks API exposes tasks, store availability and robbery targets", () => {
@@ -401,7 +483,7 @@ test("local VIP offer price parser keeps SatCoins as whole units", () => {
   assert.equal(parsePrice("700,50"), 70050);
 });
 
-test("local profile and bank headers retain selected background and outline cosmetics", () => {
+test("local profile cosmetics stay on the profile card and the bank page uses the rebuilt layout", () => {
   const profileBackground = Object.keys(economy.PROFILE_BACKGROUNDS)[0];
   const profileOutline = Object.keys(economy.PROFILE_OUTLINES)[0];
   assert.ok(profileBackground);
@@ -413,23 +495,38 @@ test("local profile and bank headers retain selected background and outline cosm
   };
 
   const profileHtml = webServer.renderLocalAccount(data);
-  assert.match(profileHtml, /<body class="profile-themed-background profile-outline" data-profile-background="true">/);
-  assert.match(profileHtml, /<header class="local-hero profile-themed-background profile-outline">/);
+  assert.match(profileHtml, /<body><main class="local-page">/);
+  assert.match(profileHtml, /<header class="local-hero profile-card profile-themed-background profile-outline">/);
+  assert.match(profileHtml, /\.profile-card\{border-color:/);
+  assert.match(profileHtml, /Estatísticas &amp; Sistemas/);
+  assert.match(profileHtml, /class="local-dashboard-grid"/);
+  assert.match(profileHtml, /class="economy-card"/);
+  assert.match(profileHtml, /class="profile-statuses"/);
 
   const bankHtml = webServer.renderLocalBank({
     ...data,
-    economyEnabled: false,
-    dailyProfits: null,
+    economyEnabled: true,
+    vaultConfig: {
+      mode: "secure",
+      minimumMovement: 50000
+    },
+    dailyProfits: { rpgBattle: 5000 },
     dailyProfitTotal: 0
   });
-  assert.match(bankHtml, /<body class="profile-themed-background profile-outline" data-profile-background="true">/);
+  assert.match(bankHtml, /<body><main class="local-page">/);
+  assert.match(bankHtml, /class="bank-overview"/);
+  assert.match(bankHtml, /data-bank-shortcut="transfer"/);
+  assert.match(bankHtml, /id="bankVaultTaxPaid"/);
+  assert.match(bankHtml, /id="bankReceiptFullscreen"/);
+  assert.match(bankHtml, /id="bankBalanceToggle"/);
+  assert.match(bankHtml, /RPG/);
+  assert.match(bankHtml, /bank-task-icon/);
   assert.match(bankHtml, /id="bankTransferReceiptDialog"/);
   assert.match(bankHtml, /Baixar comprovante/);
   assert.match(bankHtml, /Compartilhar/);
   assert.match(bankHtml, /SatCoins são dinheiro fictício do SatBot/);
   assert.match(bankHtml, /navigator\.share/);
   assert.doesNotThrow(() => new Function(bankHtml.match(/<script>([\s\S]*)<\/script>/)[1]));
-  assert.match(bankHtml, /<header class="local-hero profile-themed-background profile-outline">/);
 });
 
 test("economy task page shows tasks, casino betting, and resumable circular cooldown", () => {
@@ -460,9 +557,9 @@ test("economy task page shows tasks, casino betting, and resumable circular cool
     assert.match(html, new RegExp(task));
   }
   assert.match(html, /role="progressbar"/);
-  assert.match(html, /intervalo configurado no antispam \(7 segundos\)/);
+  assert.match(html, /tasks-walletbar/);
   assert.match(html, /tasks\/complete/);
-  assert.match(html, /recarregar a página não pula a espera/);
+  assert.match(html, /taskState/);
   assert.match(html, /<dialog class="task-result-dialog"/);
   assert.match(html, /<dialog class="task-wait-dialog" id="taskWaitDialog"/);
   assert.match(html, /<dialog class="task-result-dialog robbery-dialog"/);
@@ -509,11 +606,14 @@ test("economy task page combines colored reset states and eligible quick purchas
     taskState: null
   });
 
-  assert.match(html, /Loja da economia/);
+  assert.match(html, /Itens da Loja/);
+  assert.match(html, /class="task-card-actions"/);
+  assert.match(html, /grid-template-columns:repeat\(auto-fit,minmax\(280px,1fr\)\)/);
+  assert.match(html, /@media\(max-width:760px\)\{\.task-list\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}/);
   assert.match(html, /class="task-status exhausted" id="task-status-trabalho"/);
   assert.match(html, /class="task-status ready" id="task-status-pesca"/);
   assert.match(html, /class="task-status ready" id="store-status-work"/);
-  assert.match(html, /data-reset-purchase="work"[^>]*>Comprar reset<\/button>/);
+  assert.match(html, /data-reset-purchase="work"[^>]*>Comprar reset <small>/);
   assert.match(html, /data-reset-purchase="fishing"[^>]*disabled/);
   assert.match(html, /data-reset-purchase="all"[^>]*>Comprar reset<\/button>/);
   assert.match(html, /data-reset-purchase="casino"/);
@@ -524,7 +624,7 @@ test("economy task page combines colored reset states and eligible quick purchas
   assert.match(html, /selection:button\.dataset\.economyPurchase,quantity/);
   assert.match(html, /data-task-button="roubo"/);
   assert.match(html, /shop-purchase/);
-  assert.match(html, /Saldo disponível para tarefas e loja/);
+  assert.match(html, /Carteira <strong id="taskPageBalance"/);
 
   const insufficientBalanceHtml = webServer.renderEconomyTasks({
     platform: "whatsapp",
@@ -538,7 +638,6 @@ test("economy task page combines colored reset states and eligible quick purchas
     cooldownSeconds: 7,
     taskState: null
   });
-  assert.match(insufficientBalanceHtml, /class="reset-card is-unavailable"[^>]*data-store-item="work"/);
   assert.match(insufficientBalanceHtml, /class="task-status exhausted" id="store-status-work">Limite esgotado · saldo insuficiente/);
   assert.match(insufficientBalanceHtml, /data-reset-purchase="work"[^>]*disabled/);
   assert.match(insufficientBalanceHtml, /class="task-status exhausted" id="store-status-shield">Saldo mínimo:/);
@@ -558,7 +657,7 @@ test("bot shop directs resets to the combined economy task page", () => {
     shieldCharges: 0
   }, "bot");
 
-  assert.match(html, /Abrir Loja &amp; tarefas/);
+  assert.match(html, /Loja &amp; tarefas/);
   assert.match(html, /Compre itens de proteção e Monocromos/);
   assert.doesNotMatch(html, /data-shop-purchase="work"/);
   assert.doesNotMatch(html, /data-shop-purchase="all"/);

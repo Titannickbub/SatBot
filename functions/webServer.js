@@ -2978,6 +2978,45 @@ function renderEconomyTasks(data) {
   const displayedCooldownSeconds = hasPendingTask
     ? Math.max(1, Math.ceil((data.taskState.completesAt - data.taskState.startedAt) / 1000))
     : Math.max(1, Number(data.cooldownSeconds) || 1);
+  const resetKeyByTask = { resgate: null, trabalho: "work", pesca: "fishing", mineracao: "mining", cassino: "casino", roubo: "robbery" };
+  const getStoreItemState = item => {
+    const isMonochrome = item.key === "monocromo";
+    const isShield = item.key === "shield";
+    const eligible = isMonochrome
+      ? monochromeCount < Number.MAX_SAFE_INTEGER
+      : isShield
+        ? shieldCharges === 0 && accountBalance >= minimumShieldBalance
+        : item.requirements.length > 0 &&
+          item.requirements.every(key => Number(taskStatuses.get(key)?.remaining) === 0);
+    const canPurchase = taskActionsAvailable && !hasPendingTask && eligible &&
+      accountBalance >= item.price;
+    const statusText = canPurchase
+      ? isShield || isMonochrome
+        ? "Disponível para compra"
+        : "Limite esgotado · disponível para compra"
+      : isShield && shieldCharges > 0
+        ? `Escudo ativo · ${shieldCharges} carga(s)`
+        : isShield && accountBalance < minimumShieldBalance
+          ? `Saldo mínimo: ${economy.formatMoney(minimumShieldBalance)}`
+          : !isMonochrome && !isShield && !eligible
+            ? item.key === "all"
+              ? "Disponível quando trabalho, pesca, mineração e roubo esgotarem"
+              : "Disponível quando o limite diário acabar"
+            : accountBalance < item.price
+              ? isMonochrome || isShield ? "Saldo insuficiente" : "Limite esgotado · saldo insuficiente"
+              : !taskActionsAvailable
+                ? "Indisponível enquanto a plataforma estiver offline ou a economia desativada"
+                : hasPendingTask
+                  ? "Aguarde a tarefa em andamento"
+                  : isMonochrome && !eligible
+                    ? "Limite de Monocromos atingido"
+                    : "Indisponível";
+    return {
+      canPurchase,
+      statusText,
+      statusClass: canPurchase ? "ready" : "exhausted"
+    };
+  };
   const taskCards = ECONOMY_TASK_DEFINITIONS.map(task => {
     const status = taskStatuses.get(task.key);
     const isActive = hasPendingTask && data.taskState.task === task.key;
@@ -2999,43 +3038,20 @@ function renderEconomyTasks(data) {
           : task.key === "roubo" ? "Escolher vítima"
             : "Iniciar tarefa"
         : "Indisponível";
-    const resetKeyByTask = { trabalho: "work", pesca: "fishing", mineracao: "mining", cassino: "casino" };
-    const resetLink = !status?.available && resetKeyByTask[task.key]
-      ? `<a class="task-reset-link" href="#reset-${resetKeyByTask[task.key]}">Ver reset</a>`
+    const resetItem = storeItems.find(item => item.key === resetKeyByTask[task.key]);
+    const resetState = resetItem ? getStoreItemState(resetItem) : null;
+    const resetButton = resetItem
+      ? `<button type="button" class="task-button task-reset-button" data-economy-purchase="${escapeHtml(resetItem.key)}" data-reset-purchase="${escapeHtml(resetItem.key)}" ${resetState.canPurchase ? "" : "disabled"}>Comprar reset <small>${escapeHtml(economy.formatMoney(resetItem.price))}</small></button>`
       : "";
-    return `<article class="task-card"><div class="task-card-icon" aria-hidden="true">${task.icon}</div><div class="task-card-copy"><h2>${task.title}</h2><p>${task.description}</p><small class="task-status ${statusClass}" id="task-status-${task.key}">${escapeHtml(statusText)}</small>${resetLink}</div><button type="button" class="task-button" data-task-button="${task.key}" ${disabled ? "disabled" : ""}>${buttonText}</button></article>`;
+    const resetStatus = resetItem
+      ? `<small class="task-status ${resetState.statusClass}" id="store-status-${escapeHtml(resetItem.key)}">${escapeHtml(resetState.statusText)}</small>`
+      : "";
+    return `<article class="task-card"><div class="task-card-top"><div class="task-card-icon" aria-hidden="true">${task.icon}</div><div class="task-card-copy"><h2>${task.title}</h2><p>${task.description}</p></div></div><div class="task-card-statuses"><small class="task-status ${statusClass}" id="task-status-${task.key}">${escapeHtml(statusText)}</small>${resetStatus}</div><div class="task-card-actions"><button type="button" class="task-button" data-task-button="${task.key}" ${disabled ? "disabled" : ""}>${buttonText}</button>${resetButton}</div></article>`;
   }).join("");
-  const storeCards = storeItems.map(item => {
+  const storeCards = storeItems.filter(item => item.product || item.key === "all").map(item => {
+    const { canPurchase, statusText, statusClass } = getStoreItemState(item);
     const isMonochrome = item.key === "monocromo";
     const isShield = item.key === "shield";
-    const eligible = isMonochrome
-      ? monochromeCount < Number.MAX_SAFE_INTEGER
-      : isShield
-        ? shieldCharges === 0 && accountBalance >= minimumShieldBalance
-        : item.requirements.length > 0 &&
-          item.requirements.every(key => Number(taskStatuses.get(key)?.remaining) === 0);
-    const canPurchase = taskActionsAvailable && !hasPendingTask && eligible &&
-      accountBalance >= item.price;
-    const statusText = canPurchase
-      ? isShield ? "Disponível para compra" : isMonochrome ? "Disponível para compra" : "Limite esgotado · disponível para compra"
-      : isShield && shieldCharges > 0
-        ? `Escudo ativo · ${shieldCharges} carga(s)`
-        : isShield && accountBalance < minimumShieldBalance
-          ? `Saldo mínimo: ${economy.formatMoney(minimumShieldBalance)}`
-          : !isMonochrome && !isShield && !eligible
-            ? item.key === "all"
-              ? "Disponível quando trabalho, pesca, mineração e roubo esgotarem"
-              : "Disponível quando o limite diário acabar"
-            : accountBalance < item.price
-              ? isMonochrome || isShield ? "Saldo insuficiente" : "Limite esgotado · saldo insuficiente"
-              : !taskActionsAvailable
-                ? "Indisponível enquanto a plataforma estiver offline ou a economia desativada"
-                : hasPendingTask
-                  ? "Aguarde a tarefa em andamento"
-                  : isMonochrome && !eligible
-                    ? "Limite de Monocromos atingido"
-                    : "Indisponível";
-    const statusClass = canPurchase ? "ready" : "exhausted";
     const cardId = isMonochrome || isShield ? `store-${item.key}` : `reset-${item.key}`;
     const purchaseAttribute = !item.product ? `data-reset-purchase="${escapeHtml(item.key)}"` : "";
     const buttonLabel = item.product ? "Comprar" : "Comprar reset";
@@ -3160,12 +3176,48 @@ function renderEconomyTasks(data) {
     .monochrome-purchase-summary{margin:0;padding:12px;border:1px solid #ffffff14;border-radius:11px;background:#ffffff06;color:#c1c9df;font-size:12px}
     .monochrome-purchase-summary strong{color:#f4f2ff}
     .tasks-note{margin-top:16px;color:#8794ad;font-size:12px;line-height:1.6}
+    .tasks-page{width:min(1120px,100%);padding:24px 0 48px}
+    .tasks-topbar{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:12px;padding:12px 15px;border:1px solid #ffffff12;border-radius:18px;background:#111724e8;box-shadow:0 16px 45px #06091366;backdrop-filter:blur(16px)}
+    .tasks-topbar>a,.tasks-refresh{display:grid;width:36px;height:36px;place-items:center;border:1px solid #ffffff12;border-radius:11px;background:#ffffff08;color:#b9c6ff;font:inherit;font-size:18px;text-decoration:none}
+    .tasks-topbar-copy{text-align:center}.tasks-topbar-copy strong,.tasks-topbar-copy small{display:block}.tasks-topbar-copy strong{font-size:15px}.tasks-topbar-copy small{margin-top:3px;color:#8290aa;font-size:10px}
+    .tasks-walletbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:14px 0 0;padding:11px 14px;border:1px solid #ffffff12;border-radius:14px;background:#111724cc}
+    .tasks-walletbar span{display:flex;align-items:center;gap:7px;color:#aab5ca;font-size:11px}.tasks-walletbar strong{color:#f5f7fb;font-size:12px}.tasks-walletbar .wallet{color:#72e7b0}.tasks-walletbar .monochrome{color:#c6bdff}
+    .tasks-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:10px;border-bottom:1px solid #ffffff12}
+    .tasks-nav a{display:flex;align-items:center;justify-content:center;gap:7px;min-height:48px;padding:8px 5px;border-bottom:2px solid transparent;color:#8290aa;font-size:11px;font-weight:800;text-decoration:none}
+    .tasks-nav a.active{border-bottom-color:#58d6a3;color:#9cf0cf}.tasks-nav a:hover{color:#dce2f3}
+    .task-section{margin-top:28px}
+    .task-section-heading{display:flex;align-items:end;justify-content:space-between;gap:12px;margin-bottom:14px}.task-section-heading h2{margin:0;font-size:19px}.task-section-heading p{margin:5px 0 0;color:#8290aa;font-size:12px}
+    .task-list{grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}
+    .task-card{display:block;padding:17px;border:1px solid #334366;border-radius:18px;background:linear-gradient(145deg,#171d2b,#131925);box-shadow:0 12px 32px #06091328;transition:transform .18s ease,border-color .18s ease}
+    .task-card:hover{transform:translateY(-2px);border-color:#8b7bff66}
+    .task-card-top{display:flex;align-items:center;gap:12px}.task-card-icon{width:44px;height:44px;border-radius:13px;font-size:22px}
+    .task-card-copy{width:auto}.task-card h2{font-size:15px}.task-card p{margin:4px 0 0;font-size:11px}
+    .task-card-statuses{display:flex;flex-wrap:wrap;gap:7px;margin-top:12px}.task-card-statuses .task-status{margin:0}
+    .task-card-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:14px}.task-card-actions .task-button{width:100%;min-height:42px;padding:8px 10px}
+    .task-card-actions .task-button:only-child{grid-column:1/-1}
+    .task-reset-button{display:flex;flex-direction:column;justify-content:center;gap:2px;background:linear-gradient(120deg,#26a875,#188f68)!important}.task-reset-button small{font-size:9px;opacity:.85}
+    .reset-store{margin-top:28px;padding:20px;border:1px solid #334366;border-radius:18px;background:linear-gradient(145deg,#171d2b,#131925);box-shadow:0 12px 32px #06091328}
+    .reset-list{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.reset-card{display:block;padding:16px;border:1px solid #ffffff12;border-radius:15px;background:#ffffff05}
+    .reset-card-copy h3{font-size:14px}.reset-card-action{justify-content:space-between;margin-top:13px}.reset-card-action strong{font-size:14px}
     @media(max-width:600px){.tasks-page{padding:20px 0 38px}.task-card{align-items:flex-start;flex-wrap:wrap}.task-card-copy{width:calc(100% - 70px)}.task-button{width:100%}.reset-card{align-items:flex-start;flex-direction:column}.reset-card-action{width:100%;justify-content:space-between}.reset-button{width:auto}.task-balance{align-items:flex-start;flex-direction:column}}
+    @media(max-width:760px){.task-list{grid-template-columns:repeat(2,minmax(0,1fr))}.reset-list{grid-template-columns:1fr}}
+    @media(max-width:480px){body{padding:0 16px}.tasks-page{padding:16px 0 38px}.tasks-topbar-copy strong{font-size:13px}.tasks-walletbar{padding:10px}.tasks-nav a{font-size:10px}.task-section-heading{align-items:flex-start;flex-direction:column}.task-card{padding:12px}.task-card-top{align-items:flex-start;gap:8px}.task-card-icon{width:36px;height:36px;border-radius:11px;font-size:18px}.task-card h2{font-size:13px}.task-card p{display:none}.task-card-statuses{margin-top:9px}.task-card-actions{gap:6px;margin-top:10px}.task-card-actions .task-button{min-height:38px;padding:7px 5px;font-size:10px}.reset-store{padding:17px}.reset-card-action{align-items:flex-start;flex-direction:column}.reset-button{width:100%}}
   </style></head><body><main class="tasks-page">
-    <nav class="tasks-topbar"><a href="${profileLink}">← Painel do usuário</a><span>${safeBotName} · ${escapeHtml(groupType)}: ${escapeHtml(data.groupName)}</span></nav>
-    <header class="tasks-hero"><h1>🎰 Loja &amp; tarefas</h1><p>Resgate, trabalhe, pesque, minere, aposte no cassino ou tente um roubo. O resultado aparece após o intervalo configurado no antispam (${displayedCooldownSeconds} segundos). O tempo e a tarefa em andamento são salvos, então recarregar a página não pula a espera.</p></header>
-    <div class="task-balance"><span>Saldo disponível para tarefas e loja</span><strong id="taskPageBalance">${escapeHtml(economy.formatMoney(accountBalance))}</strong><span>🎟️ Monocromos: <strong id="taskPageMonochromes">${monochromeCount}</strong></span></div>
-    <section class="task-list" aria-label="Tarefas econômicas">${taskCards}</section>
+    <nav class="tasks-topbar"><a href="${profileLink}" aria-label="Voltar ao painel de membro">←</a><div class="tasks-topbar-copy"><strong>${safeBotName}</strong><small>Loja &amp; tarefas · ${escapeHtml(groupType)}</small></div><button class="tasks-refresh" type="button" aria-label="Atualizar página" onclick="location.reload()">↻</button></nav>
+    <div class="tasks-walletbar" aria-label="Saldo e Monocromos">
+      <span class="wallet">▣ Carteira <strong id="taskPageBalance">${escapeHtml(economy.formatMoney(accountBalance))}</strong></span>
+      <span class="monochrome">◉ Monocromos <strong id="taskPageMonochromes">${monochromeCount}</strong></span>
+    </div>
+    <nav class="tasks-nav" aria-label="Navegação das lojas">
+      <a href="/mercado-local?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">▦ Mercado</a>
+      <a class="active" href="/tarefas-economia?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">⌁ Loja &amp; tarefas</a>
+      <a href="/loja-cosmeticos?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">◉ Cosméticos</a>
+      <a href="/busca-sinais?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">✦ Sinais</a>
+    </nav>
+    <section class="task-section" aria-labelledby="taskSectionTitle">
+      <header class="task-section-heading"><div><h2 id="taskSectionTitle">Tarefas Econômicas</h2><p>Inicie uma tarefa ou compre o reset do limite diário.</p></div></header>
+      <div class="task-list" aria-label="Tarefas econômicas">${taskCards}</div>
+    </section>
     <dialog class="task-wait-dialog" id="taskWaitDialog" aria-labelledby="taskWaitTitle" aria-describedby="taskWaitMessage">
     <section class="task-wait" id="taskWait" aria-live="polite" hidden>
       <div class="task-ring" id="taskRing" role="progressbar" aria-label="Tempo de espera" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
@@ -3180,7 +3232,7 @@ function renderEconomyTasks(data) {
     </dialog>
     <p class="task-feedback" id="taskFeedback" role="status" aria-live="polite"></p>
     <section class="reset-store" id="reset-store" aria-labelledby="resetStoreTitle">
-      <header class="reset-store-heading"><h2 id="resetStoreTitle">Loja da economia</h2><p>Todos os resets, o Escudo Anti-Roubo e os Monocromos estão reunidos aqui. Resets liberam para compra quando o limite diário acaba.</p></header>
+      <header class="reset-store-heading"><h2 id="resetStoreTitle">Itens da Loja</h2><p>Escudo Anti-Roubo e Monocromos disponíveis para compra.</p></header>
       <div class="reset-list">${storeCards || '<p class="reset-empty">Nenhum item disponível.</p>'}</div>
     </section>
     <p class="tasks-note">${data.platformOffline ? "A plataforma está offline. Você pode consultar suas tarefas e uma espera pendente, mas precisa reconectar para iniciar ou concluir ações." : "Cada tarefa mantém os limites diários já usados pelos comandos do bot. A economia precisa estar ativada neste grupo ou servidor."}</p>
@@ -3668,13 +3720,8 @@ function renderEconomyTasks(data) {
 
 function renderLocalAccount(data) {
   const safeBotName = escapeHtml(config.getBotName());
-  const cosmeticThemeStyles = getCosmeticPanelStyles(data.profileBackground, "local", data.profileOutline);
-  const hasProfileBackground = Boolean(economy.PROFILE_BACKGROUNDS[data.profileBackground]);
+  const cosmeticThemeStyles = getCosmeticPanelStyles(data.profileBackground, "profile", data.profileOutline);
   const hasProfileOutline = Boolean(economy.PROFILE_OUTLINES[data.profileOutline]);
-  const profileThemeClasses = [
-    hasProfileBackground ? "profile-themed-background" : "",
-    hasProfileOutline ? "profile-outline" : ""
-  ].filter(Boolean).join(" ");
   const profileCircle = economy.PROFILE_CIRCLES[data.profileCircle] || null;
   const avatarFrameClasses = [
     "local-avatar-frame",
@@ -3688,15 +3735,14 @@ function renderLocalAccount(data) {
     ? `<span class="local-avatar-frost-marks" aria-hidden="true">${["top", "upper-right", "right", "lower-right", "bottom", "lower-left", "left", "upper-left"].map(position => `<span class="local-avatar-frost-mark local-avatar-frost-${position}">❄</span>`).join("")}</span>`
     : "";
   const pageClass = data.profileEffect ? "profile-frozen" : "";
-  const bodyClasses = [pageClass, profileThemeClasses].filter(Boolean).join(" ");
-  const localHeroClasses = ["local-hero", profileThemeClasses].filter(Boolean).join(" ");
+  const localHeroClasses = ["local-hero", "profile-card", "profile-themed-background", hasProfileOutline ? "profile-outline" : "", pageClass].filter(Boolean).join(" ");
   const groupType = data.platform === "discord" ? "Servidor" : "Grupo";
   const currency = amount => economy.formatMoney(Number(amount) || 0);
-  const accountStats = `<div class="local-stats">
-        <article class="local-stat balance-stat"><small>Carteira</small><strong>${currency(data.account.balance)}</strong></article>
-        <article class="local-stat balance-stat"><small>Saldo no cofre</small><strong id="localVaultBalance">${currency(data.account.vaultBalance)}</strong><span>Regras compartilhadas; saldo e imposto individuais.</span></article>
-        <article class="local-stat balance-stat"><small>Monocromos</small><strong>${Number(data.account.monochromes) || 0}</strong><span>Para a Busca Especializada</span></article>
-      </div>`;
+  const accountStats = `<article class="economy-card">
+        <div class="economy-card-heading"><span class="economy-card-icon" aria-hidden="true">$</span><div><small>Patrimônio total</small><strong>${currency(data.account.balance + data.account.vaultBalance)}</strong></div><span class="card-rank">#1</span></div>
+        <div class="economy-card-balances"><span>Carteira <strong>${currency(data.account.balance)}</strong></span><span>Cofre <strong id="localVaultBalance">${currency(data.account.vaultBalance)}</strong></span></div>
+        <a class="economy-card-action" href="/painel-banco?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}"><span aria-hidden="true">▦</span> Acessar Banco: Trabalhos, Extrato &amp; Transferir <span aria-hidden="true">→</span></a>
+      </article>`;
   const rankLinks = [
     ["Riqueza", "/rankrico", data.ranks.balance],
     ["Experiência", "/rankxp", data.ranks.xp],
@@ -3706,24 +3752,26 @@ function renderLocalAccount(data) {
   ).join("");
   const localProfileCards = [];
   if (data.localProfile.xp.available) {
-    localProfileCards.push(`<article class="local-stat"><small>Experiência</small><strong>${Number(data.localProfile.xp.value).toLocaleString("pt-BR")} XP</strong><span>Nível ${data.localProfile.xp.level} · ${data.localProfile.xp.position ? `posição #${data.localProfile.xp.position}` : "sem posição"}</span></article>`);
+    localProfileCards.push(`<article class="local-stat level-stat"><small>Experiência</small><strong>${Number(data.localProfile.xp.value).toLocaleString("pt-BR")} XP</strong><span>Nível ${data.localProfile.xp.level} · ${data.localProfile.xp.position ? `posição #${data.localProfile.xp.position}` : "sem posição"}</span></article>`);
   }
   if (data.localProfile.activity.available) {
-    localProfileCards.push(`<article class="local-stat"><small>Atividade</small><strong>${Number(data.localProfile.activity.total).toLocaleString("pt-BR")} ações</strong><span>${Number(data.localProfile.activity.messages).toLocaleString("pt-BR")} mensagens · ${Number(data.localProfile.activity.commands).toLocaleString("pt-BR")} comandos · ${Number(data.localProfile.activity.stickers).toLocaleString("pt-BR")} figurinhas · ${Number(data.localProfile.activity.files).toLocaleString("pt-BR")} arquivos · ${data.localProfile.activity.position ? `posição #${data.localProfile.activity.position}` : "sem posição"}</span></article>`);
+    localProfileCards.push(`<article class="local-stat activity-stat"><small>Atividade</small><strong>${Number(data.localProfile.activity.total).toLocaleString("pt-BR")} ações</strong><span>${Number(data.localProfile.activity.messages).toLocaleString("pt-BR")} mensagens · ${Number(data.localProfile.activity.commands).toLocaleString("pt-BR")} comandos · ${Number(data.localProfile.activity.stickers).toLocaleString("pt-BR")} figurinhas · ${Number(data.localProfile.activity.files).toLocaleString("pt-BR")} arquivos · ${data.localProfile.activity.position ? `posição #${data.localProfile.activity.position}` : "sem posição"}</span></article>`);
   }
   const marriageCards = data.localProfile.marriages.map(item => {
     const partner = item.selfMarriage ? "consigo mesmo(a)" : item.partnerName || "parceiro(a)";
-    return `<article class="local-stat"><small>Casamento</small><strong>${escapeHtml(partner)}</strong><span>Há ${escapeHtml(item.duration)} · desde ${escapeHtml(new Date(item.marriedAt).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }))}</span></article>`;
+    return `<article class="local-stat marriage-stat"><small>Casamento</small><strong>${escapeHtml(partner)}</strong><span>Há ${escapeHtml(item.duration)} · desde ${escapeHtml(new Date(item.marriedAt).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }))}</span></article>`;
   });
-  const localProfileSection = localProfileCards.length || marriageCards.length
-    ? `<section class="local-panel"><h2>Seu perfil neste grupo</h2><p class="muted">Dados locais de experiência, atividade e relacionamentos.</p><div class="local-stats">${localProfileCards.join("")}${marriageCards.join("")}</div></section>`
-    : "";
+  const localProfileSection = [...localProfileCards, ...marriageCards].join("");
   const communityVipStatus = !data.communityVip.active
     ? "Sem VIP local"
     : data.communityVip.permanent
       ? "Permanente"
       : `Ativo até ${escapeHtml(vipHelper.formatDateTimeDetailed(data.communityVip.expiresAt))}`;
-  const localVipSection = `<section class="local-panel local-vip-panel" id="localVipSection"><h2>VIP local</h2><p class="muted">O benefício vale somente neste grupo ou servidor. VIPG global controla apenas o uso do bot no privado.</p><div class="local-vip-status">${communityVipStatus}</div><a class="admin-panel-button" href="/mercado-local?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">Ver ofertas VIP na loja local</a></section>`;
+  const localVipOffers = Array.isArray(data.communityVip.shopOffers) ? data.communityVip.shopOffers.length : 0;
+  const localVipSection = `<article class="local-vip-card" id="localVipSection">
+        <div class="local-vip-card-main"><span class="local-vip-card-icon" aria-hidden="true">★</span><div><h2>${communityVipStatus}</h2><p>VIP local neste ${groupType.toLowerCase()}</p></div><a class="local-vip-manage" href="/mercado-local?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">Gerenciar</a></div>
+        <a class="local-vip-offer" href="/mercado-local?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}"><span aria-hidden="true">★</span> Ver ${localVipOffers} oferta${localVipOffers === 1 ? "" : "s"} de VIP Local <span aria-hidden="true">→</span></a>
+      </article>`;
 
   const superUserLink = data.isSuperUser
     ? `<a class="admin-panel-button" href="/painel-su?plataforma=${encodeURIComponent(data.platform)}">✦ Painel de superusuário</a>`
@@ -3834,37 +3882,118 @@ function renderLocalAccount(data) {
     .daily-total{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-top:10px;padding:12px 13px;border:1px solid #8b7bff44;border-radius:11px;background:#8877ff12;font-size:12px;font-weight:700}
     .daily-total strong{color:#c6bdff;text-align:right}
     .local-footer{margin-top:20px;color:#71809d;font-size:12px}
-    @media(max-width:760px){.local-layout,.local-functions,.local-store-links{grid-template-columns:1fr}}
-    @media(max-width:640px){.local-hero{align-items:flex-start;flex-direction:column}.local-hero-main{align-items:flex-start}.local-hero-actions{width:100%}.local-hero-action-links{width:100%}.admin-panel-button{width:100%}.local-vip-overview{align-items:flex-start;flex-wrap:wrap}.local-vip-overview-info{min-width:calc(100% - 55px)}.local-vip-overview a{margin-left:38px}}
-    @media(max-width:480px){.local-page{padding:20px 0 38px}.local-hero{padding:20px}.local-avatar-frame{width:68px;height:68px;border-radius:21px}.local-avatar{width:56px;height:56px;border-radius:12px}.local-panel{padding:18px}.local-stats{grid-template-columns:1fr}.daily-list{grid-template-columns:1fr}}
+    .local-page{width:min(1120px,100%);padding:24px 0 48px}
+    .local-topbar{position:sticky;top:12px;z-index:10;padding:13px 15px;border:1px solid #ffffff12;border-radius:18px;background:#111724e8;box-shadow:0 16px 45px #06091366;backdrop-filter:blur(16px)}
+    .local-topbar a{color:#b9c6ff}
+    .local-topbar span{color:#8290aa;font-size:12px}
+    .profile-card{position:relative;overflow:hidden;display:flex;align-items:center;gap:22px;margin:20px 0;padding:28px;border:1px solid #58d6a366;border-radius:22px;background:linear-gradient(115deg,#17364a 0%,#18324a 55%,#31234d 100%);box-shadow:0 22px 60px #06091355;animation:profile-card-in .32s ease-out}
+    .profile-card:after{content:"";position:absolute;width:240px;height:240px;right:-78px;top:-126px;border:1px solid #ffffff16;border-radius:50%;box-shadow:0 0 0 28px #ffffff08,0 0 0 60px #ffffff05;pointer-events:none}
+    .profile-card.profile-frozen:after{background-image:url("${profileSnowPattern(0.5)}");background-size:180px 180px;opacity:.12}
+    .profile-card .local-hero-main{position:relative;z-index:1;gap:18px}
+    .profile-card h1{font-size:clamp(28px,4vw,40px)}
+    .profile-card p{color:#c1c9df}
+    .profile-card .eyebrow{color:#72e7b0}
+    .profile-card .local-avatar-frame{width:84px;height:84px;border-radius:26px;border-color:#72e7b0aa;box-shadow:0 0 0 3px #58d6a31f,0 0 22px #58d6a344}
+    .profile-card .local-avatar{width:72px;height:72px;border-radius:18px}
+    .local-hero-actions{margin-left:auto}
+    .local-hero-action-links{gap:8px}
+    .local-offline-notice{border-radius:14px}
+    .local-vip-overview{margin:0 0 22px;padding:14px 18px;border:1px solid #f6c46a55;border-radius:15px;background:linear-gradient(110deg,#f6c46a18,#d6963510)}
+    .local-vip-overview-info strong{color:#ffe5a3}
+    .local-section{margin-top:28px}
+    .local-section-heading{margin-bottom:14px}
+    .local-section-heading h2{font-size:19px}
+    .local-layout{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+    .local-column{gap:14px}
+    .local-functions{grid-template-columns:1fr}
+    .local-panel{padding:20px;border:1px solid #334366;border-radius:18px;background:linear-gradient(145deg,#171d2b,#131925);box-shadow:0 12px 32px #06091328}
+    .local-panel h2{font-size:16px}
+    .local-panel .muted{font-size:12px}
+    .local-vip-panel{border-color:#f6c46a55;background:radial-gradient(ellipse at top right,#f6c46a18,transparent 55%),linear-gradient(145deg,#171d2b,#131925)}
+    .local-vip-panel h2{color:#ffd37f}
+    .warning-count{border-color:#f6c46a55;background:#f6c46a10}
+    .rank-links{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+    .rank-link{justify-content:space-between;padding:13px;border-color:#8b7bff55;background:#8877ff12}
+    .rank-link:hover{border-color:#a99dff;background:#8877ff22}
+    .local-store-links{grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+    .local-store-link{min-height:96px;border-color:#ffffff12;background:#ffffff05}
+    .bot-store-link{border-color:#9b87ff55;background:#9b87ff12}
+    .market-store-link{border-color:#45d69755;background:#45d69712}
+    .cosmetics-store-link{border-color:#f0a8c655;background:#f0a8c612}
+    .signal-search-link{border-color:#48b9ea55;background:#48b9ea12}
+    .local-stats{gap:10px}
+    .local-stat{min-height:98px;border-color:#ffffff12;background:#ffffff05}
+    .local-stat.level-stat{border-color:#9b87ff55;background:#9b87ff12}
+    .local-stat.activity-stat{border-color:#48b9ea55;background:#48b9ea12}
+    .local-stat.marriage-stat{border-color:#f0a8c655;background:#f0a8c612}
+    .balance-stat:nth-child(1){border-color:#f6c46a55;background:#f6c46a12}
+    .balance-stat:nth-child(2){border-color:#48b9ea55;background:#48b9ea12}
+    .balance-stat:nth-child(3){border-color:#9b87ff55;background:#9b87ff12}
+    .local-stat strong{font-size:18px}
+    .balance-stat strong{font-size:21px}
+    .local-actions input,.local-actions select{background:#0e1422}
+    .local-actions button{background:linear-gradient(120deg,#8877ff,#577cff)}
+    .local-footer{margin-top:26px}
+    .local-topbar{display:grid;grid-template-columns:auto 1fr auto;align-items:center}
+    .local-topbar>a{display:grid;width:36px;height:36px;place-items:center;border:1px solid #ffffff12;border-radius:11px;background:#ffffff08;font-size:20px;text-decoration:none}
+    .local-topbar-copy{text-align:center}.local-topbar-copy strong,.local-topbar-copy small{display:block}.local-topbar-copy strong{font-size:15px}.local-topbar-copy small{margin-top:3px;color:#8290aa;font-size:10px}
+    .local-refresh{display:grid;width:36px;height:36px;place-items:center;border:1px solid #ffffff12;border-radius:11px;background:#ffffff08;color:#c5baff;font:inherit;font-size:18px;cursor:pointer}
+    .profile-badges{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}
+    .profile-badge{display:inline-flex;align-items:center;min-height:26px;padding:5px 9px;border:1px solid #ffffff12;border-radius:8px;background:#ffffff08;color:#d6dcef;font-size:10px;font-weight:700}
+    .profile-badge.platform{border-color:#9b87ff55;background:#9b87ff12;color:#d7d0ff}
+    .profile-statuses{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+    .profile-status{display:inline-flex;align-items:center;gap:7px;min-height:29px;padding:6px 10px;border:1px solid #58d6a344;border-radius:9px;background:#58d6a310;color:#9cf0cf;font-size:10px;font-weight:800}
+    .profile-status.warning{border-color:#58d6a344;background:#58d6a310;color:#9cf0cf}
+    .profile-status:before{content:"";width:7px;height:7px;border-radius:50%;background:#58d6a3}.profile-status.warning:before{background:#58d6a3}
+    .local-admin-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:-8px 0 22px}
+    .local-admin-actions .admin-panel-button{width:100%}
+    .local-dashboard-grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:14px}
+    .local-section>.local-panel{padding:0;border:0;background:transparent;box-shadow:none}
+    .local-vip-card{grid-column:span 4;min-width:0;padding:17px;border:1px solid #f6c46a55;border-radius:17px;background:radial-gradient(ellipse at top right,#f6c46a18,transparent 55%),linear-gradient(145deg,#171d2b,#131925)}
+    .local-vip-card,.economy-card,.local-stat{transition:transform .18s ease,border-color .18s ease}
+    .local-vip-card:hover,.economy-card:hover,.local-stat:hover{transform:translateY(-2px)}
+    .local-vip-card-main{display:flex;align-items:center;gap:11px}
+    .local-vip-card-icon{display:grid;width:38px;height:38px;flex:none;place-items:center;border-radius:12px;background:#f6c46a20;color:#ffd37f;font-size:18px}
+    .local-vip-card-main>div{min-width:0;flex:1}.local-vip-card h2{margin:0;color:#ffe5a3;font-size:14px}.local-vip-card p{margin:4px 0 0;color:#d9c99c;font-size:10px}
+    .local-vip-manage{padding:7px 9px;border:1px solid #9b87ff55;border-radius:9px;background:#9b87ff12;color:#d7d0ff;font-size:10px;font-weight:800;text-decoration:none}
+    .local-vip-offer{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:13px;padding:10px 11px;border:1px solid #f6c46a55;border-radius:11px;background:#f6c46a10;color:#ffe5a3;font-size:11px;font-weight:800;text-decoration:none}
+    .level-stat,.activity-stat,.marriage-stat{grid-column:span 4}
+    .level-stat{border-color:#9b87ff55!important;background:#9b87ff12!important}.activity-stat{border-color:#48b9ea55!important;background:#48b9ea12!important}.marriage-stat{border-color:#f0a8c655!important;background:#f0a8c612!important}
+    .economy-card{grid-column:span 4;min-width:0;padding:17px;border:1px solid #f6c46a55;border-radius:17px;background:radial-gradient(ellipse at top right,#f6c46a18,transparent 55%),linear-gradient(145deg,#171d2b,#131925)}
+    .economy-card-heading{display:flex;align-items:center;gap:11px}.economy-card-icon{display:grid;width:38px;height:38px;flex:none;place-items:center;border-radius:12px;background:#f6c46a20;color:#ffd37f;font-size:18px;font-weight:900}.economy-card-heading>div{min-width:0;flex:1}.economy-card-heading small,.economy-card-heading strong{display:block}.economy-card-heading small{color:#d9c99c;font-size:10px}.economy-card-heading strong{margin-top:4px;font-size:18px;overflow-wrap:anywhere}.card-rank{padding:5px 8px;border:1px solid #f6c46a55;border-radius:8px;background:#f6c46a10;color:#ffd37f;font-size:10px;font-weight:900}
+    .economy-card-balances{display:flex;justify-content:space-between;gap:10px;margin-top:12px;color:#d9c99c;font-size:10px}.economy-card-balances strong{display:block;margin-top:4px;color:#f1f3fa;font-size:11px}
+    .economy-card-action{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:13px;padding:10px 11px;border:1px solid #f6c46a55;border-radius:11px;background:#f6c46a10;color:#ffe5a3;font-size:10px;font-weight:800;text-decoration:none}
+    .local-profile-grid{display:contents}.local-profile-grid .local-stat{grid-column:span 4;min-height:112px}
+    @keyframes profile-card-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+    @media(max-width:760px){.local-layout,.local-functions{grid-template-columns:1fr}.local-store-links{grid-template-columns:repeat(2,minmax(0,1fr))}.rank-links{grid-template-columns:1fr}.local-dashboard-grid{grid-template-columns:1fr}.local-vip-card,.economy-card,.level-stat,.activity-stat,.marriage-stat{grid-column:1}}
+    @media(max-width:640px){.local-page{padding:16px 0 38px}.local-topbar{top:8px}.profile-card{align-items:flex-start;flex-direction:column;padding:23px}.profile-card .local-hero-main{align-items:flex-start}.local-admin-actions{grid-template-columns:repeat(2,minmax(0,1fr));margin:-4px 0 20px}.admin-panel-button{width:100%}.local-vip-overview{align-items:flex-start;flex-wrap:wrap}.local-vip-overview-info{min-width:calc(100% - 55px)}.local-vip-overview a{margin-left:38px}}
+    @media(max-width:480px){body{padding:0 16px}.local-page{padding:16px 0 38px}.local-topbar-copy strong{font-size:13px}.profile-card{padding:20px}.profile-card .local-avatar-frame{width:68px;height:68px;border-radius:21px}.profile-card .local-avatar{width:56px;height:56px;border-radius:12px}.profile-card h1{font-size:30px}.local-panel{padding:18px}.local-stats{grid-template-columns:1fr}.daily-list{grid-template-columns:1fr}.local-store-link{min-height:82px}.local-section-heading h2{font-size:18px}.local-vip-card,.economy-card{padding:15px}.local-dashboard-grid{gap:10px}}
     ${cosmeticThemeStyles}
-  </style></head><body class="${bodyClasses}"${hasProfileBackground ? ' data-profile-background="true"' : ""}><main class="local-page">
-    <nav class="local-topbar"><a href="/dashboard">← Conta Central</a><span>${safeBotName} · Painel local</span></nav>
-    <header class="${localHeroClasses}"><div class="local-hero-main"><span class="${avatarFrameClasses}" ${avatarFrameStyle}><img class="local-avatar" src="${escapeHtml(data.avatarUrl || "/semfoto.jpg")}" alt="Foto de perfil de ${escapeHtml(data.userName)}" onerror="this.onerror=null;this.src='/semfoto.jpg'">${avatarFrostMarks}</span><div><div class="eyebrow">Painel da conta local</div><h1>${escapeHtml(data.userName)}</h1><p>${groupType}: ${escapeHtml(data.groupName)} · ${escapeHtml(data.platform)}</p></div></div>${data.canManage || data.isSuperUser ? `<div class="local-hero-actions"><div class="local-hero-action-links">${adminPanelLink}${superUserLink}</div></div>` : ""}</header>
+  </style></head><body><main class="local-page">
+    <nav class="local-topbar"><a href="/dashboard" aria-label="Voltar para a Conta Central">←</a><div class="local-topbar-copy"><strong>${safeBotName}</strong><small>${groupType} · ${escapeHtml(data.platform)}</small></div><button class="local-refresh" type="button" aria-label="Atualizar página" onclick="location.reload()">↻</button></nav>
+    <header class="${localHeroClasses}"><div class="local-hero-main"><span class="${avatarFrameClasses}" ${avatarFrameStyle}><img class="local-avatar" src="${escapeHtml(data.avatarUrl || "/semfoto.jpg")}" alt="Foto de perfil de ${escapeHtml(data.userName)}" onerror="this.onerror=null;this.src='/semfoto.jpg'">${avatarFrostMarks}</span><div><div class="eyebrow">Painel da conta local</div><h1>${escapeHtml(data.userName)}</h1><p>ID: ${escapeHtml(data.platformId || data.account.platformId || "—")}</p><div class="profile-badges"><span class="profile-badge">${safeBotName}</span><span class="profile-badge platform">${escapeHtml(data.platform)}</span></div><div class="profile-statuses"><span class="profile-status warning">${data.warnings} Advertências</span><span class="profile-status">${data.platformOffline ? "Offline" : "Verde"}</span></div></div></div></header>
+    ${data.canManage || data.isSuperUser ? `<div class="local-admin-actions">${adminPanelLink}${superUserLink}</div>` : ""}
     ${offlineNotice}
-    <aside class="local-vip-overview" aria-label="Status do VIP local"><span class="local-vip-overview-icon" aria-hidden="true">👑</span><div class="local-vip-overview-info"><small>VIP local neste ${groupType.toLowerCase()}</small><strong>${communityVipStatus}</strong></div><a href="/mercado-local?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">Ver ofertas na loja local</a></aside>
-    <section class="local-section" aria-labelledby="displaySectionTitle">
-      <header class="local-section-heading"><div><h2 id="displaySectionTitle">Exibição</h2><p>Consulte seus dados e posições neste grupo ou servidor.</p></div></header>
-      <div class="local-layout">
-        <div class="local-column">
-          <section class="local-panel"><h2>Minhas advertências</h2><p class="muted">Advertências registradas para sua conta neste grupo ou servidor.</p><div class="warning-count"><span>Advertências atuais<br><small>máximo configurado: ${data.maxWarnings}</small></span><strong>${data.warnings}</strong></div></section>
-          <section class="local-panel"><h2>Rankings públicos</h2><p class="muted">Abra os rankings deste grupo ou servidor em uma nova aba.</p><div class="rank-links">${rankLinks}</div></section>
-          ${localProfileSection}
-        </div>
-        <div class="local-column">
-          ${localVipSection}
-          <section class="local-panel"><h2>Minha economia local</h2><p class="muted">Sua carteira e seu cofre neste grupo ou servidor.</p>${accountStats}<a class="admin-panel-button" href="/painel-banco?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">Abrir meu banco</a></section>
-        </div>
+    <section class="local-section" aria-labelledby="statsSectionTitle">
+      <header class="local-section-heading"><div><h2 id="statsSectionTitle">Estatísticas &amp; Sistemas</h2></div></header>
+      <div class="local-dashboard-grid">
+        ${localVipSection}
+        ${localProfileSection}
+        ${accountStats}
       </div>
     </section>
     <section class="local-section" aria-labelledby="storesSectionTitle">
-      <header class="local-section-heading"><div><h2 id="storesSectionTitle">Lojas</h2><p>Consulte os itens disponíveis para este grupo ou servidor.</p></div></header>
+      <header class="local-section-heading"><div><h2 id="storesSectionTitle">Lojas &amp; Recursos</h2></div><p>4 disponíveis</p></header>
       <section class="local-panel"><div class="local-store-links">
         <a class="local-store-link bot-store-link" href="/tarefas-economia?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}"><span>🛒</span><strong>Loja &amp; tarefas</strong><small>Tarefas, cassino e resets da economia</small></a>
         <a class="local-store-link market-store-link" href="/mercado-local?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}"><span>🏪</span><strong>Mercado Local</strong><small>Itens cadastrados pelos administradores</small></a>
         <a class="local-store-link cosmetics-store-link" href="/loja-cosmeticos?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}"><span>🎨</span><strong>Loja de cosméticos</strong><small>Personalize seu perfil</small></a>
         <a class="local-store-link signal-search-link" href="/busca-sinais?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}"><span>✦</span><strong>Busca de Sinais</strong><small>Escolha uma busca e confira os prêmios</small></a>
       </div></section>
+    </section>
+    <section class="local-section" aria-labelledby="rankingsSectionTitle">
+      <header class="local-section-heading"><div><h2 id="rankingsSectionTitle">Rankings Públicos</h2></div><p>Ver Rankings Públicos</p></header>
+      <section class="local-panel"><div class="rank-links">${rankLinks}</div></section>
     </section>
     <section class="local-section" aria-labelledby="functionsSectionTitle">
       <header class="local-section-heading"><div><h2 id="functionsSectionTitle">Funções</h2><p>Ações disponíveis para sua conta neste grupo ou servidor.</p></div></header>
@@ -3907,19 +4036,20 @@ function renderLocalBank(data) {
   ].filter(Boolean).join(" ");
   const localHeroClasses = ["local-hero", profileThemeClasses].filter(Boolean).join(" ");
   const profitLabels = [
-    ["resgate", "Resgate diário"], ["trabalho", "Trabalho"], ["pesca", "Pesca"],
-    ["mineracao", "Mineração"], ["cassino", "Cassino"],
-    ["transferenciaEnviada", "Transferências enviadas"],
-    ["transferenciaRecebida", "Transferências recebidas"],
-    ["roubo", "Roubos feitos"], ["rouboSofrido", "Roubos sofridos"],
-    ["loja", "Loja"], ["busca", "Busca de Sinais"],
-    ["impostoCofre", "Impostos pagos no cofre"]
+    ["resgate", "Resgate diário", "✓"], ["trabalho", "Trabalho", "▦"],
+    ["pesca", "Pesca", "♒"], ["mineracao", "Mineração", "⛏"],
+    ["cassino", "Cassino", "◉"], ["rpgBattle", "RPG", "⚔"],
+    ["transferenciaEnviada", "Transferências enviadas", "➤"],
+    ["transferenciaRecebida", "Transferências recebidas", "←"],
+    ["roubo", "Roubos feitos", "⌁"], ["rouboSofrido", "Roubos sofridos", "◈"],
+    ["loja", "Loja", "▣"], ["busca", "Busca de Sinais", "✦"],
+    ["impostoCofre", "Impostos pagos no cofre", "◷"]
   ];
   const profitRows = data.dailyProfits
-    ? profitLabels.map(([key, label]) => {
+    ? profitLabels.map(([key, label, icon]) => {
       const amount = Number(data.dailyProfits[key]) || 0;
       const tone = amount > 0 ? "positive" : amount < 0 ? "negative" : "";
-      return `<div class="bank-statement-row"><span>${label}</span><strong class="${tone}">${amount > 0 ? "+" : ""}${currency(amount)}</strong></div>`;
+      return `<div class="bank-statement-row"><span class="bank-task-label"><span class="bank-task-icon" aria-hidden="true">${icon}</span>${label}</span><strong class="${tone}">${amount > 0 ? "+" : ""}${currency(amount)}</strong></div>`;
     }).join("")
     : `<p class="bank-muted">Ainda não há registros de economia neste grupo.</p>`;
   const vaultControls = data.economyEnabled
@@ -3932,6 +4062,7 @@ function renderLocalBank(data) {
         <label for="bankVaultAmount">Valor em SatCoins</label>
         <input id="bankVaultAmount" name="amount" type="text" inputmode="decimal" placeholder="${(data.vaultConfig.minimumMovement / 100).toFixed(2)}" autocomplete="off" required>
         <small>Mínimo: ${currency(data.vaultConfig.minimumMovement)}. Um depósito e um saque por dia local.</small>
+        <div class="bank-vault-tax-paid" id="bankVaultTaxPaid" hidden>Imposto pago nesta operação: <strong></strong></div>
         <button type="submit">Confirmar operação</button>
         <p class="local-feedback" id="bankVaultFeedback" role="status" aria-live="polite"></p>
       </form>`
@@ -3994,32 +4125,93 @@ function renderLocalBank(data) {
     .bank-receipt-actions button:disabled{opacity:.5;cursor:not-allowed}
     .bank-receipt-disclaimer{margin:14px 0 0;padding:11px 12px;border-left:3px solid #f3c768;border-radius:4px 10px 10px 4px;background:#f3c76810;color:#ffe0af!important}
     .bank-back{display:inline-flex;margin-top:18px;color:#b9c6ff;text-decoration:none;font-size:13px;font-weight:700}
+    .local-page{width:min(1120px,100%);padding:24px 0 48px}
+    .local-topbar{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:12px;padding:12px 15px;border:1px solid #ffffff12;border-radius:18px;background:#111724e8;box-shadow:0 16px 45px #06091366;backdrop-filter:blur(16px)}
+    .local-topbar>a,.local-refresh{display:grid;width:36px;height:36px;place-items:center;border:1px solid #ffffff12;border-radius:11px;background:#ffffff08;color:#b9c6ff;font:inherit;font-size:18px;text-decoration:none}
+    .local-topbar-copy{text-align:center}.local-topbar-copy strong,.local-topbar-copy small{display:block}.local-topbar-copy strong{font-size:15px}.local-topbar-copy small{margin-top:3px;color:#8290aa;font-size:10px}
+    .bank-overview{position:relative;overflow:hidden;margin:20px 0;padding:24px;border:1px solid #58d6a366;border-radius:22px;background:linear-gradient(115deg,#17364a 0%,#18324a 55%,#31234d 100%);box-shadow:0 22px 60px #06091355}
+    .bank-overview:after{content:"";position:absolute;width:220px;height:220px;right:-70px;top:-110px;border:1px solid #ffffff16;border-radius:50%;box-shadow:0 0 0 28px #ffffff08,0 0 0 58px #ffffff05}
+    .bank-overview-heading{position:relative;z-index:1;display:flex;align-items:center;gap:11px;margin-bottom:18px}.bank-overview-heading h1{margin:0;font-size:18px}.bank-overview-heading p{margin:4px 0 0;color:#aab5ca;font-size:11px}
+    .bank-overview-icon{display:grid;width:40px;height:40px;place-items:center;border:1px solid #f6c46a55;border-radius:12px;background:#f6c46a12;color:#ffd37f;font-size:18px}
+    .bank-total{position:relative;z-index:1;margin:0;color:#f5f7fb;font-size:clamp(30px,5vw,42px);font-weight:900;letter-spacing:-.035em;overflow-wrap:anywhere}
+    .bank-total-label{position:relative;z-index:1;margin:5px 0 17px;color:#b9c6ff;font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
+    .bank-total-line{display:flex;align-items:center;gap:10px}.bank-total-line .bank-total{flex:1}
+    .bank-balance-toggle{display:grid;width:34px;height:34px;flex:none;place-items:center;border:1px solid #ffffff12;border-radius:10px;background:#ffffff08;color:#b9c6ff;font:inherit;font-size:16px;cursor:pointer}
+    .bank-summary-grid{position:relative;z-index:1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+    .bank-summary-item{padding:13px;border:1px solid #ffffff12;border-radius:13px;background:#ffffff08}.bank-summary-item small,.bank-summary-item strong{display:block}.bank-summary-item small{color:#aab5ca;font-size:10px}.bank-summary-item strong{margin-top:6px;font-size:15px;overflow-wrap:anywhere}
+    .bank-summary-item.wallet{border-color:#45d69755;background:#45d69712}.bank-summary-item.vault{border-color:#f6c46a55;background:#f6c46a12}.bank-summary-item.rank{border-color:#9b87ff55;background:#9b87ff12}
+    .bank-summary-item.rank{padding:8px 10px}.bank-summary-item.rank small{font-size:9px}.bank-summary-item.rank strong{display:inline-block;margin-top:4px;padding:4px 7px;border:1px solid #9b87ff55;border-radius:7px;background:#9b87ff12;color:#c6bdff;font-size:10px}
+    .bank-shortcuts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:18px 0}
+    .bank-shortcut{display:flex;min-height:88px;flex-direction:column;align-items:center;justify-content:center;gap:8px;border:1px solid #ffffff12;border-radius:16px;background:#111724cc;color:#e8ebf5;font:inherit;font-size:11px;font-weight:800;cursor:pointer;transition:transform .18s ease,border-color .18s ease,background .18s ease}
+    .bank-shortcut:hover{transform:translateY(-2px)}.bank-shortcut span{display:grid;width:42px;height:42px;place-items:center;border-radius:50%;font-size:19px}
+    .bank-shortcut.transfer span{border:1px solid #9b87ff55;background:#9b87ff20;color:#c6bdff}.bank-shortcut.deposit span{border:1px solid #45d69755;background:#45d69720;color:#72e7b0}.bank-shortcut.withdraw span{border:1px solid #f6c46a55;background:#f6c46a20;color:#ffd37f}.bank-shortcut.statement span{border:1px solid #48b9ea55;background:#48b9ea20;color:#80d7f7}
+    .bank-tabs{gap:0;margin:22px 0 14px;padding:0;border:0;border-bottom:1px solid #ffffff12;border-radius:0;background:transparent}
+    .bank-tabs button{position:relative;min-height:48px;border:0;border-radius:0;background:transparent;color:#8290aa}
+    .bank-tabs button[aria-selected="true"]{border:0;background:transparent;color:#fff;box-shadow:none}.bank-tabs button[aria-selected="true"]:after{content:"";position:absolute;right:18%;bottom:-1px;left:18%;height:2px;border-radius:2px;background:#58d6a3;box-shadow:0 0 12px #58d6a377}
+    .bank-panel{padding:20px;border:1px solid #334366;border-radius:18px;background:linear-gradient(145deg,#171d2b,#131925);box-shadow:0 12px 32px #06091328}
+    .bank-panel h2{margin:0;font-size:17px}.bank-panel .bank-muted{margin:7px 0 0;color:#8290aa;font-size:12px}
+    .bank-net-result{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:16px 0;padding:16px;border:1px solid #58d6a344;border-radius:14px;background:#58d6a30d}.bank-net-result small,.bank-net-result strong{display:block}.bank-net-result small{color:#aab5ca;font-size:10px}.bank-net-result strong{margin-top:5px;color:#9cf0cf;font-size:21px}
+    .bank-movement-title{margin:22px 0 8px;font-size:14px}
+    .bank-statement{margin-top:0}.bank-statement-row{padding:12px 2px;border-bottom:1px solid #ffffff12;color:#bac4d8;font-size:12px}
+    .bank-task-label{display:flex;align-items:center;gap:9px}.bank-task-icon{display:grid;width:28px;height:28px;flex:none;place-items:center;border:1px solid #ffffff12;border-radius:9px;background:#ffffff08;color:#b9c6ff;font-size:13px}
+    .bank-statement-total{margin-top:14px;padding:14px;border:1px solid #58d6a344;border-radius:12px;background:#58d6a30d}
+    .bank-operation-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0 0 14px;padding:6px;border:1px solid #ffffff12;border-radius:14px;background:#0d1220}
+    .bank-operation-tabs button{min-height:42px;border:1px solid transparent;border-radius:10px;background:transparent;color:#8290aa;font:inherit;font-size:12px;font-weight:800;cursor:pointer}
+    .bank-operation-tabs button[aria-selected="true"]{border-color:#58d6a355;background:#58d6a312;color:#9cf0cf}
+    .bank-transactions{grid-template-columns:1fr}.bank-operation-panel{display:grid;gap:10px}.bank-operation-panel[hidden]{display:none}
+    .bank-form{padding:18px;border:1px solid #ffffff12;border-radius:15px;background:#ffffff04}.bank-form h3{font-size:15px}
+    .bank-form input,.bank-form select{border-color:#39445d;background:#0e1422}
+    .bank-form button{background:linear-gradient(120deg,#8877ff,#577cff)}
+    .bank-vault-tax-paid{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border:1px solid #f6c46a55;border-radius:10px;background:#f6c46a10;color:#d9c99c;font-size:11px}.bank-vault-tax-paid strong{color:#ffd37f}
+    .bank-receipt-dialog{width:min(820px,calc(100% - 28px));max-width:820px}.bank-receipt-image{max-height:70dvh}.bank-receipt-image:fullscreen{width:100vw;height:100vh;object-fit:contain;background:#050812}
+    .bank-receipt-actions{grid-template-columns:repeat(3,minmax(0,1fr))}
+    .bank-receipt-actions button,.bank-receipt-actions a{border:1px solid #ffffff12;background:#ffffff08}
+    .bank-receipt-actions button:hover,.bank-receipt-actions a:hover{border-color:#9b87ff;background:#8877ff20}
+    .bank-receipt-fullscreen{display:none}.bank-receipt-fullscreen.visible{display:grid}
     ${cosmeticThemeStyles}
     @media(max-width:640px){.local-page{padding:20px 0 38px}.bank-balances{grid-template-columns:1fr}.bank-transactions{grid-template-columns:1fr}.local-hero{padding:18px}.local-panel{padding:17px}}
-  </style></head><body class="${profileThemeClasses}"${hasProfileBackground ? ' data-profile-background="true"' : ""}><main class="local-page">
-    <nav class="local-topbar"><a href="${profileLink}">← Voltar ao perfil</a><span>${safeBotName} · Banco local</span></nav>
-    <header class="${localHeroClasses}"><span class="local-avatar-frame"><img class="local-avatar" src="${escapeHtml(data.avatarUrl || "/semfoto.jpg")}" alt="Foto de perfil de ${escapeHtml(data.userName)}" onerror="this.onerror=null;this.src='/semfoto.jpg'"></span><div><div class="bank-eyebrow">Banco SatCoins</div><h1>Olá, ${escapeHtml(data.userName)}</h1><p>${groupType}: ${escapeHtml(data.groupName)} · ${escapeHtml(data.platform)}</p></div></header>
-    ${offlineNotice}
-    <section class="bank-balances" aria-label="Saldos da conta">
-      <article class="local-stat"><small>Carteira</small><strong id="bankWalletBalance">${currency(data.account.balance)}</strong><span>Disponível para usar</span></article>
-      <article class="local-stat"><small>Cofre</small><strong id="bankVaultBalance">${currency(data.account.vaultBalance)}</strong><span>Saldo guardado</span></article>
-      <article class="local-stat bank-balance-total"><small>Patrimônio total</small><strong id="bankTotalBalance">${currency(data.account.balance + data.account.vaultBalance)}</strong><span>Carteira + cofre</span></article>
-      <article class="local-stat"><small>Monocromos</small><strong>${Number(data.account.monochromes) || 0}</strong><span>Usados na Busca Especializada</span></article>
+    @media(max-width:480px){body{padding:0 16px}.local-page{padding:16px 0 38px}.local-topbar-copy strong{font-size:13px}.bank-overview{padding:20px}.bank-summary-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.bank-summary-item.rank{grid-column:1/-1}.bank-shortcuts{gap:8px}.bank-shortcut{min-height:78px;padding:7px 3px;font-size:10px}.bank-shortcut span{width:38px;height:38px}.bank-tabs button{font-size:12px}.bank-panel{padding:17px}.bank-operation-tabs{gap:5px}.bank-operation-tabs button{font-size:11px}.bank-receipt-actions{grid-template-columns:1fr}.bank-receipt-dialog{padding:17px}}
+  </style></head><body><main class="local-page">
+    <nav class="local-topbar"><a href="${profileLink}" aria-label="Voltar ao painel de membro">←</a><div class="local-topbar-copy"><strong>${safeBotName} Bank</strong><small>Banco SatBot</small></div><button class="local-refresh" type="button" aria-label="Atualizar página" onclick="location.reload()">↻</button></nav>
+    <section class="bank-overview" aria-labelledby="bankOverviewTitle">
+      <div class="bank-overview-heading"><span class="bank-overview-icon" aria-hidden="true">▦</span><div><h1 id="bankOverviewTitle">Conta Digital SatBot</h1><p>${escapeHtml(data.userName)} · ${escapeHtml(data.groupName)}</p></div></div>
+      <div class="bank-total-line"><div class="bank-total" id="bankTotalBalance" data-bank-balance="${escapeHtml(currency(data.account.balance + data.account.vaultBalance))}">${currency(data.account.balance + data.account.vaultBalance)}</div><button class="bank-balance-toggle" id="bankBalanceToggle" type="button" aria-label="Ocultar saldo" aria-pressed="false">◉</button></div>
+      <p class="bank-total-label">Patrimônio total</p>
+      <div class="bank-summary-grid">
+        <article class="bank-summary-item wallet"><small>Carteira</small><strong id="bankWalletBalance">${currency(data.account.balance)}</strong></article>
+        <article class="bank-summary-item vault"><small>Cofre Seguro</small><strong id="bankVaultBalance">${currency(data.account.vaultBalance)}</strong></article>
+        <article class="bank-summary-item rank"><small>Ranking</small><strong>#1</strong></article>
+      </div>
     </section>
+    ${offlineNotice}
+    <div class="bank-shortcuts" aria-label="Atalhos do banco">
+      <button class="bank-shortcut transfer" type="button" data-bank-shortcut="transfer"><span aria-hidden="true">➤</span>Transferir</button>
+      <button class="bank-shortcut deposit" type="button" data-bank-shortcut="deposit"><span aria-hidden="true">↓</span>Depositar</button>
+      <button class="bank-shortcut withdraw" type="button" data-bank-shortcut="withdraw"><span aria-hidden="true">↑</span>Sacar</button>
+      <button class="bank-shortcut statement" type="button" data-bank-shortcut="statement"><span aria-hidden="true">▤</span>Extrato</button>
+    </div>
     <div class="bank-tabs" role="tablist" aria-label="Seções do banco">
       <button type="button" role="tab" id="bankTabStatement" aria-controls="bankPanelStatement" aria-selected="true" data-bank-tab="statement">Extrato</button>
       <button type="button" role="tab" id="bankTabTransactions" aria-controls="bankPanelTransactions" aria-selected="false" data-bank-tab="transactions">Transações</button>
     </div>
-    <section class="local-panel" role="tabpanel" id="bankPanelStatement" aria-labelledby="bankTabStatement" data-bank-panel="statement">
-      <h2>Extrato de hoje</h2><p class="bank-muted">Resultado líquido por atividade. Valores negativos representam gastos ou perdas.</p>
+    <section class="bank-panel" role="tabpanel" id="bankPanelStatement" aria-labelledby="bankTabStatement" data-bank-panel="statement">
+      <h2>Resultado Líquido do Dia</h2><p class="bank-muted">Resumo das atividades econômicas de hoje.</p>
+      <div class="bank-net-result"><div><small>Resultado líquido</small><strong>${currency(data.dailyProfitTotal)}</strong></div><span aria-hidden="true">↗</span></div>
+      <h3 class="bank-movement-title">Movimentação do Extrato</h3>
       <div class="bank-statement">${profitRows}</div>
       <div class="bank-statement-total"><span>Resultado líquido do dia</span><strong>${currency(data.dailyProfitTotal)}</strong></div>
     </section>
-    <section class="local-panel" role="tabpanel" id="bankPanelTransactions" aria-labelledby="bankTabTransactions" data-bank-panel="transactions" hidden>
-      <h2>Transações</h2><p class="bank-muted">Transfira SatCoins para outra conta deste grupo ou movimente seu saldo no cofre.</p>
-      <div class="bank-transactions" style="margin-top:16px">
-        <form id="bankTransferForm" class="bank-form"><h3>Transferir SatCoins</h3><label for="bankRecipientId">ID do destinatário</label><input id="bankRecipientId" name="recipientId" maxlength="100" autocomplete="off" required><label for="bankTransferAmount">Valor (mínimo: 10,00)</label><input id="bankTransferAmount" name="amount" type="text" inputmode="decimal" placeholder="10,00" autocomplete="off" required><small>Informe o ID exato de alguém que já tenha uma conta de economia neste grupo.</small><button type="submit">Revisar transferência</button><p class="local-feedback" id="bankTransferFeedback" role="status" aria-live="polite"></p></form>
-        ${vaultControls}
+    <section class="bank-panel" role="tabpanel" id="bankPanelTransactions" aria-labelledby="bankTabTransactions" data-bank-panel="transactions" hidden>
+      <h2>Operações</h2><p class="bank-muted">Transfira SatCoins ou movimente o cofre seguro.</p>
+      <div class="bank-operation-tabs" role="tablist" aria-label="Tipos de operação">
+        <button type="button" role="tab" aria-selected="true" data-bank-operation="transfer">➤ Transferir Moedas</button>
+        <button type="button" role="tab" aria-selected="false" data-bank-operation="vault">▦ Movimentar Cofre</button>
+      </div>
+      <div class="bank-transactions">
+        <div class="bank-operation-panel" data-bank-operation-panel="transfer">
+          <form id="bankTransferForm" class="bank-form"><h3>Transferência entre Usuários</h3><label for="bankRecipientId">ID do usuário destinatário</label><input id="bankRecipientId" name="recipientId" maxlength="100" autocomplete="off" required><label for="bankTransferAmount">Valor a transferir</label><input id="bankTransferAmount" name="amount" type="text" inputmode="decimal" placeholder="10,00" autocomplete="off" required><small>Valor mínimo: 10,00 SatCoins. Informe o ID exato de alguém com conta neste grupo.</small><button type="submit">Confirmar transferência</button><p class="local-feedback" id="bankTransferFeedback" role="status" aria-live="polite"></p></form>
+        </div>
+        <div class="bank-operation-panel" data-bank-operation-panel="vault" hidden>${vaultControls}</div>
       </div>
     </section>
     <a class="bank-back" href="${profileLink}">← Voltar ao painel de membros</a>
@@ -4032,6 +4224,7 @@ function renderLocalBank(data) {
     <p class="bank-receipt-fallback" id="bankReceiptFallback" hidden></p>
     <p id="bankReceiptStatus" role="status" aria-live="polite"></p>
     <div class="bank-receipt-actions">
+      <button class="bank-receipt-fullscreen" id="bankReceiptFullscreen" type="button" hidden>Tela cheia</button>
       <a id="bankReceiptDownload" href="#" download="comprovante-satbot.png" hidden>Baixar comprovante</a>
       <button id="bankReceiptShare" type="button" disabled title="Este navegador não permite compartilhar imagens. Baixe o banner para compartilhá-lo manualmente.">Compartilhar</button>
     </div>
@@ -4051,8 +4244,20 @@ function renderLocalBank(data) {
     function updateBankBalances(balance,vaultBalance,totalBalance){
       document.getElementById("bankWalletBalance").textContent=balance;
       document.getElementById("bankVaultBalance").textContent=vaultBalance;
-      document.getElementById("bankTotalBalance").textContent=totalBalance;
+      const total=document.getElementById("bankTotalBalance");
+      total.dataset.bankBalance=totalBalance;
+      total.textContent=total.dataset.bankHidden==="true"?"••••••":totalBalance;
     }
+    const bankBalanceToggle=document.getElementById("bankBalanceToggle");
+    bankBalanceToggle.addEventListener("click",()=>{
+      const total=document.getElementById("bankTotalBalance");
+      const hidden=total.dataset.bankHidden==="true";
+      total.dataset.bankHidden=String(!hidden);
+      total.textContent=hidden?total.dataset.bankBalance:"••••••";
+      bankBalanceToggle.setAttribute("aria-pressed",String(!hidden));
+      bankBalanceToggle.setAttribute("aria-label",hidden?"Ocultar saldo":"Mostrar saldo");
+      bankBalanceToggle.textContent=hidden?"◉":"○";
+    });
     let transferReceiptBlob=null;
     let transferReceiptUrl=null;
     function showTransferReceipt(receipt){
@@ -4077,6 +4282,8 @@ function renderLocalBank(data) {
       status.textContent=receipt.bannerError||"Transferência confirmada na economia virtual do SatBot.";
       status.classList.toggle("error",Boolean(receipt.bannerError));
       image.hidden=true;
+      document.getElementById("bankReceiptFullscreen").hidden=true;
+      document.getElementById("bankReceiptFullscreen").classList.remove("visible");
       fallback.hidden=false;
       download.hidden=true;
       share.disabled=true;
@@ -4094,6 +4301,9 @@ function renderLocalBank(data) {
           transferReceiptUrl=URL.createObjectURL(transferReceiptBlob);
           image.src=transferReceiptUrl;
           image.hidden=false;
+          const fullscreenButton=document.getElementById("bankReceiptFullscreen");
+          fullscreenButton.hidden=false;
+          fullscreenButton.classList.add("visible");
           fallback.hidden=true;
           download.href=transferReceiptUrl;
           download.download="comprovante-satbot-"+String(receipt.reference||"transferencia")+".png";
@@ -4115,6 +4325,24 @@ function renderLocalBank(data) {
       document.querySelectorAll("[data-bank-tab]").forEach(item=>item.setAttribute("aria-selected",String(item===tab)));
       document.querySelectorAll("[data-bank-panel]").forEach(panel=>{panel.hidden=panel.dataset.bankPanel!==tab.dataset.bankTab});
     }));
+    function selectBankOperation(operation){
+      document.querySelectorAll("[data-bank-operation]").forEach(tab=>tab.setAttribute("aria-selected",String(tab.dataset.bankOperation===operation)));
+      document.querySelectorAll("[data-bank-operation-panel]").forEach(panel=>{panel.hidden=panel.dataset.bankOperationPanel!==operation});
+    }
+    document.querySelectorAll("[data-bank-operation]").forEach(tab=>tab.addEventListener("click",()=>selectBankOperation(tab.dataset.bankOperation)));
+    document.querySelectorAll("[data-bank-shortcut]").forEach(button=>button.addEventListener("click",()=>{
+      const shortcut=button.dataset.bankShortcut;
+      if(shortcut==="statement"){
+        document.querySelector('[data-bank-tab="statement"]').click();
+        return;
+      }
+      document.querySelector('[data-bank-tab="transactions"]').click();
+      selectBankOperation(shortcut==="transfer"?"transfer":"vault");
+      if(shortcut==="deposit"||shortcut==="withdraw"){
+        const vaultAction=document.getElementById("bankVaultAction");
+        if(vaultAction)vaultAction.value=shortcut;
+      }
+    }));
     document.getElementById("bankTransferForm").addEventListener("submit",async event=>{
       event.preventDefault();const form=event.currentTarget,button=form.querySelector("button"),recipientId=document.getElementById("bankRecipientId").value.trim(),amount=document.getElementById("bankTransferAmount").value.trim(),normalizedAmount=amount.replace(",",".");
       if(!/^\\d+(?:\\.\\d{1,2})?$/.test(normalizedAmount)||Number(normalizedAmount)<10){bankFeedback("bankTransferFeedback","Informe um valor válido de pelo menos 10,00 SatCoins.",true);return}
@@ -4129,6 +4357,11 @@ function renderLocalBank(data) {
       }catch(error){bankFeedback("bankTransferFeedback",error.message,true)}finally{button.disabled=false}
     });
     document.getElementById("bankReceiptClose").addEventListener("click",()=>document.getElementById("bankTransferReceiptDialog").close());
+    document.getElementById("bankReceiptFullscreen").addEventListener("click",()=>{
+      const image=document.getElementById("bankReceiptImage");
+      if(image.requestFullscreen)image.requestFullscreen();
+      else if(document.getElementById("bankTransferReceiptDialog").requestFullscreen)document.getElementById("bankTransferReceiptDialog").requestFullscreen();
+    });
     document.getElementById("bankTransferReceiptDialog").addEventListener("close",()=>{
       if(transferReceiptUrl)URL.revokeObjectURL(transferReceiptUrl);
       transferReceiptUrl=null;
@@ -4166,6 +4399,9 @@ function renderLocalBank(data) {
       try{
         const result=await submitBankAction("/api/account/local/vault",{action,amount});updateBankBalances(result.balance,result.vaultBalance,result.totalBalance);
         const notices=[];if(result.taxPaid)notices.push("Imposto descontado: "+result.taxPaid);if(result.shortfall)notices.push("Após o imposto, foi possível sacar somente "+result.amount+".");
+        const taxPaid=document.getElementById("bankVaultTaxPaid");
+        if(result.taxPaid){taxPaid.hidden=false;taxPaid.querySelector("strong").textContent=result.taxPaid;}
+        else taxPaid.hidden=true;
         bankFeedback("bankVaultFeedback",(action==="deposit"?"Depósito":"Saque")+" concluído. "+notices.join(" ")+" Carteira: "+result.balance+" · Cofre: "+result.vaultBalance,false);form.reset();
       }catch(error){bankFeedback("bankVaultFeedback",error.message,true)}finally{button.disabled=false}
     });
@@ -4267,6 +4503,14 @@ function renderSignalSearch(data) {
   const rewardButton = reward => `<button class="signal-prize-card${reward.rarity === economy.ITEM_RARITY.EPIC ? " epic" : ""}${reward.rainbow ? " rainbow-prize" : ""}" type="button" data-signal-reward="${escapeHtml(reward.id)}" aria-label="Ver prêmio: ${escapeHtml(reward.name)}">
     ${rewardArt(reward)}<span class="signal-prize-info"><strong>${escapeHtml(reward.name)}</strong><small>${escapeHtml(rarityLabels[reward.rarity] || reward.rarity)} · ${escapeHtml(reward.details)}</small></span><span class="signal-prize-open">Ver</span>
   </button>`;
+  const renderPrizeGroups = prizeRewards => economy.LOCAL_SIGNAL_RARITIES.map(rarity => {
+    const rarityRewards = prizeRewards.filter(reward => reward.rarity === rarity);
+    if (!rarityRewards.length) return "";
+    return `<section class="signal-prize-rarity" aria-label="${escapeHtml(rarityLabels[rarity] || rarity)}">
+      <header><span class="signal-rarity-dot rarity-${rarity}" aria-hidden="true"></span><h3>${escapeHtml(rarityLabels[rarity] || rarity)}</h3><small>${rarityRewards.length} ${rarityRewards.length === 1 ? "prêmio" : "prêmios"}</small></header>
+      <div class="signal-prize-grid">${rarityRewards.map(rewardButton).join("")}</div>
+    </section>`;
+  }).join("") || `<p class="signal-featured-empty">Nenhum prêmio disponível no momento.</p>`;
   const localSignalSearch = data.localSignalSearch || { enabled: false, tiers: {}, featured: [], marketItems: [], botItems: [] };
   const localRewards = [];
   for (const rarity of economy.LOCAL_SIGNAL_RARITIES) {
@@ -4355,6 +4599,16 @@ function renderSignalSearch(data) {
   const levelCards = Object.entries(economy.SIGNAL_SEARCH_LEVELS).map(([key, level]) => {
     const progress = searchLevels[key] || { pullsUntilEpic: 10 };
     const disabled = data.economyEnabled && localSignalSearch.specializedEnabled ? "" : " disabled";
+    const specializedOdds = [
+      { label: "SatCoins", chance: level.weights.money, style: "odds-money" },
+      { label: "Resets", chance: level.weights.reset, style: "odds-reset" },
+      { label: rpgEnabled ? "Cosméticos e personagens" : "Cosméticos", chance: level.weights.cosmetic, style: "odds-cosmetic" }
+    ];
+    const specializedOddsMarkup = `<section class="signal-odds-card" aria-label="Probabilidades e garantias">
+      <h3>✦ Probabilidades &amp; Garantias</h3>
+      <ul class="signal-probability-list">${specializedOdds.map(odds => `<li><span class="signal-rarity-dot ${odds.style}" aria-hidden="true"></span><strong>${odds.label}</strong><span>${odds.chance}%</span></li>`).join("")}</ul>
+      <div class="signal-guarantees"><strong>Garantias</strong><span>${progress.pullsUntilEpic === 0 ? "Épico garantido na próxima busca" : `Épico garantido em até ${progress.pullsUntilEpic} ${progress.pullsUntilEpic === 1 ? "busca" : "buscas"}`}</span></div>
+    </section>`;
     const availableRewards = [
       rewards.moneyEspecializada,
       ...rewards.recruitResets,
@@ -4363,45 +4617,47 @@ function renderSignalSearch(data) {
       ...rewards.bundles,
       ...characterRewards
     ];
-    const prizeList = economy.LOCAL_SIGNAL_RARITIES.map(rarity => {
-      const rarityRewards = availableRewards.filter(reward => reward.rarity === rarity);
-      if (!rarityRewards.length) return "";
-      return `<section class="signal-prize-rarity"><h3>${escapeHtml(rarityLabels[rarity] || rarity)}</h3><div class="signal-prize-grid">${rarityRewards.map(rewardButton).join("")}</div></section>`;
-    }).join("");
+    const prizeList = renderPrizeGroups(availableRewards);
     const detail = localSignalSearch.specializedEnabled
-      ? `${level.weights.money}% de chance de SatCoins, ${level.weights.reset}% de reset e ${level.weights.cosmetic}% de cosméticos${rpgEnabled ? " e personagens" : ""}. Épico garantido em até ${progress.pullsUntilEpic} busca(s).`
+      ? "Cada busca pode render SatCoins, resets ou itens cosméticos exclusivos."
       : "A Busca Especializada foi desativada pelos administradores deste grupo ou servidor.";
     const singlePrice = level.price * (1 - Math.min(signalMonochromes, 1));
     const batchPrice = level.price * (10 - Math.min(signalMonochromes, 10));
-    return `<article class="signal-level-card selected" data-signal-level-card="${key}">
+    return `<article class="signal-level-card selected" id="signal${key.charAt(0).toUpperCase() + key.slice(1)}Card" data-signal-level-card="${key}">
       <header><div><span class="signal-level-kicker">BUSCA ESPECIALIZADA</span><h2>${escapeHtml(level.label)}</h2></div><span class="signal-level-emblem" aria-hidden="true">✦</span></header>
-      <p>${detail}</p><div class="signal-level-cost"><span>Por busca</span><strong data-signal-cost="${key}:1">${currency(singlePrice)}</strong><span>Busca x10</span><strong data-signal-cost="${key}:10">${currency(batchPrice)}</strong></div>
+      <p>${detail}</p>${specializedOddsMarkup}<div class="signal-level-cost"><span>Por busca</span><strong data-signal-cost="${key}:1">${currency(singlePrice)}</strong><span>Busca x10</span><strong data-signal-cost="${key}:10">${currency(batchPrice)}</strong></div>
       <div class="signal-search-buttons"><button type="button" data-signal-level="${key}" data-signal-quantity="1"${disabled}>Buscar x1</button><button type="button" data-signal-level="${key}" data-signal-quantity="10"${disabled}>Buscar x10</button></div>
       <details class="signal-prizes-details"><summary>Ver prêmios disponíveis</summary>${prizeList}</details>
     </article>`;
   }).join("");
   const localLevelCard = (() => {
-    const activeTiers = economy.LOCAL_SIGNAL_RARITIES
-      .filter(rarity => localSignalSearch.tiers[rarity]?.chance > 0)
-      .map(rarity => `${rarityLabels[rarity] || rarity}: ${localSignalSearch.tiers[rarity].chance}%`);
+    const probabilityRows = economy.LOCAL_SIGNAL_RARITIES.map(rarity => {
+      const chance = Number(localSignalSearch.tiers?.[rarity]?.chance) || 0;
+      return `<li><span class="signal-rarity-dot rarity-${rarity}" aria-hidden="true"></span><strong>${escapeHtml(rarityLabels[rarity] || rarity)}</strong><span>${chance}%</span></li>`;
+    }).join("");
     const guarantees = economy.LOCAL_SIGNAL_RARITIES
       .filter(rarity => localSignalSearch.pullsUntilGuarantee?.[rarity] !== null &&
         localSignalSearch.pullsUntilGuarantee?.[rarity] !== undefined)
-      .map(rarity => `${rarityLabels[rarity] || rarity} garantido em até ${localSignalSearch.pullsUntilGuarantee[rarity]} busca(s)`);
+      .map(rarity => {
+        const remaining = localSignalSearch.pullsUntilGuarantee[rarity];
+        return `${rarityLabels[rarity] || rarity} garantido ${remaining === 0 ? "na próxima busca" : `em até ${remaining} ${remaining === 1 ? "busca" : "buscas"}`}`;
+      });
     const detail = localSignalSearch.enabled
-      ? [
-        `Chances: ${activeTiers.join(" · ") || "nenhum prêmio configurado"}.`,
-        guarantees.length ? `Garantias: ${guarantees.join(" · ")}.` : "Sem garantias por raridade configuradas."
-      ].join(" ")
+      ? "Confira as chances por raridade e os prêmios configurados pela comunidade."
       : "A Busca Local ainda não foi ativada pelos administradores deste grupo ou servidor.";
+    const oddsMarkup = `<section class="signal-odds-card" aria-label="Probabilidades e garantias">
+      <h3>✦ Probabilidades &amp; Garantias</h3>
+      <ul class="signal-probability-list">${probabilityRows}</ul>
+      <div class="signal-guarantees"><strong>Garantias</strong><span>${guarantees.length ? guarantees.map(escapeHtml).join(" · ") : "Nenhuma garantia configurada"}</span></div>
+    </section>`;
     const availableRewards = localRewards.filter(reward => !reward.unavailable);
     const prizeList = localSignalSearch.enabled
-      ? `<div class="signal-prize-grid">${availableRewards.map(rewardButton).join("") || '<p class="signal-featured-empty">Nenhum prêmio disponível no momento.</p>'}</div>`
+      ? renderPrizeGroups(availableRewards)
       : `<p class="signal-featured-empty">Peça a um administrador para configurar e ativar esta busca.</p>`;
     const price = Number(localSignalSearch.price) || 0;
-    return `<article class="signal-level-card" data-signal-level-card="local" hidden>
+    return `<article class="signal-level-card" id="signalLocalCard" data-signal-level-card="local" hidden>
       <header><div><span class="signal-level-kicker">NÍVEL LOCAL</span><h2>Busca Local</h2></div><span class="signal-level-emblem" aria-hidden="true">✦</span></header>
-      <p>${escapeHtml(detail)}</p><div class="signal-level-cost"><span>Por busca</span><strong>${currency(price)}</strong><span>Busca x10</span><strong>${currency(price * 10)}</strong></div>
+      <p>${escapeHtml(detail)}</p>${oddsMarkup}<div class="signal-level-cost"><span>Por busca</span><strong>${currency(price)}</strong><span>Busca x10</span><strong>${currency(price * 10)}</strong></div>
       <div class="signal-search-buttons"><button type="button" data-signal-level="local" data-signal-quantity="1"${data.economyEnabled && localSignalSearch.enabled ? "" : " disabled"}>Buscar x1</button><button type="button" data-signal-level="local" data-signal-quantity="10"${data.economyEnabled && localSignalSearch.enabled ? "" : " disabled"}>Buscar x10</button></div>
       <details class="signal-prizes-details"><summary>Ver prêmios disponíveis</summary>${prizeList}</details>
     </article>`;
@@ -4433,19 +4689,162 @@ function renderSignalSearch(data) {
     .signal-featured-empty{grid-column:1/-1;margin:0;padding:14px;border:1px dashed #ffffff2b;border-radius:12px;color:#aab3c8;font-size:12px}
     .signal-prize-rarity{margin-top:16px}
     .signal-prize-rarity h3{margin:0;color:#d8c6ff;font-size:13px}
+    .signal-page{width:min(1120px,100%)}
+    .signal-topbar{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:12px;padding:12px 15px;border:1px solid #ffffff12;border-radius:18px;background:#111724e8;box-shadow:0 16px 45px #06091366;backdrop-filter:blur(16px)}
+    .signal-topbar>a,.signal-refresh{display:grid;width:36px;height:36px;place-items:center;border:1px solid #ffffff12;border-radius:11px;background:#ffffff08;color:#d5c9ff;font:inherit;font-size:18px;text-decoration:none}
+    .signal-topbar-copy{text-align:center}.signal-topbar-copy strong,.signal-topbar-copy small{display:block}.signal-topbar-copy strong{font-size:15px}.signal-topbar-copy small{margin-top:3px;color:#8290aa;font-size:10px}
+    .signal-walletbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:14px 0 0;padding:11px 14px;border:1px solid #ffffff12;border-radius:14px;background:#111724cc}
+    .signal-walletbar span{display:flex;align-items:center;gap:7px;color:#aab5ca;font-size:11px}.signal-walletbar strong{color:#f5f7fb;font-size:12px}.signal-walletbar .wallet{color:#72e7b0}.signal-walletbar .monochrome{color:#c6bdff}
+    .signal-store-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:10px;border-bottom:1px solid #ffffff12}
+    .signal-store-nav a{display:flex;align-items:center;justify-content:center;gap:7px;min-height:48px;padding:8px 5px;border-bottom:2px solid transparent;color:#8290aa;font-size:11px;font-weight:800;text-decoration:none}
+    .signal-store-nav a.active{border-bottom-color:#58d6a3;color:#9cf0cf}.signal-store-nav a:hover{color:#dce2f3}
+    @media(max-width:480px){.signal-topbar-copy strong{font-size:13px}.signal-walletbar{padding:10px}.signal-store-nav a{font-size:10px}}
+  </style><style>
+    body{padding:18px;background:radial-gradient(ellipse at 50% -18%,#3b2864 0,#111626 39%,#080b12 78%)}
+    .signal-page{width:min(1120px,100%);padding-bottom:30px}
+    .signal-topbar{position:sticky;top:8px;z-index:5;padding:9px 13px;border-color:#ffffff18;border-radius:14px;background:#0d1218ed}
+    .signal-topbar>a,.signal-refresh{width:34px;height:34px;border-radius:10px}
+    .signal-topbar-copy{text-align:left}
+    .signal-topbar-copy strong{font-size:14px}
+    .signal-topbar-copy small{max-width:70vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .signal-walletbar{justify-content:flex-start;min-height:36px;margin-top:8px;padding:8px 12px;border:0;border-radius:0;background:#211b0d;color:#d4bd7a}
+    .signal-walletbar span{color:#d4bd7a}
+    .signal-walletbar strong{color:#fff3c2}
+    .signal-store-nav{position:sticky;top:60px;z-index:4;margin:0 0 15px;background:#090e13}
+    .signal-store-nav a{min-height:46px;color:#8da0a8}
+    .signal-store-nav a.active{border-bottom-color:#55d9e8;color:#55d9e8}
+    .signal-hero{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;column-gap:13px;margin:12px 0;padding:16px;border:1px solid #9163d455;border-radius:15px;background:linear-gradient(120deg,#171c2b,#141a2a 64%,#1c1730);box-shadow:none}
+    .signal-hero:before{display:grid;width:44px;height:44px;grid-row:span 2;place-items:center;border:1px solid #dc9a3e55;border-radius:50%;background:#db8b201c;color:#f6aa39;content:"✥";font-size:22px}
+    .signal-hero:after{display:none}
+    .signal-hero .signal-eyebrow{display:none}
+    .signal-hero h1{margin:0;font-size:18px}
+    .signal-hero>p{max-width:none;margin:3px 0 0;color:#9daac0;font-size:11px;line-height:1.5}
+    .signal-hero .signal-balance,.signal-hero .signal-featured{display:none}
+    .signal-section-title{margin:16px 0 8px}
+    .signal-section-title h2{font-size:17px}
+    .signal-section-title p{font-size:11px;line-height:1.5}
+    .signal-monochrome-card{display:flex;align-items:center;gap:12px;margin:10px 0 14px;padding:12px;border:1px solid #804ad877;border-radius:14px;background:linear-gradient(110deg,#241748,#17162c 75%);box-shadow:0 10px 28px #0003}
+    .signal-monochrome-icon{display:grid;width:38px;height:38px;flex:none;place-items:center;border-radius:50%;background:#a84bff24;color:#c47cff;font-size:21px}
+    .signal-monochrome-copy{min-width:0;flex:1}
+    .signal-monochrome-copy strong,.signal-monochrome-copy small{display:block}
+    .signal-monochrome-copy strong{font-size:13px}
+    .signal-monochrome-copy small{margin-top:4px;color:#ac92d8;font-size:10px;line-height:1.45}
+    .signal-monochrome-unit{flex:none;color:#b9a2ff;text-align:right;font-size:10px}
+    .signal-monochrome-unit strong{display:block;color:#d5c3ff;font-size:12px}
+    .signal-level-picker{grid-template-columns:repeat(2,minmax(0,1fr));gap:0;margin:0 0 11px;padding:4px;border:1px solid #ffffff14;border-radius:12px;background:#0c111b}
+    .signal-level-tab{min-width:0;min-height:42px;padding:8px 10px;border:1px solid transparent;border-radius:9px;background:transparent;color:#9da8bd;text-align:center;font-size:12px}
+    .signal-level-tab span{float:none;display:block;margin-top:3px;color:#a9b5ca;font-size:10px}
+    .signal-level-tab span span{display:inline;margin:0;color:inherit;font-size:inherit}
+    .signal-level-tab[aria-selected=true]{border-color:#a66aff66;background:linear-gradient(120deg,#8c50d54a,#633b9c33);color:#fff;box-shadow:inset 0 0 18px #9a5be51c}
+    .signal-featured-panels{margin:0 0 10px}
+    .signal-featured-panel[hidden]{display:none}
+    .signal-featured-panel .signal-featured{display:grid;grid-template-columns:minmax(0,1fr);margin:0}
+    .signal-featured-panel .signal-featured-card{padding:9px 11px;border-color:#ffffff17;border-radius:11px;background:#111827;color:#e8eaf2}
+    .signal-featured-panel .signal-featured-card:hover{transform:none;border-color:#9c70d8}
+    .signal-featured-panel .signal-featured-card .signal-reward-art{width:42px;height:38px}
+    .signal-featured-panel .signal-featured-card strong{font-size:11px}
+    .signal-featured-panel .signal-featured-card small{font-size:9px}
+    .signal-featured-empty{padding:10px}
+    .signal-level-card{display:grid;grid-template-columns:minmax(0,1fr) minmax(220px,.65fr);gap:0 18px;padding:16px;border-color:#8251bd99;border-radius:15px;background:linear-gradient(145deg,#151b2a,#111827 70%);box-shadow:0 14px 35px #0003}
+    .signal-level-card>header,.signal-level-card>p,.signal-level-card>.signal-odds-card,.signal-level-card>.signal-prizes-details{grid-column:1/-1}
+    .signal-level-card>header{align-items:flex-start}
+    .signal-level-card h2{font-size:16px}
+    .signal-level-kicker{font-size:9px}
+    .signal-level-emblem{width:34px;height:34px;border-radius:11px;font-size:20px}
+    .signal-level-card>p{margin:9px 0 4px;color:#9ca9bf;font-size:11px;line-height:1.55}
+    .signal-level-cost{align-self:center;grid-template-columns:1fr auto;margin:8px 0;padding:10px;border:0;border-radius:9px;background:#0b1220;font-size:10px}
+    .signal-level-cost strong{font-size:11px}
+    .signal-search-buttons{align-self:center;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+    .signal-search-buttons button{min-width:0;min-height:40px;padding:8px 6px;border:1px solid #bb75ff99;border-radius:9px;background:linear-gradient(120deg,#a84cff,#8a35d6);font-size:11px;box-shadow:none}
+    .signal-search-buttons button+button{background:linear-gradient(120deg,#8d42d7,#7134ae)}
+    .signal-prizes-details{margin-top:11px}
+    .signal-prizes-details summary{padding:11px 0 3px;font-size:11px}
+    .signal-odds-card{margin:8px 0 5px;padding:12px;border:1px solid #ffffff19;border-radius:11px;background:#0d1421}
+    .signal-odds-card>h3{margin:0 0 10px;color:#c5b6e9;font-size:11px;font-weight:800}
+    .signal-probability-list{display:grid;gap:7px;margin:0;padding:0;list-style:none}
+    .signal-probability-list li{display:flex;align-items:center;gap:8px;min-height:20px;color:#9daac0;font-size:10px}
+    .signal-probability-list li strong{color:#e5e9f2;font-size:10px;font-weight:650}
+    .signal-probability-list li>span:last-child{margin-left:auto;font-variant-numeric:tabular-nums}
+    .signal-rarity-dot{display:inline-block;width:8px;height:8px;flex:none;border-radius:50%;background:#a6afc0}
+    .signal-rarity-dot.rarity-comum{background:#9da8b9}
+    .signal-rarity-dot.rarity-incomum{background:#39d98a}
+    .signal-rarity-dot.rarity-raro{background:#55a5ff}
+    .signal-rarity-dot.rarity-epico{background:#b553f4}
+    .signal-rarity-dot.rarity-lendario{background:#ffbf36}
+    .signal-guarantees{display:grid;gap:5px;margin-top:10px;padding-top:9px;border-top:1px solid #ffffff12;color:#929db2;font-size:10px;line-height:1.45}
+    .signal-guarantees strong{color:#c6b5ec;font-size:10px}
+    .signal-prize-rarity{margin:11px 0 0;padding:10px;border:1px solid #ffffff12;border-radius:11px;background:#0d1421}
+    .signal-prize-rarity>header{display:flex;align-items:center;gap:7px}
+    .signal-prize-rarity>header h3{margin:0;color:#d9deeb;font-size:11px;font-weight:750}
+    .signal-prize-rarity>header small{margin-left:auto;color:#8591a7;font-size:9px}
+    .signal-prize-grid{grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:7px;margin-top:9px}
+    .signal-prize-card{gap:8px;padding:8px;border-color:#ffffff14;border-radius:9px;background:#141c2b}
+    .signal-prize-card .signal-reward-art{width:42px;height:38px;border-radius:8px;font-size:19px}
+    .signal-prize-info strong{font-size:10px}
+    .signal-prize-info small{font-size:9px}
+    .signal-prize-open{font-size:9px}
+    .signal-wallet{margin:8px 0;padding:9px 11px;border-radius:9px;font-size:11px}
+    .signal-feedback{font-size:11px}
+    .signal-return{font-size:11px}
+    @media(min-width:850px){
+      body{padding:24px}
+      .signal-topbar{top:12px}
+      .signal-store-nav{top:68px}
+      .signal-hero{margin:18px 0;padding:19px}
+      .signal-hero:before{width:52px;height:52px;font-size:25px}
+      .signal-hero h1{font-size:21px}
+      .signal-hero>p{font-size:12px}
+      .signal-monochrome-card{padding:14px 16px}
+      .signal-level-card{grid-template-columns:minmax(0,1fr) minmax(300px,.8fr);padding:22px}
+      .signal-level-card>p{font-size:12px}
+      .signal-featured-panel .signal-featured{grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+      .signal-prize-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+    }
+    @media(max-width:600px){
+      body{padding:8px 10px 18px}
+      .signal-topbar{top:4px}
+      .signal-store-nav{top:52px}
+      .signal-store-nav a{gap:4px;min-height:48px;padding:7px 2px;font-size:10px}
+      .signal-hero{margin:10px 0;padding:12px}
+      .signal-hero:before{width:36px;height:36px;font-size:18px}
+      .signal-hero h1{font-size:15px}
+      .signal-hero>p{font-size:10px}
+      .signal-section-title{margin:13px 0 7px}
+      .signal-monochrome-card{gap:9px;padding:10px}
+      .signal-monochrome-icon{width:33px;height:33px;font-size:18px}
+      .signal-monochrome-copy strong{font-size:11px}
+      .signal-monochrome-copy small{font-size:9px}
+      .signal-monochrome-unit{font-size:9px}
+      .signal-monochrome-unit strong{font-size:11px}
+      .signal-level-tab{font-size:11px}
+      .signal-level-card{grid-template-columns:1fr;gap:0;padding:12px}
+      .signal-level-card>header,.signal-level-card>p,.signal-level-card>.signal-prizes-details{grid-column:1}
+      .signal-level-card>p{margin:8px 0 3px}
+      .signal-level-cost{margin:7px 0}
+      .signal-search-buttons{grid-template-columns:repeat(2,minmax(0,1fr))}
+      .signal-prize-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+      .signal-wallet{font-size:10px}
+      .signal-results{grid-template-columns:repeat(2,minmax(0,1fr))}
+    }
+    @media(max-width:380px){.signal-prize-grid{grid-template-columns:1fr}}
   </style></head><body><main class="signal-page">
-    <nav class="signal-topbar"><a href="${profileLink}">← Painel local</a><span>${escapeHtml(data.groupName)} · ${escapeHtml(data.platform)}</span></nav>
-    <header class="signal-hero"><span class="signal-eyebrow">TRANSMISSÃO DE SINAIS</span><h1>Busca de Sinais</h1><p>Escolha um nível, faça uma busca x1 ou x10 e revele os prêmios disponíveis.</p>
-      <div class="signal-balance"><span>Carteira: <strong id="signalWalletBalance">${currency(data.account.balance)}</strong></span><span>Monocromos: <strong id="signalMonochromes">${Number(data.signalSearch?.monochromes) || Number(data.account.monochromes) || 0}</strong></span><span>Garantias independentes por nível</span></div>
-      <div class="signal-featured" aria-label="Prêmios em destaque">
-        ${specializedFeaturedMarkup}${localFeaturedMarkup}
-      </div>
-    </header>
-    <header class="signal-section-title"><h2>Escolha sua busca</h2><p>🎟️ Monocromos reduzem o custo da Busca Especializada. A Busca Local é paga em SatCoins; o cofre não é utilizado.</p></header>
-    <div class="signal-wallet">Saldo disponível para esta busca: <strong id="signalAvailableBalance">${currency(data.account.balance)}</strong></div>
+    <nav class="signal-topbar"><a href="${profileLink}" aria-label="Voltar ao painel de membro">←</a><div class="signal-topbar-copy"><strong>Lojas &amp; Sinais</strong><small>Busca de Sinais · ${escapeHtml(data.groupName)}</small></div><button class="signal-refresh" type="button" aria-label="Atualizar página" onclick="location.reload()">↻</button></nav>
+    <div class="signal-walletbar" aria-label="Saldo da carteira"><span class="wallet">▣ Carteira <strong id="signalTopBalance"><span id="signalWalletBalance">${currency(data.account.balance)}</span></strong></span></div>
+    <nav class="signal-store-nav" aria-label="Navegação das lojas"><a href="/mercado-local?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">▦ Mercado</a><a href="/tarefas-economia?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">⌁ Loja &amp; tarefas</a><a href="/loja-cosmeticos?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">◉ Cosméticos</a><a class="active" href="/busca-sinais?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">✦ Sinais</a></nav>
+    <header class="signal-hero"><span class="signal-eyebrow">TRANSMISSÃO DE SINAIS</span><h1>Busca de Sinais</h1><p>Prêmios e vantagens disponíveis para o seu usuário. Escolha um tipo de busca para conferir os prêmios e começar.</p></header>
+    <section class="signal-monochrome-card" aria-label="Saldo de Monocromos">
+      <span class="signal-monochrome-icon" aria-hidden="true">✦</span>
+      <span class="signal-monochrome-copy">Monocromos: <strong id="signalMonochromes">${signalMonochromes}</strong><small>1 Monocromo = 1 Busca Especializada. Usados primeiro nas buscas x10.</small></span>
+      <span class="signal-monochrome-unit"><strong>${currency(economy.SIGNAL_SEARCH_LEVELS.especializada.price)}</strong>por busca</span>
+    </section>
+    <header class="signal-section-title"><h2>Escolha sua busca</h2><p>Alterne entre os prêmios configurados pela comunidade e as recompensas exclusivas.</p></header>
     <div class="signal-level-picker" role="tablist" aria-label="Nível da busca">
-      <button class="signal-level-tab" type="button" role="tab" aria-selected="true" data-signal-level-tab="especializada">Busca Especializada <span data-signal-cost="especializada:1">${currency(economy.SIGNAL_SEARCH_LEVELS.especializada.price * (1 - Math.min(signalMonochromes, 1)))}</span></button>
-      <button class="signal-level-tab" type="button" role="tab" aria-selected="false" data-signal-level-tab="local">Busca Local <span>${currency(localSignalSearch.price)}</span></button>
+      <button class="signal-level-tab" id="signalSpecializedTab" type="button" role="tab" aria-selected="true" aria-controls="signalEspecializadaCard" data-signal-level-tab="especializada">✦ Busca Especializada <span>Exclusiva · <span data-signal-cost="especializada:1">${currency(economy.SIGNAL_SEARCH_LEVELS.especializada.price * (1 - Math.min(signalMonochromes, 1)))}</span></span></button>
+      <button class="signal-level-tab" id="signalLocalTab" type="button" role="tab" aria-selected="false" aria-controls="signalLocalCard" data-signal-level-tab="local">▣ Busca Local <span>Prêmios da comunidade</span></button>
+    </div>
+    <div class="signal-featured-panels" aria-label="Prêmio em destaque">
+      <div class="signal-featured-panel" data-signal-featured-panel="especializada">${specializedFeaturedMarkup}</div>
+      <div class="signal-featured-panel" data-signal-featured-panel="local" hidden>${localFeaturedMarkup}</div>
     </div>
     ${allLevelCards}
     ${data.economyEnabled ? "" : `<p class="signal-feedback error">A economia está desativada neste grupo ou servidor; as buscas ficam indisponíveis.</p>`}
@@ -4602,7 +5001,7 @@ function renderSignalSearch(data) {
       if(!response.ok)throw new Error(result.error||"Não foi possível fazer esta busca.");
       if(result.monochromes!==undefined)document.getElementById("signalMonochromes").textContent=String(result.monochromes);
       updateSignalCosts();
-      if(result.balance!==undefined){document.getElementById("signalWalletBalance").textContent=result.balance;document.getElementById("signalAvailableBalance").textContent=result.balance}
+      if(result.balance!==undefined)document.getElementById("signalWalletBalance").textContent=result.balance;
       return result;
     }
     function showSignalError(message){
@@ -4685,6 +5084,7 @@ function renderSignalSearch(data) {
     document.querySelectorAll("[data-signal-level-tab]").forEach(button=>button.addEventListener("click",()=>{
       document.querySelectorAll("[data-signal-level-tab]").forEach(tab=>tab.setAttribute("aria-selected",String(tab===button)));
       document.querySelectorAll("[data-signal-level-card]").forEach(card=>card.hidden=card.dataset.signalLevelCard!==button.dataset.signalLevelTab);
+      document.querySelectorAll("[data-signal-featured-panel]").forEach(panel=>panel.hidden=panel.dataset.signalFeaturedPanel!==button.dataset.signalLevelTab);
     }));
     async function playSignalAudio(type){
       const audio=document.getElementById(type==="epic"?"epicSignalAudio":"normalSignalAudio");
@@ -4809,7 +5209,6 @@ function renderSignalSearch(data) {
       try{
         const result=await submitSignalSearch(level,quantity);
         document.getElementById("signalWalletBalance").textContent=result.balance;
-        document.getElementById("signalAvailableBalance").textContent=result.balance;
         const uniqueSpecials=new Map();
         if(quantity===10){
           result.rewards.filter(reward=>(reward.rarity==="epico"||reward.rarity==="lendario")&&reward.isNew).forEach(reward=>{
@@ -4885,6 +5284,22 @@ function renderCosmeticsStore(data) {
   const ownedOutlines = data.cosmetics.ownedOutlines || [];
   const ownedCircles = data.cosmetics.ownedCircles || [];
   const ownedEffects = data.cosmetics.ownedEffects || [];
+  const currentBackground = backgrounds[data.cosmetics.background];
+  const currentOutline = economy.PROFILE_OUTLINES[data.cosmetics.outline];
+  const currentCircle = economy.PROFILE_CIRCLES[data.cosmetics.circle];
+  const currentEffect = economy.PROFILE_EFFECTS[data.cosmetics.effect];
+  const liveBackgroundStyle = currentBackground
+    ? `linear-gradient(145deg,${currentBackground.stops[0]},${currentBackground.stops[1]} 55%,${currentBackground.stops[2]})`
+    : "linear-gradient(145deg,#17364a,#18324a 55%,#31234d)";
+  const liveProfileCard = `<section class="live-profile-card" id="liveProfileCard" style="background:${liveBackgroundStyle};--live-outline:${currentOutline?.color || "#58d6a3"}">
+      <div class="live-profile-heading"><span class="live-profile-avatar" id="liveProfileAvatar" aria-hidden="true">U</span><div><small>Cosméticos aplicados</small><strong>${escapeHtml(data.userName)}</strong><p>${escapeHtml(data.groupName)}</p></div></div>
+      <div class="live-profile-items">
+        <span id="liveBackgroundLabel">Fundo: ${escapeHtml(currentBackground?.label || "Original")}</span>
+        <span id="liveOutlineLabel">Borda: ${escapeHtml(currentOutline?.label || "Padrão")}</span>
+        <span id="liveCircleLabel">Círculo: ${escapeHtml(currentCircle?.label || "Nenhum")}</span>
+        <span id="liveEffectLabel">Efeito: ${escapeHtml(currentEffect?.label || "Nenhum")}</span>
+      </div>
+    </section>`;
   const groups = new Map();
   for (const [key, background] of Object.entries(backgrounds)) {
     if (!groups.has(background.rarity)) groups.set(background.rarity, []);
@@ -4898,7 +5313,7 @@ function renderCosmeticsStore(data) {
         const active = data.cosmetics.background === background.key;
         return `<article class="color-card${active ? " active" : ""}" data-color-card="${escapeHtml(background.key)}">
           <div class="color-swatch${background.rainbow ? " rainbow-background" : ""}" aria-hidden="true" style="${background.rainbow ? "background-image:linear-gradient(110deg,#ff1744,#ff9100,#ffea00,#00e676,#00b0ff,#651fff,#ff1744);background-size:300% 300%" : `background:linear-gradient(145deg,${background.stops[0]},${background.stops[1]} 55%,${background.stops[2]})`}"></div>
-          <div class="color-card-info"><div><h3>${escapeHtml(background.label)}</h3><p>ID ${background.id} · ${active ? "Em uso" : owned ? "Comprado" : `Preço: ${economy.formatMoney(economy.getProfileBackgroundPrice(background.key))}`}</p></div><button class="color-action" type="button" data-preview-color="${escapeHtml(background.key)}">Mostrar prévia</button></div>
+          <div class="color-card-info"><div><h3>${escapeHtml(background.label)}</h3><p>${active ? "Em uso" : owned ? "Comprado" : `Raro · ${economy.formatMoney(economy.getProfileBackgroundPrice(background.key))}`}</p></div><button class="color-action" type="button" data-preview-color="${escapeHtml(background.key)}" ${active ? "disabled" : ""}>${active ? "Em uso" : owned ? "Equipar" : "Comprar"}</button></div>
         </article>`;
       }).join("")}</div>
     </section>`).join("");
@@ -4921,7 +5336,7 @@ function renderCosmeticsStore(data) {
           : "";
         return `<article class="color-card${active ? " active" : ""}" data-outline-card="${escapeHtml(outline.key)}">
           <div class="color-swatch outline-swatch${outline.frozen ? " frozen-outline-swatch" : ""}" aria-hidden="true" style="height:86px;padding:16px;background:#111827;--frost-color:${outline.color}"><div class="outline-sample${outline.rainbow ? " rainbow-outline-sample" : ""}" style="height:54px;border:${outline.rainbow ? "6px solid transparent" : "4px solid " + outline.color};border-radius:14px${outline.rainbow ? ";background:linear-gradient(#111827,#111827) padding-box,linear-gradient(90deg,#ff1744,#ff9100,#ffea00,#00e676,#00b0ff,#651fff,#ff1744) border-box;background-size:100% 100%,300% 100%" : ""}"></div>${frostMarks}</div>
-          <div class="color-card-info"><div><h3>${escapeHtml(outline.label)}</h3><p>${active ? "Em uso" : owned ? "Comprado" : `ID ${outline.id} · ${escapeHtml(rarityLabels[outline.rarity] || outline.rarity)} · ${economy.formatMoney(price)}`}</p></div><button class="color-action" type="button" data-preview-outline="${escapeHtml(outline.key)}">Mostrar prévia</button></div>
+          <div class="color-card-info"><div><h3>${escapeHtml(outline.label)}</h3><p>${active ? "Em uso" : owned ? "Comprado" : `${escapeHtml(rarityLabels[outline.rarity] || outline.rarity)} · ${economy.formatMoney(price)}`}</p></div><button class="color-action" type="button" data-preview-outline="${escapeHtml(outline.key)}" ${active ? "disabled" : ""}>${active ? "Em uso" : owned ? "Equipar" : "Comprar"}</button></div>
         </article>`;
       }).join("")}</div>
     </section>`).join("");
@@ -4943,7 +5358,7 @@ function renderCosmeticsStore(data) {
           : "";
         return `<article class="color-card${active ? " active" : ""}" data-circle-card="${escapeHtml(circle.key)}">
           <div class="color-swatch circle-swatch${circle.frozen ? " frozen-circle-swatch" : ""}" aria-hidden="true" style="height:86px;padding:12px;background:#111827;display:grid;place-items:center;position:relative;--frost-color:${circle.color}"><div class="circle-sample${circle.rainbow ? " rainbow-outline-sample" : ""}${circle.saturn ? " saturn-circle-sample" : ""}" style="width:58px;height:58px;border:${circle.rainbow ? "5px solid transparent" : "4px solid " + circle.color};border-radius:50%${circle.rainbow ? ";background:linear-gradient(#111827,#111827) padding-box,linear-gradient(90deg,#ff1744,#ff9100,#ffea00,#00e676,#00b0ff,#651fff,#ff1744) border-box;background-size:100% 100%,300% 100%" : ""}"></div>${frostMarks}</div>
-          <div class="color-card-info"><div><h3>${escapeHtml(circle.label)}</h3><p>${active ? "Em uso" : owned ? "Comprado" : `ID ${circle.id} · ${escapeHtml(rarityLabels[circle.rarity] || circle.rarity)} · ${economy.formatMoney(price)}`}</p></div><button class="color-action" type="button" data-preview-circle="${escapeHtml(circle.key)}">Mostrar prévia</button></div>
+          <div class="color-card-info"><div><h3>${escapeHtml(circle.label)}</h3><p>${active ? "Em uso" : owned ? "Comprado" : `${escapeHtml(rarityLabels[circle.rarity] || circle.rarity)} · ${economy.formatMoney(price)}`}</p></div><button class="color-action" type="button" data-preview-circle="${escapeHtml(circle.key)}" ${active ? "disabled" : ""}>${active ? "Em uso" : owned ? "Equipar" : "Comprar"}</button></div>
         </article>`;
       }).join("")}</div>
     </section>`).join("");
@@ -4961,7 +5376,7 @@ function renderCosmeticsStore(data) {
         const price = economy.getProfileEffectPrice(effect.key);
         return `<article class="color-card${active ? " active" : ""}" data-effect-card="${escapeHtml(effect.key)}">
           <div class="color-swatch" aria-hidden="true" style="height:86px;display:grid;place-items:center;background:radial-gradient(circle,#253c55,#101722)"><span style="font-size:38px;color:#d9f4ff">❄</span></div>
-          <div class="color-card-info"><div><h3>${escapeHtml(effect.label)}</h3><p>${active ? "Em uso" : owned ? "Comprado" : `ID ${effect.id} · ${escapeHtml(rarityLabels[effect.rarity] || effect.rarity)} · ${economy.formatMoney(price)}`}</p></div><button class="color-action" type="button" data-preview-effect="${escapeHtml(effect.key)}">Mostrar prévia</button></div>
+          <div class="color-card-info"><div><h3>${escapeHtml(effect.label)}</h3><p>${active ? "Em uso" : owned ? "Comprado" : `${escapeHtml(rarityLabels[effect.rarity] || effect.rarity)} · ${economy.formatMoney(price)}`}</p></div><button class="color-action" type="button" data-preview-effect="${escapeHtml(effect.key)}" ${active ? "disabled" : ""}>${active ? "Em uso" : owned ? "Equipar" : "Comprar"}</button></div>
         </article>`;
       }).join("")}</div>
     </section>`).join("");
@@ -5033,11 +5448,45 @@ function renderCosmeticsStore(data) {
     .profile-frozen-preview{background-image:url("${profileSnowPattern(0.14)}")!important;background-size:90px 90px!important}
     @keyframes rainbow-cycle{to{background-position:100% 50%}}
     @media(prefers-reduced-motion:reduce){.rainbow-background,.rainbow-outline-sample,.rainbow-outline-preview,.signal-card.rainbow-outline .signal-card-face,.outline-art.rainbow-outline-art i{animation:none}}
+    .store-page{width:min(1120px,100%)}
+    .store-topbar{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:12px;padding:12px 15px;border:1px solid #ffffff12;border-radius:18px;background:#111724e8;box-shadow:0 16px 45px #06091366;backdrop-filter:blur(16px)}
+    .store-topbar>a,.store-refresh{display:grid;width:36px;height:36px;place-items:center;border:1px solid #ffffff12;border-radius:11px;background:#ffffff08;color:#d6b5ff;font:inherit;font-size:18px;text-decoration:none}
+    .store-topbar-copy{text-align:center}.store-topbar-copy strong,.store-topbar-copy small{display:block}.store-topbar-copy strong{font-size:15px}.store-topbar-copy small{margin-top:3px;color:#8290aa;font-size:10px}
+    .store-walletbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:14px 0 0;padding:11px 14px;border:1px solid #ffffff12;border-radius:14px;background:#111724cc}
+    .store-walletbar span{display:flex;align-items:center;gap:7px;color:#aab5ca;font-size:11px}.store-walletbar strong{color:#f5f7fb;font-size:12px}.store-walletbar .wallet{color:#72e7b0}.store-walletbar .monochrome{color:#c6bdff}
+    .store-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:10px;border-bottom:1px solid #ffffff12}
+    .store-nav a{display:flex;align-items:center;justify-content:center;gap:7px;min-height:48px;padding:8px 5px;border-bottom:2px solid transparent;color:#8290aa;font-size:11px;font-weight:800;text-decoration:none}
+    .store-nav a.active{border-bottom-color:#58d6a3;color:#9cf0cf}.store-nav a:hover{color:#dce2f3}
+    .store-hero{margin:18px 0;padding:25px;border:1px solid #f0a8c655;border-radius:20px;background:linear-gradient(120deg,#452b4a,#24263d 70%,#1b2435)}
+    .store-panel{border-color:#ffffff12;background:linear-gradient(145deg,#171d2b,#131925)}
+    .store-items{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+    .color-card{border-color:#ffffff12;background:#ffffff05}
+    .category-picker{border-color:#f0a8c655;background:#f0a8c610}
+    .live-profile-card{position:relative;overflow:hidden;margin:18px 0;padding:22px;border:2px solid var(--live-outline,#58d6a3);border-radius:20px;box-shadow:0 18px 50px #06091355}
+    .live-profile-card:after{content:"";position:absolute;width:220px;height:220px;right:-75px;top:-120px;border:1px solid #ffffff18;border-radius:50%;box-shadow:0 0 0 28px #ffffff08,0 0 0 58px #ffffff05}
+    .live-profile-heading{position:relative;z-index:1;display:flex;align-items:center;gap:13px}.live-profile-avatar{display:grid;width:58px;height:58px;flex:none;place-items:center;border:3px solid var(--live-outline,#58d6a3);border-radius:50%;background:#ffffff18;color:#fff;font-size:20px;font-weight:900}.live-profile-heading small,.live-profile-heading strong,.live-profile-heading p{display:block}.live-profile-heading small{color:#9cf0cf;font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}.live-profile-heading strong{margin-top:5px;font-size:18px}.live-profile-heading p{margin:4px 0 0;color:#c1c9df;font-size:11px}
+    .live-profile-items{position:relative;z-index:1;display:flex;flex-wrap:wrap;gap:7px;margin-top:15px}.live-profile-items span{padding:6px 9px;border:1px solid #ffffff18;border-radius:8px;background:#ffffff09;color:#dce2f3;font-size:10px;font-weight:700}
+    .cosmetic-category-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;margin:18px 0 14px;border:1px solid #ffffff12;border-radius:14px;background:#111724cc;overflow:hidden}
+    .cosmetic-category-nav button{min-height:46px;border:0;border-right:1px solid #ffffff12;border-radius:0;background:transparent;color:#8290aa;font:inherit;font-size:11px;font-weight:800;cursor:pointer}.cosmetic-category-nav button:last-child{border-right:0}.cosmetic-category-nav button.active{background:#8877ff18;color:#d8d2ff;box-shadow:inset 0 -2px #a99dff}
+    .category-catalog[hidden]{display:none}
+    .color-card{display:flex;align-items:center;gap:10px;padding:10px;border-radius:13px}
+    .color-swatch{width:44px;height:44px!important;flex:none;border:0!important;border-radius:12px}
+    .color-card-info{display:flex;width:100%;align-items:center;justify-content:space-between;gap:8px;padding:0}.color-card-info h3{font-size:13px}.color-card-info p{font-size:10px}
+    .color-action{min-height:34px;padding:7px 10px;font-size:11px}.color-action:disabled{opacity:.65;cursor:default}
+    @media(max-width:600px){body{padding:16px}.store-page{width:100%}.store-hero,.store-panel,.dialog-content{padding:18px}.store-items{grid-template-columns:1fr}.store-nav a{font-size:10px}.store-walletbar{padding:10px}.live-profile-card{padding:18px}.live-profile-items span{font-size:9px}.cosmetic-category-nav button{font-size:10px}.color-card-info h3{font-size:12px}}
   </style></head><body><main class="store-page">
-    <nav class="store-topbar"><a href="${profileLink}">← Voltar ao perfil</a><span>Loja de cosméticos · ${escapeHtml(data.groupName)}</span></nav>
+    <nav class="store-topbar"><a href="${profileLink}" aria-label="Voltar ao painel de membro">←</a><div class="store-topbar-copy"><strong>Lojas &amp; Sinais</strong><small>Loja de cosméticos · ${escapeHtml(data.groupName)}</small></div><button class="store-refresh" type="button" aria-label="Atualizar página" onclick="location.reload()">↻</button></nav>
+    <div class="store-walletbar" aria-label="Saldo e Monocromos"><span class="wallet">▣ Carteira <strong id="storeTopBalance">${pageContext.balance}</strong></span><span class="monochrome">◉ Monocromos <strong>${Number(data.account?.monochromes) || 0}</strong></span></div>
+    <nav class="store-nav" aria-label="Navegação das lojas"><a href="/mercado-local?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">▦ Mercado</a><a href="/tarefas-economia?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">⌁ Loja &amp; tarefas</a><a class="active" href="/loja-cosmeticos?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">◉ Cosméticos</a><a href="/busca-sinais?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">✦ Sinais</a></nav>
     <header class="store-hero"><h1>🎨 Loja de cosméticos</h1><p>Personalize os fundos, outlines, círculos e efeitos do perfil. Cosméticos comprados podem ser trocados sem custo.</p></header>
-    <section id="cosmeticCategories" class="store-panel"><h2>Categorias de cosméticos</h2><button id="showBackgrounds" class="category-picker" type="button"><span><strong>Fundos</strong><small>Confira os fundos disponíveis e suas categorias de raridade</small></span><span aria-hidden="true">→</span></button><button id="showOutlines" class="category-picker" type="button"><span><strong>Outlines</strong><small>Personalize as linhas dos cartões de perfil</small></span><span aria-hidden="true">→</span></button><button id="showCircles" class="category-picker" type="button"><span><strong>Círculos de perfil</strong><small>Contornos opcionais para as fotos de perfil</small></span><span aria-hidden="true">→</span></button><button id="showEffects" class="category-picker" type="button"><span><strong>Efeitos de perfil</strong><small>Sobreposições visuais exibidas junto ao perfil</small></span><span aria-hidden="true">→</span></button></section>
-    <div id="backgroundCatalog" class="category-catalog" hidden><section class="store-panel"><button id="backToCategories" class="reset-button" type="button">← Categorias de cosméticos</button></section>${categories}
+    ${liveProfileCard}
+    <nav id="cosmeticCategories" class="cosmetic-category-nav" aria-label="Categorias de cosméticos">
+      <button id="showBackgrounds" class="active" type="button" data-cosmetic-tab="background" aria-pressed="true">Fundos</button>
+      <button id="showOutlines" type="button" data-cosmetic-tab="outline" aria-pressed="false">Outlines</button>
+      <button id="showCircles" type="button" data-cosmetic-tab="circle" aria-pressed="false">Círculos</button>
+      <button id="showEffects" type="button" data-cosmetic-tab="effect" aria-pressed="false">Efeitos</button>
+    </nav>
+    <div id="backgroundCatalog" class="category-catalog">${categories}
       <section class="store-panel"><div class="store-balance"><span>Seu saldo local</span><strong id="storeBalance">${pageContext.balance}</strong></div><button id="resetBackground" class="reset-button" type="button">Restaurar fundo original</button><p id="storeFeedback" class="store-feedback" role="status" aria-live="polite"></p></section>
     </div>
     <div id="outlineCatalog" class="category-catalog" hidden><section class="store-panel"><button id="backFromOutlines" class="reset-button" type="button">← Categorias de cosméticos</button><header class="category-heading"><div><h2>Linha das bolhas (outline)</h2><p class="store-muted">Outlines organizadas por raridade; o modo padrão acompanha a cor do fundo.</p></div></header></section>${outlineCategories}<section class="store-panel"><div class="store-balance"><span>Seu saldo local</span><strong id="outlineStoreBalance">${pageContext.balance}</strong></div><button id="resetOutline" class="reset-button" type="button">Usar outline padrão</button><p id="outlineFeedback" class="store-feedback" role="status" aria-live="polite"></p></section></div>
@@ -5060,19 +5509,44 @@ function renderCosmeticsStore(data) {
     const frostPreviewStyles=document.createElement("style");
     frostPreviewStyles.textContent=".preview-profile{position:relative;overflow:visible}.preview-profile.profile-outline-preview{border:3px solid var(--preview-outline);box-shadow:0 0 0 1px var(--preview-outline)}.preview-profile.rainbow-outline-preview{border:5px solid #f5fcff;box-shadow:0 0 0 2px #f0a8c6}.preview-profile.frozen-outline-preview{border:3px double #f5fcff;outline:2px solid var(--preview-outline);box-shadow:0 0 0 3px var(--preview-outline),0 0 18px var(--preview-outline),inset 0 0 14px #c9f2ff66}.preview-frost-marks{position:absolute;inset:0;z-index:2;pointer-events:none}.preview-frost-mark{position:absolute;color:#f5fcff;font-size:12px;line-height:1;text-shadow:0 0 6px #fff,0 0 12px var(--preview-outline)}.preview-frost-top-left{left:8px;top:-7px}.preview-frost-top-center{left:50%;top:-7px;transform:translateX(-50%)}.preview-frost-top-right{right:8px;top:-7px}.preview-frost-right-mid{right:-7px;top:50%;transform:translateY(-50%)}.preview-frost-bottom-right{right:8px;bottom:-7px}.preview-frost-bottom-center{left:50%;bottom:-7px;transform:translateX(-50%)}.preview-frost-bottom-left{left:8px;bottom:-7px}.preview-frost-left-mid{left:-7px;top:50%;transform:translateY(-50%)}.preview-profile>*{position:relative;z-index:1}.preview-profile>.preview-frost-marks{position:absolute;z-index:2}.preview-avatar{position:relative;isolation:isolate;overflow:visible}.preview-avatar>span{position:relative;z-index:1}.preview-avatar.saturn-circle-preview>span{position:absolute;inset:0;display:grid;place-items:center;border-radius:50%;background:#171c2a;z-index:3}.preview-avatar.saturn-circle-preview:before,.preview-avatar.saturn-circle-preview:after{content:'';position:absolute;z-index:0;left:50%;top:50%;width:176%;height:56%;border:2px solid #a66b2b;border-radius:50%;transform:translate(-50%,-50%) rotate(-25deg);pointer-events:none}.preview-avatar.saturn-circle-preview:after{z-index:2;width:122%;height:42%;border-color:#f4d889;clip-path:inset(48% -15% -15% -15%);opacity:.88}.preview-avatar.frozen-circle-preview{position:relative;border:4px double #f5fcff!important;box-shadow:0 0 0 2px var(--preview-circle),0 0 18px var(--preview-circle),inset 0 0 10px #c9f2ff88}.preview-avatar.frozen-circle-preview:after{content:'❄';position:absolute;top:-3px;right:-2px;color:#f5fcff;font-size:13px;text-shadow:0 0 7px var(--preview-circle)}.preview-card.profile-frozen-preview{position:relative;isolation:isolate;overflow:hidden}.preview-card.profile-frozen-preview:after{content:'❄       ❄       ❄       ❄       ❄';position:absolute;inset:0;display:flex;align-items:center;justify-content:space-around;color:#f5fcff;font-size:23px;opacity:.1;text-shadow:0 0 8px #c9f2ff;pointer-events:none;z-index:0}.preview-card>*{position:relative;z-index:1}";
     document.head.appendChild(frostPreviewStyles);
-    document.getElementById("showBackgrounds").addEventListener("click",()=>{document.getElementById("cosmeticCategories").hidden=true;document.getElementById("backgroundCatalog").hidden=false});
-    document.getElementById("backToCategories").addEventListener("click",()=>{document.getElementById("backgroundCatalog").hidden=true;document.getElementById("cosmeticCategories").hidden=false});
-    document.getElementById("showOutlines").addEventListener("click",()=>{document.getElementById("cosmeticCategories").hidden=true;document.getElementById("outlineCatalog").hidden=false});
-    document.getElementById("backFromOutlines").addEventListener("click",()=>{document.getElementById("outlineCatalog").hidden=true;document.getElementById("cosmeticCategories").hidden=false});
-    document.getElementById("showCircles").addEventListener("click",()=>{document.getElementById("cosmeticCategories").hidden=true;document.getElementById("circleCatalog").hidden=false});
-    document.getElementById("backFromCircles").addEventListener("click",()=>{document.getElementById("circleCatalog").hidden=true;document.getElementById("cosmeticCategories").hidden=false});
-    document.getElementById("showEffects").addEventListener("click",()=>{document.getElementById("cosmeticCategories").hidden=true;document.getElementById("effectCatalog").hidden=false});
-    document.getElementById("backFromEffects").addEventListener("click",()=>{document.getElementById("effectCatalog").hidden=true;document.getElementById("cosmeticCategories").hidden=false});
+    const cosmeticCatalogs={background:"backgroundCatalog",outline:"outlineCatalog",circle:"circleCatalog",effect:"effectCatalog"};
+    function selectCosmeticCategory(type){
+      Object.entries(cosmeticCatalogs).forEach(([key,id])=>{document.getElementById(id).hidden=key!==type});
+      document.querySelectorAll("[data-cosmetic-tab]").forEach(button=>{
+        const active=button.dataset.cosmeticTab===type;
+        button.classList.toggle("active",active);
+        button.setAttribute("aria-pressed",String(active));
+      });
+    }
+    document.querySelectorAll("[data-cosmetic-tab]").forEach(button=>button.addEventListener("click",()=>selectCosmeticCategory(button.dataset.cosmeticTab)));
+    document.getElementById("backToCategories")?.addEventListener("click",()=>selectCosmeticCategory("background"));
+    document.getElementById("backFromOutlines")?.addEventListener("click",()=>selectCosmeticCategory("background"));
+    document.getElementById("backFromCircles")?.addEventListener("click",()=>selectCosmeticCategory("background"));
+    document.getElementById("backFromEffects")?.addEventListener("click",()=>selectCosmeticCategory("background"));
     function showFeedback(element,message,isError){element.textContent=message;element.classList.toggle("error",Boolean(isError))}
     function currentForType(type){return {background:appliedBackground,outline:appliedOutline,circle:appliedCircle,effect:appliedEffect}[type]}
     function ownedForType(type){return {background:storeContext.ownedBackgrounds,outline:storeContext.ownedOutlines,circle:storeContext.ownedCircles,effect:storeContext.ownedEffects}[type]}
     function itemsForType(type){return storeContext[type==="background"?"backgrounds":type==="outline"?"outlines":type==="circle"?"circles":"effects"]}
     function actionLabel(key,type=previewType){return currentForType(type)===key?"Em uso":ownedForType(type).includes(key)?"Equipar":"Comprar e equipar"}
+    function updateLiveProfile(){
+      const card=document.getElementById("liveProfileCard");
+      if(!card)return;
+      const background=storeContext.backgrounds[appliedBackground];
+      const outline=storeContext.outlines[appliedOutline];
+      const circle=storeContext.circles[appliedCircle];
+      const effect=storeContext.effects[appliedEffect];
+      card.style.background=background
+        ? "linear-gradient(145deg,"+background.stops[0]+","+background.stops[1]+" 55%,"+background.stops[2]+")"
+        : "linear-gradient(145deg,#17364a,#18324a 55%,#31234d)";
+      card.style.setProperty("--live-outline",outline?.color||"#58d6a3");
+      document.getElementById("liveBackgroundLabel").textContent="Fundo: "+(background?.label||"Original");
+      document.getElementById("liveOutlineLabel").textContent="Borda: "+(outline?.label||"Padrão");
+      document.getElementById("liveCircleLabel").textContent="Círculo: "+(circle?.label||"Nenhum");
+      document.getElementById("liveEffectLabel").textContent="Efeito: "+(effect?.label||"Nenhum");
+      const avatar=document.getElementById("liveProfileAvatar");
+      avatar.style.borderRadius=circle?"50%":"17px";
+      avatar.style.border=circle?"3px solid "+(circle.color||"#58d6a3"):"3px solid #58d6a3";
+    }
     function setPreviewOutline(outline){
       const element=document.getElementById("previewProfile");
       element.classList.toggle("profile-outline-preview",Boolean(outline));
@@ -5177,10 +5651,14 @@ function renderCosmeticsStore(data) {
         const key=card.dataset.colorCard,background=storeContext.backgrounds[key];
         const active=appliedBackground===key,owned=storeContext.ownedBackgrounds.includes(key);
         card.classList.toggle("active",active);
-        card.querySelector(".color-card-info p").textContent="ID "+background.id+" · "+(active?"Em uso":owned?"Comprado":"Preço: "+background.price);
+        card.querySelector(".color-card-info p").textContent=active?"Em uso":owned?"Comprado":(storeContext.rarityLabels[background.rarity]||background.rarity)+" · "+background.price;
+        const action=card.querySelector(".color-action");
+        action.textContent=active?"Em uso":owned?"Equipar":"Comprar";
+        action.disabled=active;
       });
       refreshOutlineCards();
       refreshCircleCards();refreshEffectCards();
+      updateLiveProfile();
       if(previewKey){const action=document.getElementById("previewAction");action.textContent=actionLabel(previewKey);action.disabled=currentForType(previewType)===previewKey;}
     }
     function refreshOutlineCards(){
@@ -5188,11 +5666,14 @@ function renderCosmeticsStore(data) {
         const key=card.dataset.outlineCard,outline=storeContext.outlines[key];
         const active=appliedOutline===key,owned=storeContext.ownedOutlines.includes(key);
         card.classList.toggle("active",active);
-        card.querySelector(".color-card-info p").textContent=active?"Em uso":owned?"Comprado":"ID "+outline.id+" · "+(storeContext.rarityLabels[outline.rarity]||outline.rarity)+" · "+outline.price;
+        card.querySelector(".color-card-info p").textContent=active?"Em uso":owned?"Comprado":(storeContext.rarityLabels[outline.rarity]||outline.rarity)+" · "+outline.price;
+        const action=card.querySelector(".color-action");
+        action.textContent=active?"Em uso":owned?"Equipar":"Comprar";
+        action.disabled=active;
       });
     }
-    function refreshCircleCards(){document.querySelectorAll("[data-circle-card]").forEach(card=>{const key=card.dataset.circleCard,item=storeContext.circles[key],active=appliedCircle===key,owned=storeContext.ownedCircles.includes(key);card.classList.toggle("active",active);card.querySelector(".color-card-info p").textContent=active?"Em uso":owned?"Comprado":"ID "+item.id+" · "+(storeContext.rarityLabels[item.rarity]||item.rarity)+" · "+item.price})}
-    function refreshEffectCards(){document.querySelectorAll("[data-effect-card]").forEach(card=>{const key=card.dataset.effectCard,item=storeContext.effects[key],active=appliedEffect===key,owned=storeContext.ownedEffects.includes(key);card.classList.toggle("active",active);card.querySelector(".color-card-info p").textContent=active?"Em uso":owned?"Comprado":"ID "+item.id+" · "+(storeContext.rarityLabels[item.rarity]||item.rarity)+" · "+item.price})}
+    function refreshCircleCards(){document.querySelectorAll("[data-circle-card]").forEach(card=>{const key=card.dataset.circleCard,item=storeContext.circles[key],active=appliedCircle===key,owned=storeContext.ownedCircles.includes(key);card.classList.toggle("active",active);card.querySelector(".color-card-info p").textContent=active?"Em uso":owned?"Comprado":(storeContext.rarityLabels[item.rarity]||item.rarity)+" · "+item.price;const action=card.querySelector(".color-action");action.textContent=active?"Em uso":owned?"Equipar":"Comprar";action.disabled=active})}
+    function refreshEffectCards(){document.querySelectorAll("[data-effect-card]").forEach(card=>{const key=card.dataset.effectCard,item=storeContext.effects[key],active=appliedEffect===key,owned=storeContext.ownedEffects.includes(key);card.classList.toggle("active",active);card.querySelector(".color-card-info p").textContent=active?"Em uso":owned?"Comprado":(storeContext.rarityLabels[item.rarity]||item.rarity)+" · "+item.price;const action=card.querySelector(".color-action");action.textContent=active?"Em uso":owned?"Equipar":"Comprar";action.disabled=active})}
     async function submitBackground(payload){
       const response=await fetch(backgroundUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...storeContext,...payload})});
       const result=await response.json();if(!response.ok)throw new Error(result.error||"Não foi possível atualizar seu perfil.");return result;
@@ -5219,6 +5700,7 @@ function renderCosmeticsStore(data) {
         storeContext["applied"+type[0].toUpperCase()+type.slice(1)]=key;
         storeContext.balance=result.balance;
         document.getElementById("storeBalance").textContent=result.balance;
+        document.getElementById("storeTopBalance").textContent=result.balance;
         for(const id of ["outlineStoreBalance","circleStoreBalance","effectStoreBalance"]){const balance=document.getElementById(id);if(balance)balance.textContent=result.balance}
         const ownedItems=ownedForType(type);
         if(result.boughtNow&&!ownedItems.includes(key))ownedItems.push(key);
@@ -5289,13 +5771,13 @@ function renderShopCatalog(data, shopType) {
     shop: botShop ? "bot" : "market",
     shieldCharges: Number(data.shieldCharges) || 0
   };
-  const cosmeticThemeStyles = getCosmeticPanelStyles(data.profileBackground, "local", data.profileOutline);
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>${escapeHtml(title)} · ${escapeHtml(data.groupName)}</title><style>
-    :root{color-scheme:dark;font-family:Inter,Segoe UI,Arial,sans-serif;background:#10131c;color:#f5f7fb}*{box-sizing:border-box}body{margin:0;min-height:100vh;padding:24px;background:radial-gradient(circle at 15% 0,#252b48 0,#10131c 48%,#090b10 100%)}button,a{font:inherit}.catalog-page{width:min(900px,100%);margin:0 auto}.catalog-topbar{padding:8px 0 20px;border-bottom:1px solid #ffffff16}.catalog-topbar a{color:#b9c6ff;text-decoration:none;font-weight:700}    .catalog-hero{margin:24px 0;padding:25px;border:1px solid #8797ff33;border-radius:20px;background:linear-gradient(120deg,#293454,#22263d 70%,#1b2435)}.catalog-hero h1{margin:0 0 9px;font-size:clamp(26px,5vw,38px)}.catalog-hero p{margin:0;color:#c1c9df;line-height:1.6}.catalog-hero-link{display:inline-block;margin-top:14px;padding:9px 13px;border:1px solid #a99dff55;border-radius:10px;background:#a99dff14;color:#e3e7ff;text-decoration:none;font-size:12px;font-weight:750}.catalog-balance{display:flex;justify-content:space-between;gap:12px;margin:16px 0;padding:14px 17px;border:1px solid #ffffff18;border-radius:13px;background:#ffffff06;color:#aab3c8}.catalog-balance strong{color:#f5f7fb}.catalog-category{margin-top:16px;padding:21px;border:1px solid #ffffff14;border-radius:17px;background:linear-gradient(145deg,#191e2d,#131824)}.catalog-category h2{margin:0 0 13px;font-size:18px}.catalog-items{display:grid;gap:8px}.catalog-item{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:13px;border:1px solid #ffffff0f;border-radius:12px;background:#ffffff05}.catalog-item h3{margin:0;font-size:14px}.catalog-item p{margin:5px 0 0;color:#aab3c8;font-size:11px}.catalog-item-action{display:flex;align-items:center;gap:12px}.catalog-item-action strong{white-space:nowrap;color:#c6bdff;font-size:13px}.catalog-buy{min-height:36px;padding:7px 12px;border:1px solid #8797ff66;border-radius:9px;background:#8797ff1a;color:#e3e7ff;font-size:12px;font-weight:750;cursor:pointer}.catalog-buy:hover{background:#8797ff32}.catalog-buy:disabled{opacity:.55;cursor:not-allowed}.catalog-unavailable{color:#aab3c8;font-size:11px;font-weight:700;text-align:right}.catalog-feedback{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}.catalog-empty{padding:18px;border:1px dashed #ffffff25;border-radius:12px;color:#aab3c8}.catalog-footer{margin:18px 0;color:#8390a9;font-size:12px}.purchase-dialog{position:fixed;inset:50% auto auto 50%;transform:translate(-50%,-50%);margin:0;width:min(440px,calc(100% - 28px));max-height:calc(100vh - 32px);overflow:auto;padding:0;border:1px solid #8797ff55;border-radius:18px;background:#171c2a;color:#f5f7fb;box-shadow:0 24px 90px #000b}.purchase-dialog::backdrop{background:#05070bcc;backdrop-filter:blur(4px)}.purchase-dialog-content{padding:22px}.purchase-dialog h2{margin:0 0 10px}.purchase-dialog p{margin:0;color:#c1c9df;line-height:1.6;overflow-wrap:anywhere}.purchase-dialog.success h2{color:#9cf0cf}.purchase-dialog.error h2{color:#ff9caa}.purchase-dialog-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}.purchase-dialog-actions button{min-height:38px;padding:8px 14px;border:1px solid #ffffff30;border-radius:9px;background:#ffffff0b;color:#f5f7fb;font-weight:700;cursor:pointer}.purchase-quantity-input{width:100%;min-height:44px;margin:14px 0 10px;padding:10px;border:1px solid #626c8c;border-radius:9px;background:#0e1422;color:#fff;font:inherit;font-size:16px}.purchase-quantity-total{margin-top:8px!important}.purchase-dialog-actions .purchase-cancel{background:#ffffff08}@media(max-width:540px){body{padding:16px}.catalog-hero,.catalog-category{padding:18px}.catalog-item{align-items:flex-start;flex-direction:column}.catalog-item-action{width:100%;justify-content:space-between}}
+    :root{color-scheme:dark;font-family:Inter,Segoe UI,Arial,sans-serif;background:#10131c;color:#f5f7fb}*{box-sizing:border-box}body{margin:0;min-height:100vh;padding:24px;background:radial-gradient(circle at 15% 0,#252b48 0,#10131c 48%,#090b10 100%)}button,a{font:inherit}.catalog-page{width:min(1120px,100%);margin:0 auto}.catalog-topbar{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:12px;padding:12px 15px;border:1px solid #ffffff12;border-radius:18px;background:#111724e8;box-shadow:0 16px 45px #06091366;backdrop-filter:blur(16px)}.catalog-topbar>a,.catalog-refresh{display:grid;width:36px;height:36px;place-items:center;border:1px solid #ffffff12;border-radius:11px;background:#ffffff08;color:#b9c6ff;font:inherit;font-size:18px;text-decoration:none}.catalog-topbar-copy{text-align:center}.catalog-topbar-copy strong,.catalog-topbar-copy small{display:block}.catalog-topbar-copy strong{font-size:15px}.catalog-topbar-copy small{margin-top:3px;color:#8290aa;font-size:10px}.catalog-walletbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:14px 0 0;padding:11px 14px;border:1px solid #ffffff12;border-radius:14px;background:#111724cc}.catalog-walletbar span{display:flex;align-items:center;gap:7px;color:#aab5ca;font-size:11px}.catalog-walletbar strong{color:#f5f7fb;font-size:12px}.catalog-walletbar .wallet{color:#72e7b0}.catalog-walletbar .monochrome{color:#c6bdff}.catalog-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:10px;border-bottom:1px solid #ffffff12}.catalog-nav a{display:flex;align-items:center;justify-content:center;gap:7px;min-height:48px;padding:8px 5px;border-bottom:2px solid transparent;color:#8290aa;font-size:11px;font-weight:800;text-decoration:none}.catalog-nav a.active{border-bottom-color:#58d6a3;color:#9cf0cf}.catalog-nav a:hover{color:#dce2f3}.catalog-hero{margin:18px 0;padding:25px;border:1px solid #8797ff55;border-radius:20px;background:linear-gradient(120deg,#293454,#22263d 70%,#1b2435)}.catalog-hero h1{margin:0 0 9px;font-size:clamp(26px,5vw,38px)}.catalog-hero p{margin:0;color:#c1c9df;line-height:1.6}.catalog-hero-kicker{margin:0 0 7px!important;color:#9cf0cf!important;font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}.catalog-hero-link{display:inline-block;margin-top:14px;padding:9px 13px;border:1px solid #a99dff55;border-radius:10px;background:#a99dff14;color:#e3e7ff;text-decoration:none;font-size:12px;font-weight:750}.catalog-balance{display:none}.catalog-category{margin-top:16px;padding:21px;border:1px solid #ffffff14;border-radius:17px;background:linear-gradient(145deg,#191e2d,#131824)}.catalog-category h2{margin:0 0 13px;font-size:18px}.catalog-items{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.catalog-item{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:13px;border:1px solid #ffffff0f;border-radius:12px;background:#ffffff05}.catalog-item-main{display:flex;align-items:center;gap:10px;min-width:0}.catalog-item-icon{display:grid;width:30px;height:30px;flex:none;place-items:center;border:1px solid #48b9ea55;border-radius:9px;background:#48b9ea12;color:#80d7f7;font-size:14px}.catalog-item h3{margin:0;font-size:14px}.catalog-item p{margin:5px 0 0;color:#aab3c8;font-size:11px}.catalog-item-action{display:flex;align-items:center;gap:12px}.catalog-item-action strong{white-space:nowrap;color:#c6bdff;font-size:13px}.catalog-buy{min-height:36px;padding:7px 12px;border:1px solid #8797ff66;border-radius:9px;background:#8797ff1a;color:#e3e7ff;font-size:12px;font-weight:750;cursor:pointer}.catalog-buy:hover{background:#8797ff32}.catalog-buy:disabled{opacity:.55;cursor:not-allowed}.catalog-unavailable{color:#aab3c8;font-size:11px;font-weight:700;text-align:right}.catalog-feedback{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}.catalog-empty{padding:18px;border:1px dashed #ffffff25;border-radius:12px;color:#aab3c8}.catalog-footer{margin:18px 0;color:#8390a9;font-size:12px}.purchase-dialog{position:fixed;inset:50% auto auto 50%;transform:translate(-50%,-50%);margin:0;width:min(440px,calc(100% - 28px));max-height:calc(100vh - 32px);overflow:auto;padding:0;border:1px solid #8797ff55;border-radius:18px;background:#171c2a;color:#f5f7fb;box-shadow:0 24px 90px #000b}.purchase-dialog::backdrop{background:#05070bcc;backdrop-filter:blur(4px)}.purchase-dialog-content{padding:22px}.purchase-dialog h2{margin:0 0 10px}.purchase-dialog p{margin:0;color:#c1c9df;line-height:1.6;overflow-wrap:anywhere}.purchase-dialog.success h2{color:#9cf0cf}.purchase-dialog.error h2{color:#ff9caa}.purchase-dialog-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}.purchase-dialog-actions button{min-height:38px;padding:8px 14px;border:1px solid #ffffff30;border-radius:9px;background:#ffffff0b;color:#f5f7fb;font-weight:700;cursor:pointer}.purchase-quantity-input{width:100%;min-height:44px;margin:14px 0 10px;padding:10px;border:1px solid #626c8c;border-radius:9px;background:#0e1422;color:#fff;font:inherit;font-size:16px}.purchase-quantity-total{margin-top:8px!important}.purchase-dialog-actions .purchase-cancel{background:#ffffff08}@media(max-width:540px){body{padding:16px}.catalog-page{width:100%}.catalog-hero,.catalog-category{padding:18px}.catalog-items{grid-template-columns:1fr}.catalog-item{align-items:flex-start;flex-direction:column}.catalog-item-action{width:100%;justify-content:space-between}.catalog-nav a{font-size:10px}.catalog-walletbar{padding:10px}}
   </style></head><body><main class="catalog-page">
-    <nav class="catalog-topbar"><a href="/painel-local?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">← Voltar ao perfil</a></nav>
-    <header class="catalog-hero"><h1>${botShop ? "🛒 " : "🏪 "}${escapeHtml(title)}</h1><p>${escapeHtml(notice)}</p>${botShop ? `<a class="catalog-hero-link" href="/tarefas-economia?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">📋 Abrir Loja &amp; tarefas</a>` : ""}</header>
-    <div class="catalog-balance"><span>Seu saldo local</span><strong id="shopBalance">${escapeHtml(economy.formatMoney(data.balance))}</strong>${botShop ? `<span>Monocromos: <strong id="shopMonochromes">${Number(data.account?.monochromes) || 0}</strong></span>` : ""}</div>
+    <nav class="catalog-topbar"><a href="/painel-local?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}" aria-label="Voltar ao painel de membro">←</a><div class="catalog-topbar-copy"><strong>Lojas &amp; Sinais</strong><small>${escapeHtml(title)}</small></div><button class="catalog-refresh" type="button" aria-label="Atualizar página" onclick="location.reload()">↻</button></nav>
+    <div class="catalog-walletbar" aria-label="Saldo e Monocromos"><span class="wallet">▣ Carteira <strong id="shopBalance">${escapeHtml(economy.formatMoney(data.balance))}</strong></span><span class="monochrome">◉ Monocromos <strong id="shopMonochromes">${Number(data.account?.monochromes) || 0}</strong></span></div>
+    <nav class="catalog-nav" aria-label="Navegação das lojas"><a class="${botShop ? "" : "active"}" href="/mercado-local?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">▦ Mercado</a><a class="${botShop ? "active" : ""}" href="/tarefas-economia?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">⌁ Loja &amp; tarefas</a><a href="/loja-cosmeticos?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">◉ Cosméticos</a><a href="/busca-sinais?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">✦ Sinais</a></nav>
+    <header class="catalog-hero"><h1>${botShop ? "🛒 " : "🏪 "}${escapeHtml(title)}</h1>${botShop ? "" : '<p class="catalog-hero-kicker">Itens disponíveis para o usuário</p>'}<p>${escapeHtml(notice)}</p></header>
     ${items.length ? [...groups].map(([category, entries]) => `
       <section class="catalog-category"><h2>${escapeHtml(category)}</h2>
         <div class="catalog-items">${entries.map(item => {
@@ -5307,9 +5789,9 @@ function renderShopCatalog(data, shopType) {
             ? `Oferta #${item.vipOrderOfferId} · Pedido manual em reais`
             : botShop
             ? rarityLabels[item.rarity] || "Item da economia"
-            : `ID ${item.id} · <span class="catalog-stock">${item.quantity === null ? "Estoque ilimitado" : `Estoque: ${item.quantity}`}</span>`;
+            : `<span class="catalog-stock">${item.quantity === null ? "Estoque ilimitado" : `${item.quantity} restando`}</span>`;
           return `<article class="catalog-item" data-shop-item="${escapeHtml(String(selection))}" data-shop-price="${Number(item.price) || 0}">
-            <div><h3>${escapeHtml(item.name)}</h3><p>${detail}</p></div>
+            <div class="catalog-item-main"><span class="catalog-item-icon" aria-hidden="true">${isVipOrder ? "★" : "◉"}</span><div><h3>${escapeHtml(item.name)}</h3><p>${detail}</p></div></div>
             ${(() => {
               const affordable = isVipOrder || balance >= Number(item.price);
               let ready = true;
@@ -5340,7 +5822,7 @@ function renderShopCatalog(data, shopType) {
       </section>`).join("") : `<section class="catalog-category"><p class="catalog-empty">${botShop ? "Não há itens disponíveis." : "O Mercado Local ainda não tem itens cadastrados."}</p></section>`}
     <p id="shopFeedback" class="catalog-feedback" role="status" aria-live="polite"></p>
     <p class="catalog-footer">${botShop ? "A compra é aplicada imediatamente à sua economia local." : "Após a compra, seu pedido ficará pendente até a entrega manual pela equipe deste grupo/servidor."}</p>
-  </main><dialog id="purchaseDialog" class="purchase-dialog" aria-labelledby="purchaseDialogTitle" aria-describedby="purchaseDialogMessage"><div class="purchase-dialog-content"><h2 id="purchaseDialogTitle"></h2><p id="purchaseDialogMessage"></p><footer class="purchase-dialog-actions"><button type="button" id="closePurchaseDialog">Fechar</button></footer></div></dialog>${botShop ? `<dialog id="monochromeQuantityDialog" class="purchase-dialog" aria-labelledby="monochromeQuantityTitle"><form id="monochromeQuantityForm" class="purchase-dialog-content"><h2 id="monochromeQuantityTitle">Quantos Monocromos deseja comprar?</h2><p>O preço é ${economy.formatMoney(items.find(item => item.key === "monocromo")?.price || 0)} por unidade. Comprando 10 ou mais, você ganha 10% de desconto.</p><input class="purchase-quantity-input" id="monochromeQuantityInput" name="quantity" type="number" min="1" step="1" value="1" required><p class="purchase-quantity-total">Total: <strong id="monochromeQuantityTotal"></strong></p><p id="monochromeQuantityError" role="status" aria-live="polite"></p><footer class="purchase-dialog-actions"><button type="button" class="purchase-cancel" id="cancelMonochromePurchase">Cancelar</button><button type="submit">Continuar compra</button></footer></form></dialog>` : ""}<style>${cosmeticThemeStyles}</style><script>
+  </main><dialog id="purchaseDialog" class="purchase-dialog" aria-labelledby="purchaseDialogTitle" aria-describedby="purchaseDialogMessage"><div class="purchase-dialog-content"><h2 id="purchaseDialogTitle"></h2><p id="purchaseDialogMessage"></p><footer class="purchase-dialog-actions"><button type="button" id="closePurchaseDialog">Fechar</button></footer></div></dialog>${botShop ? `<dialog id="monochromeQuantityDialog" class="purchase-dialog" aria-labelledby="monochromeQuantityTitle"><form id="monochromeQuantityForm" class="purchase-dialog-content"><h2 id="monochromeQuantityTitle">Quantos Monocromos deseja comprar?</h2><p>O preço é ${economy.formatMoney(items.find(item => item.key === "monocromo")?.price || 0)} por unidade. Comprando 10 ou mais, você ganha 10% de desconto.</p><input class="purchase-quantity-input" id="monochromeQuantityInput" name="quantity" type="number" min="1" step="1" value="1" required><p class="purchase-quantity-total">Total: <strong id="monochromeQuantityTotal"></strong></p><p id="monochromeQuantityError" role="status" aria-live="polite"></p><footer class="purchase-dialog-actions"><button type="button" class="purchase-cancel" id="cancelMonochromePurchase">Cancelar</button><button type="submit">Continuar compra</button></footer></form></dialog>` : ""}<script>
     const shopContext=${JSON.stringify(shopContext)};
     const feedback=document.getElementById("shopFeedback");
     const purchaseDialog=document.getElementById("purchaseDialog");
@@ -5448,6 +5930,16 @@ function getCosmeticPanelStyles(backgroundKey, panelType, outlineKey) {
     : `radial-gradient(circle at top,${start} 0,${middle} 48%,${end} 100%)`;
   const heroBackground = `linear-gradient(145deg,${start},${middle} 55%,${end})`;
   const panelBackground = `linear-gradient(145deg,${middle} 0%,${end} 100%)`;
+  if (panelType === "profile") {
+    const outlineStyles = outline?.rainbow
+      ? `.profile-card{border:6px solid transparent;background:${heroBackground} padding-box,${rainbowGradient} border-box;background-size:100% 100%,300% 100%;animation:cosmetic-rainbow-cycle 5s linear infinite}`
+      : outline
+        ? outline.frozen
+          ? `.profile-card{border:3px double #f5fcff;outline:1px solid ${borderColor};box-shadow:0 0 0 2px ${borderColor}66,0 0 18px ${borderColor}44;background:${heroBackground}}`
+          : `.profile-card{border:3px solid ${borderColor};background:${heroBackground}}`
+        : "";
+    return `${rainbowAnimation}.profile-card{border-color:${accent}88;background:${heroBackground}}${outlineStyles}`;
+  }
   if (panelType === "local") {
     const outlineStyles = outline?.rainbow
       ? `.local-hero,.local-panel,.catalog-hero{border:6px solid transparent;background:${heroBackground} padding-box,${rainbowGradient} border-box;background-size:100% 100%,300% 100%;animation:cosmetic-rainbow-cycle 5s linear infinite}.local-panel,.catalog-category{background:${panelBackground} padding-box,${rainbowGradient} border-box}.local-stat,.rank-link,.catalog-item{border:6px solid transparent;background:linear-gradient(${middle},${middle}) padding-box,${rainbowGradient} border-box;background-size:100% 100%,300% 100%;animation:cosmetic-rainbow-cycle 5s linear infinite}.local-avatar-frame{border:6px solid transparent;background:linear-gradient(#171d2b,#171d2b) padding-box,${rainbowGradient} border-box;background-size:100% 100%,300% 100%}`
@@ -8717,27 +9209,14 @@ function renderHome(botName, central = null, loginError = "", hasSession = Boole
     const platformLabels = { whatsapp: "WhatsApp", discord: "Discord", telegram: "Telegram" };
     const platformIcons = { whatsapp: "◉", discord: "◈", telegram: "➤" };
     const platformAccounts = Array.isArray(central.platformAccounts) ? central.platformAccounts : [];
-    const canUnlinkPlatform = platformAccounts.length > 1;
-    const formatDate = value => {
-        if (!value) return "—";
-        const date = new Date(value);
-        return Number.isNaN(date.getTime())
-          ? escapeHtml(value)
-          : escapeHtml(date.toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }));
-    };
     const platforms = platformAccounts.map(account => {
         const platform = String(account.platform || "");
         const label = platformLabels[platform] || platform;
-        const name = account.displayName || account.username || account.platformId;
-        const whatsappOnline = platform === "whatsapp" &&
-          whatsappConnection.isConnected(global.whatsappSock);
-        const unlinkButtonState = canUnlinkPlatform
-          ? ""
-          : 'disabled title="Mantenha ao menos uma plataforma conectada à Conta Central."';
+        const accountName = account.displayName || account.username || account.platformId || "Conta conectada";
         const status = platform === "whatsapp"
-          ? `<span class="platform-status ${whatsappOnline ? "online" : "offline"}">${whatsappOnline ? "Online" : "Offline"}</span>`
-          : '<span class="connected">Conectada</span>';
-        return `<div class="platform-entry"><button class="platform-card" type="button" data-platform="${escapeHtml(platform)}" aria-label="Ver grupos e servidores vinculados ao ${escapeHtml(label)}"><span class="platform-icon ${escapeHtml(platform)}">${platformIcons[platform] || "◉"}</span><div class="platform-details"><strong>${escapeHtml(label)}</strong><small>${escapeHtml(name || "Conta conectada")}</small><small class="platform-account-meta">ID: ${escapeHtml(account.platformId || "—")} · Vinculada em: ${formatDate(account.linkedAt)}</small></div>${status}</button><button class="platform-unlink" type="button" data-unlink-platform="${escapeHtml(platform)}" aria-label="Desvincular ${escapeHtml(label)}" ${unlinkButtonState}>Desvincular</button></div>`;
+          ? (whatsappConnection.isConnected(global.whatsappSock) ? "Online" : "Offline")
+          : "Conectada";
+        return `<div class="platform-entry"><button class="platform-card ${escapeHtml(platform)}" type="button" data-platform="${escapeHtml(platform)}" aria-label="Ver grupos e servidores vinculados ao ${escapeHtml(label)}" aria-expanded="false" aria-controls="platformDetails"><span class="platform-icon">${platformIcons[platform] || "◉"}</span><span class="platform-copy"><strong class="platform-name">${escapeHtml(label)}</strong><small>${escapeHtml(accountName)}</small></span><span class="platform-status ${platform === "whatsapp" && status === "Offline" ? "offline" : "online"}">${escapeHtml(status)}</span><span class="platform-chevron" aria-hidden="true">⌄</span></button></div>`;
     }).join("");
     return `<!doctype html>
 <html lang="pt-BR">
@@ -8748,86 +9227,72 @@ function renderHome(botName, central = null, loginError = "", hasSession = Boole
   <title>Dashboard · ${safeBotName}</title>
   <style>
     ${homeStyles()}
-    .dashboard{width:min(1040px,100%);margin:0 auto;padding:38px 0 56px}
-    .topbar{display:flex;align-items:center;justify-content:space-between;gap:20px;padding-bottom:26px;border-bottom:1px solid var(--line)}
-    .brand{display:flex;align-items:center;gap:12px;font-weight:800;letter-spacing:.02em}
-    .brand-mark{width:42px;height:42px;display:grid;place-items:center;border-radius:14px;background:linear-gradient(145deg,#8f79ff,#536eff);box-shadow:0 8px 24px #645fff55;font-size:21px}
-    .brand small{display:block;margin-top:2px;color:var(--muted);font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase}
-    .top-actions{display:flex;align-items:center;justify-content:flex-end;gap:12px;flex-wrap:wrap}
-    .secure-badge,.connected{display:inline-flex;align-items:center;gap:7px;color:#9cf0cf;font-size:12px;font-weight:700}
-    .secure-badge:before,.connected:before{content:"";width:7px;height:7px;border-radius:50%;background:#58d6a3;box-shadow:0 0 12px #58d6a377}
-    .platform-status{display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:700}
-    .platform-status:before{content:"";width:7px;height:7px;border-radius:50%}
-    .platform-status.online{color:#9cf0cf}.platform-status.online:before{background:#58d6a3;box-shadow:0 0 12px #58d6a377}
-    .platform-status.offline{color:#ff9caa}.platform-status.offline:before{background:#ff6b7e;box-shadow:0 0 12px #ff6b7e77}
-    .button{display:inline-flex;align-items:center;justify-content:center;gap:9px;border:1px solid var(--line);border-radius:12px;background:#ffffff08;color:var(--text);padding:11px 16px;font:inherit;font-size:14px;font-weight:700;text-decoration:none;cursor:pointer;transition:transform .18s ease,border-color .18s ease,background .18s ease}
-    .button:hover{transform:translateY(-2px);border-color:#8599ff88;background:#8599ff12}
-    .button.primary{border-color:transparent;background:linear-gradient(120deg,#8877ff,#577cff);box-shadow:0 10px 28px #6676ff38;color:white}
-    .welcome{position:relative;overflow:hidden;margin:32px 0 22px;padding:34px;border:1px solid #6378c444;border-radius:24px;background:linear-gradient(115deg,#202a46 0%,#202844 58%,#302654 100%);box-shadow:0 22px 60px #06091355}
-    .welcome:after{content:"";position:absolute;width:260px;height:260px;right:-70px;top:-135px;border:1px solid #ffffff16;border-radius:50%;box-shadow:0 0 0 30px #ffffff08,0 0 0 65px #ffffff05}
+    .dashboard{width:min(1120px,100%);margin:0 auto;padding:24px 0 48px}
+    .topbar{position:sticky;top:12px;z-index:10;display:flex;align-items:center;justify-content:space-between;gap:18px;padding:13px 15px;border:1px solid #ffffff12;border-radius:18px;background:#111724e8;box-shadow:0 16px 45px #06091366;backdrop-filter:blur(16px)}
+    .brand{display:flex;align-items:center;gap:11px;font-weight:800;letter-spacing:.02em}
+    .brand-mark{width:38px;height:38px;display:grid;place-items:center;border-radius:12px;background:linear-gradient(145deg,#9d82ff,#5969ff);box-shadow:0 8px 24px #645fff55;font-size:19px}
+    .brand small{display:block;margin-top:2px;color:var(--muted);font-size:10px;font-weight:700;letter-spacing:.14em;text-transform:uppercase}
+    .top-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px}
+    .button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;border:1px solid var(--line);border-radius:11px;background:#ffffff08;color:var(--text);padding:9px 14px;font:inherit;font-size:13px;font-weight:700;text-decoration:none;cursor:pointer;transition:transform .18s ease,border-color .18s ease,background .18s ease}
+    .button:hover{transform:translateY(-1px);border-color:#8599ff88;background:#8599ff12}
+    .button.primary{border-color:transparent;background:linear-gradient(120deg,#8d78ff,#586eff);box-shadow:0 10px 26px #6676ff38;color:#fff}
+    .button.danger{border-color:#ff879955;background:#ff879910;color:#ffb5bd}
+    .welcome{position:relative;overflow:hidden;margin:20px 0;padding:38px;border:1px solid #6378c444;border-radius:24px;background:linear-gradient(115deg,#202a46 0%,#202844 58%,#302654 100%);box-shadow:0 22px 60px #06091355}
+    .welcome:after{content:"";position:absolute;width:250px;height:250px;right:-72px;top:-126px;border:1px solid #ffffff16;border-radius:50%;box-shadow:0 0 0 30px #ffffff08,0 0 0 65px #ffffff05}
     .eyebrow{color:#b9c6ff;font-size:11px;font-weight:800;letter-spacing:.18em;text-transform:uppercase}
-    .welcome h1{position:relative;z-index:1;margin:12px 0 8px;font-size:clamp(30px,5vw,44px);letter-spacing:-.04em}
-    .welcome p{position:relative;z-index:1;max-width:600px;margin:0;color:#c1c9df;line-height:1.7}
+    .welcome h1{position:relative;z-index:1;margin:12px 0 8px;font-size:clamp(32px,5vw,46px);letter-spacing:-.04em}
+    .welcome p{position:relative;z-index:1;max-width:690px;margin:0;color:#c1c9df;font-size:15px;line-height:1.75}
     .welcome strong{color:#fff}
-    .section-heading{display:flex;align-items:end;justify-content:space-between;gap:18px;margin:30px 0 14px}
-    .section-heading h2{margin:0;font-size:18px;letter-spacing:-.02em}
-    .section-heading p{margin:5px 0 0;color:var(--muted);font-size:13px}
-    .stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
-    .stat,.panel{border:1px solid var(--line);border-radius:18px;background:linear-gradient(145deg,#171d2b,#131925);box-shadow:0 12px 32px #06091328}
-    .stat{padding:20px}
-    .stat-label{display:flex;align-items:center;gap:9px;color:var(--muted);font-size:12px;font-weight:700;letter-spacing:.04em}
-    .stat-icon{display:grid;place-items:center;width:30px;height:30px;border:1px solid #8e86ff30;border-radius:10px;background:#8375ff16;color:#b4aaff}
-    .stat-value{margin-top:14px;font-size:18px;font-weight:800;overflow-wrap:anywhere}
-    .stat-hint{margin-top:5px;color:#8290aa;font-size:12px}
-    .account-layout{display:grid;grid-template-columns:1.2fr .8fr;gap:14px}
-    .panel{padding:22px}
-    .panel h2{margin:0;font-size:16px}
-    .panel-intro{margin:5px 0 17px;color:var(--muted);font-size:13px}
-    .platform-list{display:grid;gap:10px}
-    .platform-entry{display:flex;align-items:stretch;gap:8px}
-    .platform-card{display:flex;width:100%;align-items:center;gap:12px;padding:13px;border:1px solid #ffffff0c;border-radius:13px;background:#ffffff05;color:var(--text);text-align:left;cursor:pointer;transition:border-color .18s ease,background .18s ease}
-    .platform-entry .platform-card{width:auto;min-width:0;flex:1}
-    .platform-card:hover,.platform-card:focus-visible{border-color:#8599ff88;background:#8599ff12}
-    .platform-icon{display:grid;place-items:center;width:38px;height:38px;flex:none;border-radius:12px;background:#8577ff20;color:#c0b8ff;font-size:20px;font-weight:800}
-    .platform-icon.whatsapp{background:#2bc67920;color:#74e6a7}.platform-icon.telegram{background:#30a9dc20;color:#76d3f5}
-    .platform-card strong,.platform-card small{display:block}.platform-card strong{font-size:13px}.platform-card small{max-width:210px;margin-top:3px;overflow:hidden;color:var(--muted);font-size:12px;text-overflow:ellipsis;white-space:nowrap}
-    .platform-card .platform-details{min-width:0;flex:1}
-    .platform-card .platform-account-meta{max-width:none;overflow-wrap:anywhere;white-space:normal;line-height:1.5}
-    .platform-card .connected,.platform-card .platform-status{margin-left:auto;white-space:nowrap;font-size:10px}
-    .platform-card .connected:before,.platform-card .platform-status:before{width:6px;height:6px}
-    .platform-unlink{align-self:center;min-height:38px;padding:8px 11px;border:1px solid #ff879955;border-radius:10px;background:#ff879910;color:#ffb5bd;font:inherit;font-size:11px;font-weight:700;cursor:pointer}
-    .platform-unlink:hover:not(:disabled),.platform-unlink:focus-visible{border-color:#ff8799;background:#ff879922;outline:none}
-    .platform-unlink:disabled{cursor:not-allowed;opacity:.45}
-    .platform-unlink-feedback{min-height:18px;margin:10px 0 0;color:#9cf0cf;font-size:12px;line-height:1.5}
-    .platform-unlink-feedback.error{color:#ff9caa}
-    .vip-card{display:flex;min-height:100%;flex-direction:column;justify-content:space-between;background:radial-gradient(ellipse at top right,#7666ff23,transparent 55%),linear-gradient(145deg,#171d2b,#131925)}
-    .vip-mark{display:grid;place-items:center;width:48px;height:48px;margin-bottom:18px;border:1px solid #f6c46a35;border-radius:15px;background:#f6c46a12;color:#ffd37f;font-size:23px}
-    .vip-status{margin-top:18px;color:#e6c77f;font-size:21px;font-weight:800}
-    .vip-note{margin-top:7px;color:var(--muted);font-size:12px;line-height:1.6}
-    .account-menu{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
-    .account-action{display:flex;min-height:130px;flex-direction:column;align-items:flex-start;text-align:left;gap:10px;padding:18px;border:1px solid var(--line);border-radius:16px;background:linear-gradient(145deg,#171d2b,#131925);color:var(--text);cursor:pointer;transition:transform .18s ease,border-color .18s ease}
-    .account-action:hover{transform:translateY(-2px);border-color:#8599ff88}
-    .account-action .stat-icon{width:34px;height:34px}
-    .account-action strong{font-size:14px}
-    .account-action small{color:var(--muted);font-size:12px;line-height:1.5}
+    .section{margin-top:22px;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none}
+    .section-heading{display:flex;align-items:end;justify-content:space-between;gap:16px;margin-bottom:14px}
+    .section-heading h2{margin:0;font-size:17px;letter-spacing:-.02em}
+    .section-heading p{margin:5px 0 0;color:var(--muted);font-size:12px}
+    .account-menu{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+    .account-action{display:flex;min-height:78px;align-items:center;gap:12px;padding:10px 4px;border:0;border-radius:0;background:transparent;color:var(--text);text-align:left;cursor:pointer;transition:color .18s ease,background .18s ease}
+    .account-action:hover{color:#d9d2ff;background:#8877ff10}
+    .account-action .stat-icon{display:grid;place-items:center;width:38px;height:38px;flex:none;border:1px solid #8e86ff30;border-radius:12px;background:#8375ff16;color:#b4aaff;font-size:18px}
+    .account-action strong,.account-action small{display:block}.account-action strong{font-size:14px}.account-action small{margin-top:5px;color:var(--muted);font-size:11px;line-height:1.5}
+    .platform-section{padding-bottom:0}
+    .platform-list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+    .platform-entry{min-width:0}
+    .platform-card{display:flex;width:100%;min-width:0;align-items:center;gap:11px;padding:14px 15px;border:1px solid #ffffff12;border-radius:15px;background:#111724cc;color:var(--text);font:inherit;font-weight:800;text-align:left;cursor:pointer;transition:transform .18s ease,border-color .18s ease,background .18s ease}
+    .platform-card:hover{transform:translateY(-2px)}
+    .platform-card.whatsapp{border-color:#45d69755;background:#45d69712}.platform-card.telegram{border-color:#48b9ea55;background:#48b9ea12}.platform-card.discord{border-color:#9b87ff55;background:#9b87ff12}
+    .platform-card.active{transform:translateY(-2px);border-color:#a99dff;background:#8877ff20}
+    .platform-icon{display:grid;width:38px;height:38px;flex:none;place-items:center;border-radius:12px;background:#ffffff10;font-size:20px}
+    .platform-card.whatsapp .platform-icon{background:#45d69720;color:#72e7b0}.platform-card.telegram .platform-icon{background:#48b9ea20;color:#80d7f7}.platform-card.discord .platform-icon{background:#9b87ff20;color:#c2b7ff}
+    .platform-copy{min-width:0;flex:1}
+    .platform-copy strong,.platform-copy small{display:block}.platform-copy strong{font-size:14px}.platform-copy small{margin-top:4px;overflow:hidden;color:var(--muted);font-size:11px;text-overflow:ellipsis;white-space:nowrap}
+    .platform-status{display:inline-flex;align-items:center;gap:5px;flex:none;font-size:10px;font-weight:800}
+    .platform-status:before{content:"";width:6px;height:6px;border-radius:50%}
+    .platform-status.online{color:#9cf0cf}.platform-status.online:before{background:#58d6a3;box-shadow:0 0 10px #58d6a377}
+    .platform-status.offline{color:#ff9caa}.platform-status.offline:before{background:#ff6b7e}
+    .platform-chevron{color:#b9c6ff;font-size:16px;transition:transform .18s ease}
+    .platform-card.active .platform-chevron{transform:rotate(180deg)}
+    .platform-details-panel{grid-column:1/-1;margin-top:0;padding:18px;border:1px solid #8599ff55;border-radius:16px;background:#0e1422b8}
+    .platform-details-panel[hidden]{display:none}
+    .platform-details-panel:not([hidden]){animation:details-in .22s ease-out}
+    .platform-details-header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+    .platform-details-header h3{margin:0;font-size:15px}
+    .platform-details-header-actions{display:flex;align-items:center;gap:8px}
+    .platform-details-header-actions .button{min-height:34px;padding:7px 11px;font-size:11px}
+    .platform-group-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:9px}
+    .platform-group{display:flex;align-items:center;gap:12px;padding:14px 2px;border:0;border-bottom:1px solid #ffffff12;border-radius:0;background:transparent;color:var(--text);text-decoration:none;transition:color .18s ease,background .18s ease}
+    .platform-group:hover,.platform-group:focus-visible{color:#d9d2ff;background:#8877ff10;outline:none}
+    .platform-group-icon{display:grid;width:36px;height:36px;flex:none;place-items:center;border-radius:11px;background:#8375ff16;color:#b4aaff}
+    .platform-group strong,.platform-group small{display:block;overflow-wrap:anywhere}.platform-group strong{font-size:13px}.platform-group small{margin-top:4px;color:var(--muted);font-size:11px}
+    .platform-group-status{min-height:22px;margin:12px 0 0;color:var(--muted);font-size:12px}
+    .platform-group-status.error{color:#ff9caa}
+    .collapse-platforms{width:100%;margin-top:12px}
+    .vip-section{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:18px;padding:22px;border:1px solid var(--line);border-radius:20px;background:radial-gradient(ellipse at top right,#7666ff26,transparent 55%),linear-gradient(145deg,#171d2b,#131925)}
+    .vip-mark{display:grid;place-items:center;width:54px;height:54px;border:1px solid #f6c46a35;border-radius:17px;background:#f6c46a12;color:#ffd37f;font-size:27px}
+    .vip-section h2{margin:0;font-size:17px}.vip-section p{margin:6px 0 0;color:var(--muted);font-size:12px;line-height:1.6}
+    .vip-status{margin-top:8px;color:#e6c77f;font-size:20px;font-weight:800}
     .account-dialog{max-width:510px;width:calc(100% - 40px);border:1px solid #3b4662;border-radius:20px;background:linear-gradient(145deg,#1c2438,#111521);color:var(--text);padding:24px;box-shadow:0 30px 100px #000b}
     .account-dialog::backdrop{background:#070a12c9;backdrop-filter:blur(5px)}
-    .platform-dialog{max-width:620px}
-    .platform-group-list{display:grid;max-height:min(55vh,480px);gap:9px;overflow:auto}
-    .platform-group{display:flex;align-items:center;gap:12px;padding:13px;border:1px solid #ffffff0c;border-radius:12px;background:#ffffff05}
-    .platform-group-icon{display:grid;width:34px;height:34px;flex:none;place-items:center;border-radius:10px;background:#8375ff16;color:#b4aaff}
-    .platform-group strong,.platform-group small{display:block;overflow-wrap:anywhere}
-    .platform-group strong{font-size:13px}
-    .platform-group small{margin-top:4px;color:var(--muted);font-size:11px}
-    .platform-group-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:11px}
-    .platform-group .group-action-button{display:inline-flex;align-items:center;justify-content:center;min-height:34px;padding:8px 12px;border:1px solid #8795bd55;border-radius:10px;background:#ffffff08;color:#e9edfa;font-size:11px;font-weight:700;text-decoration:none;transition:transform .16s ease,border-color .16s ease,background .16s ease}
-    .platform-group .group-action-button:hover,.platform-group .group-action-button:focus-visible{transform:translateY(-1px);border-color:#9c8cff;background:#8877ff20;outline:none}
-    .platform-group .group-action-button.admin{border-color:#8c7cff66;background:linear-gradient(120deg,#8877ff28,#577cff20);color:#d8d2ff}
-    .platform-group .group-action-button.admin:hover,.platform-group .group-action-button.admin:focus-visible{border-color:#a99dff;background:linear-gradient(120deg,#8877ff40,#577cff32)}
-    .platform-group-status{min-height:22px;margin:12px 0 0;color:var(--muted);font-size:13px}
-    .platform-group-status.error{color:#ff9caa}
     .account-dialog-header{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:18px}
     .account-dialog-header h2{margin:0;font-size:20px}
+    .icon-button{display:grid;place-items:center;width:34px;height:34px;border:1px solid var(--line);border-radius:10px;background:#ffffff08;color:#c6cde0;font-size:18px;cursor:pointer}
     .account-dialog label{display:block;margin:13px 0 5px;color:#cbd3e5;font-size:12px;font-weight:700}
     .account-dialog input{box-sizing:border-box;width:100%;min-height:44px;border:1px solid #39445d;border-radius:11px;background:#0e1422;color:#fff;padding:10px 12px;font:inherit;outline:none}
     .account-dialog input:focus{border-color:#8b7bff;box-shadow:0 0 0 3px #8877ff25}
@@ -8840,52 +9305,52 @@ function renderHome(botName, central = null, loginError = "", hasSession = Boole
     .password-recovery{margin-top:18px;padding-top:14px;border-top:1px solid var(--line)}
     .password-recovery summary{color:#b9c6ff;font-size:13px;font-weight:700;cursor:pointer}
     .password-recovery p{color:var(--muted);font-size:12px;line-height:1.7}
-    footer{display:flex;justify-content:space-between;gap:12px;margin-top:28px;color:#71809d;font-size:12px}
-    @media(max-width:720px){.dashboard{padding:22px 0 38px}.welcome{padding:26px}.stats{grid-template-columns:1fr}.account-layout{grid-template-columns:1fr}.account-menu{grid-template-columns:1fr}.account-action{min-height:0}.topbar{align-items:flex-start}.top-actions{gap:7px}.secure-badge{display:none}}
-    @media(max-width:420px){body{padding:0 18px}.topbar{padding-bottom:18px}.brand-mark{width:38px;height:38px}.top-actions{gap:6px}.button{padding:9px 11px;font-size:12px}.welcome{padding:23px 20px}.platform-card .connected{font-size:0}.platform-card .connected:before,.platform-card .platform-status:before{width:8px;height:8px}}
+    footer{display:flex;justify-content:space-between;gap:12px;margin-top:24px;color:#71809d;font-size:12px}
+    @keyframes details-in{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:translateY(0)}}
+    @media(max-width:720px){body{padding:0 16px}.dashboard{padding-top:16px}.topbar{top:8px}.welcome{padding:27px 23px}.account-menu{grid-template-columns:1fr;gap:0}.account-action{min-height:64px;flex-direction:row;justify-content:flex-start;gap:12px;padding:10px 2px;text-align:left;border-bottom:1px solid #ffffff12}.account-action:last-child{border-bottom:0}.account-action .stat-icon{width:34px;height:34px}.account-action small{display:block}.platform-list{grid-template-columns:1fr}.platform-card{padding:13px 14px}.vip-section{grid-template-columns:auto 1fr}.vip-section>.button{grid-column:1/-1;width:100%}}
+    @media(max-width:480px){.topbar{align-items:flex-start;flex-direction:column}.top-actions{width:100%;display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}.top-actions .button{width:100%;padding:8px 7px;font-size:11px}.welcome{padding:24px 20px}.welcome h1{font-size:34px}.welcome p{font-size:14px}.section{padding:0}.section-heading{align-items:flex-start;flex-direction:column}.account-action strong{font-size:13px}.account-action small{font-size:11px}.platform-card{padding:12px}.platform-copy strong{font-size:13px}.platform-copy small{max-width:130px}.platform-status{font-size:9px}.platform-chevron{display:none}.platform-icon{width:34px;height:34px}.platform-details-panel{padding:15px}.platform-group-list{grid-template-columns:1fr}.platform-details-header{align-items:flex-start;flex-direction:column}.platform-details-header-actions{width:100%}.platform-details-header-actions .button{flex:1}.vip-section{grid-template-columns:1fr;padding:17px}.vip-mark{width:48px;height:48px}footer{align-items:flex-start;flex-direction:column}}
   </style>
 </head>
 <body>
   <main class="dashboard">
     <nav class="topbar" aria-label="Navegação principal">
         <div class="brand"><span class="brand-mark">✦</span><span>${safeBotName}<small>PAINEL DA CONTA</small></span></div>
-        <div class="top-actions"><a class="button" href="/">Home</a><a class="button" href="/novidades">Novidades</a><span class="secure-badge">Sessão protegida</span><button class="button" id="logout" type="button">Sair <span aria-hidden="true">↗</span></button></div>
+        <div class="top-actions"><a class="button" href="/">Home</a><a class="button" href="/novidades">Novidades</a><button class="button" id="logout" type="button">Sair <span aria-hidden="true">↗</span></button></div>
     </nav>
     <section class="welcome">
         <div class="eyebrow">Sua central de controle</div>
         <h1>Olá, ${escapeHtml(central.name || "por aqui")} <span aria-hidden="true">✦</span></h1>
         <p>Bem-vindo ao seu espaço no <strong>${safeBotName}</strong>. Aqui você pode consultar os dados da sua Conta Central e as plataformas conectadas.</p>
     </section>
-    <section class="stats" aria-label="Resumo da conta">
-        <article class="stat"><div class="stat-label"><span class="stat-icon">◈</span> ID CENTRAL</div><div class="stat-value">${escapeHtml(central.id)}</div><div class="stat-hint">Identificador único da sua conta</div></article>
-        <article class="stat"><div class="stat-label"><span class="stat-icon">⌁</span> CRIADA EM</div><div class="stat-value">${formatDate(central.createdAt)}</div><div class="stat-hint">Sua jornada com o SatBot</div></article>
-        <article class="stat"><div class="stat-label"><span class="stat-icon">◷</span> ÚLTIMA ATIVIDADE</div><div class="stat-value">${formatDate(central.lastActivityAt)}</div><div class="stat-hint">Atividade mais recente da conta</div></article>
+    <section class="section utilities-section" aria-labelledby="utilitiesTitle">
+      <div class="section-heading"><div><h2 id="utilitiesTitle">Utilidades da Conta Central</h2><p>Gerencie seus dados e conexões.</p></div></div>
+      <div class="account-menu">
+        <button class="account-action" type="button" data-account-panel="password"><span class="stat-icon">⌑</span><span><strong>Redefinir senha</strong><small>Altere a senha usada para entrar no dashboard.</small></span></button>
+        <button class="account-action" type="button" data-account-panel="merge"><span class="stat-icon">⛓</span><span><strong>Unir contas</strong><small>Gere um código para vincular outra plataforma.</small></span></button>
+        <button class="account-action" type="button" data-account-panel="name"><span class="stat-icon">✎</span><span><strong>Mudar nome central</strong><small>Atualize o nome compartilhado entre plataformas.</small></span></button>
+      </div>
     </section>
-    <div class="section-heading"><div><h2>Visão geral</h2><p>Suas conexões e benefícios em um só lugar.</p></div></div>
-    <section class="account-layout">
-        <article class="panel">
-          <h2>Plataformas conectadas</h2><p class="panel-intro">Contas vinculadas à sua Conta Central. Mantenha ao menos uma plataforma conectada.</p>
-          <div class="platform-list">${platforms || '<p class="panel-intro">Nenhuma plataforma conectada ainda.</p>'}</div>
-          <p class="platform-unlink-feedback" id="platformUnlinkFeedback" role="status" aria-live="polite"></p>
-        </article>
-        <article class="panel vip-card">
-          <div><span class="vip-mark" aria-hidden="true">✧</span><h2>Benefício VIP</h2><p class="panel-intro">Seu status atual no SatBot.</p></div>
-          <div><div class="vip-status">${escapeHtml(vipLabel)}</div><p class="vip-note">Os benefícios da Conta Central acompanham você nas plataformas conectadas.</p><a class="button primary" href="/vip-global">Ver planos VIP Global</a></div>
-        </article>
+    <section class="section platform-section" aria-labelledby="platformsTitle">
+      <div class="section-heading"><div><h2 id="platformsTitle">Plataformas conectadas</h2><p>Toque em uma plataforma para ver seus grupos e servidores.</p></div></div>
+      <div class="platform-list">${platforms || '<p class="panel-intro">Nenhuma plataforma conectada ainda.</p>'}</div>
+      <section class="platform-details-panel" id="platformDetails" hidden>
+        <div class="platform-details-header">
+          <h3 id="platformDetailsTitle">Grupos e servidores</h3>
+          <div class="platform-details-header-actions"><button class="button danger" id="platformDetailsUnlink" type="button">Desvincular</button></div>
+        </div>
+        <div class="platform-group-list" id="platformGroupList"></div>
+        <p class="platform-group-status" id="platformGroupStatus" role="status" aria-live="polite"></p>
+        <button class="button collapse-platforms" id="closePlatformDetails" type="button">Recolher grupos e servidores <span aria-hidden="true">⌃</span></button>
+      </section>
+      <p class="platform-unlink-feedback" id="platformUnlinkFeedback" role="status" aria-live="polite"></p>
     </section>
-    <div class="section-heading"><div><h2>Gerenciar Conta Central</h2><p>Altere seus dados e conecte outras contas.</p></div></div>
-    <section class="account-menu" aria-label="Opções da Conta Central">
-        <button class="account-action" type="button" data-account-panel="password"><span class="stat-icon">⌑</span><strong>Redefinir senha</strong><small>Altere a senha usada para entrar no dashboard.</small></button>
-        <button class="account-action" type="button" data-account-panel="merge"><span class="stat-icon">⛓</span><strong>Unir contas</strong><small>Gere um código para vincular outra plataforma à sua Conta Central.</small></button>
-        <button class="account-action" type="button" data-account-panel="name"><span class="stat-icon">✎</span><strong>Mudar nome central</strong><small>Atualize o nome compartilhado entre suas plataformas.</small></button>
+    <section class="section vip-section" aria-labelledby="vipTitle">
+      <span class="vip-mark" aria-hidden="true">♛</span>
+      <div><h2 id="vipTitle">Benefício VIP Global</h2><div class="vip-status">${escapeHtml(vipLabel)}</div><p>Os benefícios da Conta Central acompanham você nas plataformas conectadas.</p></div>
+      <a class="button primary" href="/vip-global">Ver planos VIP Global</a>
     </section>
     <footer><span>${safeBotName} · Seu bot, suas comunidades.</span><span>Área pessoal</span></footer>
   </main>
-  <dialog class="account-dialog platform-dialog" id="platformDialog">
-    <div class="account-dialog-header"><h2 id="platformDialogTitle">Grupos e servidores</h2><button class="icon-button" id="closePlatformDialog" type="button" aria-label="Fechar">×</button></div>
-    <div class="platform-group-list" id="platformGroupList"></div>
-    <p class="platform-group-status" id="platformGroupStatus" role="status" aria-live="polite"></p>
-  </dialog>
   <dialog class="account-dialog" id="accountDialog">
     <div class="account-dialog-header"><h2 id="accountDialogTitle">Conta Central</h2><button class="icon-button" id="closeAccountDialog" type="button" aria-label="Fechar">×</button></div>
     <section class="account-panel" data-panel="password" hidden>
@@ -8915,21 +9380,53 @@ function renderHome(botName, central = null, loginError = "", hasSession = Boole
     </section>
   </dialog>
   <script>
-    const platformDialog=document.getElementById("platformDialog");
+    const platformDetails=document.getElementById("platformDetails");
+    const platformDetailsTitle=document.getElementById("platformDetailsTitle");
     const platformGroupList=document.getElementById("platformGroupList");
     const platformGroupStatus=document.getElementById("platformGroupStatus");
+    const platformDetailsUnlink=document.getElementById("platformDetailsUnlink");
     const platformLabels={whatsapp:"WhatsApp",discord:"Discord",telegram:"Telegram"};
+    let activePlatform="";
+    let platformRequestId=0;
+    function closePlatformDetails(){
+      platformRequestId++;
+      platformDetails.hidden=true;
+      document.querySelectorAll("[data-platform]").forEach(button=>{
+        button.setAttribute("aria-expanded","false");
+        button.classList.remove("active");
+      });
+      activePlatform="";
+      platformDetailsUnlink.dataset.platform="";
+    }
     document.querySelectorAll("[data-platform]").forEach(button=>button.addEventListener("click",async()=>{
         const platform=button.dataset.platform;
+        if(activePlatform===platform&&!platformDetails.hidden){
+          closePlatformDetails();
+          return;
+        }
+        activePlatform=platform;
+        const requestId=++platformRequestId;
+        button.closest(".platform-entry").after(platformDetails);
+        document.querySelectorAll("[data-platform]").forEach(candidate=>{
+          const selected=candidate===button;
+          candidate.setAttribute("aria-expanded",selected?"true":"false");
+          candidate.classList.toggle("active",selected);
+        });
         platformGroupList.replaceChildren();
         platformGroupStatus.classList.remove("error");
         platformGroupStatus.textContent="Carregando grupos e servidores...";
-        document.getElementById("platformDialogTitle").textContent="Conexões do "+(platformLabels[platform]||platform);
-        platformDialog.showModal();
+        platformDetailsTitle.textContent="Conexões do "+(platformLabels[platform]||platform);
+        platformDetailsUnlink.dataset.platform=platform;
+        platformDetailsUnlink.disabled=document.querySelectorAll("[data-platform]").length<=1;
+        platformDetailsUnlink.title=platformDetailsUnlink.disabled
+          ?"Mantenha ao menos uma plataforma conectada à Conta Central."
+          :"Desvincular esta plataforma";
+        platformDetails.hidden=false;
         try{
           const response=await fetch("/api/account/platform-groups",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({platform})});
           const result=await response.json();
           if(!response.ok)throw new Error(result.error||"Não foi possível carregar os grupos.");
+          if(requestId!==platformRequestId)return;
           if(!result.groups.length){
             platformGroupStatus.textContent=result.offline
               ?"Nenhum grupo salvo para esta conta enquanto a plataforma está offline."
@@ -8937,8 +9434,9 @@ function renderHome(botName, central = null, loginError = "", hasSession = Boole
             return;
           }
           platformGroupList.replaceChildren(...result.groups.map(group=>{
-            const item=document.createElement("article");
+            const item=document.createElement("a");
             item.className="platform-group";
+            item.href="/painel-local?plataforma="+encodeURIComponent(platform)+"&grupo="+encodeURIComponent(group.id);
             const icon=document.createElement("span");
             icon.className="platform-group-icon";
             icon.setAttribute("aria-hidden","true");
@@ -8948,56 +9446,41 @@ function renderHome(botName, central = null, loginError = "", hasSession = Boole
             name.textContent=group.name;
             const id=document.createElement("small");
             id.textContent=(group.type==="server"?"Servidor":"Grupo")+" · ID: "+group.id;
-            const actions=document.createElement("div");
-            actions.className="platform-group-actions";
-            const open=document.createElement("a");
-            open.className="group-action-button";
-            open.textContent="Painel do membro";
-            open.href="/painel-local?plataforma="+encodeURIComponent(platform)+"&grupo="+encodeURIComponent(group.id);
-            actions.append(open);
-            if(group.canManage){
-              const admin=document.createElement("a");
-              admin.className="group-action-button admin";
-              admin.textContent="Painel de administração";
-              admin.href="/painel-admin?plataforma="+encodeURIComponent(platform)+"&grupo="+encodeURIComponent(group.id);
-              actions.append(admin);
-            }
-            details.append(name,id,actions);
+            details.append(name,id);
             item.append(icon,details);
             return item;
           }));
           platformGroupStatus.textContent=result.offline
-            ?"Lista salva: "+result.groups.length+" grupo(s)/servidor(es). O painel de administração exige a plataforma online."
+            ?"Lista salva: "+result.groups.length+" grupo(s)/servidor(es)."
             :"Encontrados "+result.groups.length+" grupo(s)/servidor(es).";
         }catch(error){
+          if(requestId!==platformRequestId)return;
           platformGroupStatus.classList.add("error");
           platformGroupStatus.textContent=error.message;
         }
     }));
-    document.querySelectorAll("[data-unlink-platform]").forEach(button=>button.addEventListener("click",async()=>{
-        const platform=button.dataset.unlinkPlatform;
+    platformDetailsUnlink.addEventListener("click",async()=>{
+        const platform=platformDetailsUnlink.dataset.platform;
+        if(!platform)return;
         const label=platformLabels[platform]||platform;
         if(!await showStyledConfirm("Desvincular "+label+" desta Conta Central? O ID e o login da Conta Central serão mantidos."))return;
         const feedback=document.getElementById("platformUnlinkFeedback");
-        button.disabled=true;
+        platformDetailsUnlink.disabled=true;
         showFeedback(feedback,false,"");
         try{
           await submitAccountAction("/api/account/unlink-platform",{platform});
-          button.closest(".platform-entry").remove();
-          const remainingUnlinkButtons=document.querySelectorAll("[data-unlink-platform]");
-          if(remainingUnlinkButtons.length<=1){
-            remainingUnlinkButtons.forEach(remainingButton=>{
-              remainingButton.disabled=true;
-              remainingButton.title="Mantenha ao menos uma plataforma conectada à Conta Central.";
-            });
-          }
+          const platformCard=[...document.querySelectorAll("[data-platform]")].find(card=>card.dataset.platform===platform);
+          if(platformCard)platformCard.remove();
+          closePlatformDetails();
+          const remainingPlatforms=document.querySelectorAll("[data-platform]").length;
+          platformDetailsUnlink.disabled=remainingPlatforms<=1;
           showFeedback(feedback,false,label+" desvinculada. O ID e o login da Conta Central foram mantidos.");
         }catch(error){
           showFeedback(feedback,true,error.message);
-          button.disabled=false;
+          platformDetailsUnlink.disabled=false;
         }
-    }));
-    document.getElementById("closePlatformDialog").addEventListener("click",()=>platformDialog.close());
+    });
+    document.getElementById("closePlatformDetails").addEventListener("click",closePlatformDetails);
     const accountDialog=document.getElementById("accountDialog");
     const accountPanels=[...document.querySelectorAll("[data-panel]")];
     const accountTitles={password:"Redefinir senha",merge:"Unir contas","name":"Mudar nome central"};
@@ -9122,8 +9605,9 @@ function renderHome(botName, central = null, loginError = "", hasSession = Boole
     .page-footer{display:flex;justify-content:space-between;gap:14px;margin-top:auto;padding:0 0 24px;color:#71809d;font-size:12px}
     @keyframes spin{to{transform:rotate(360deg)}}
     @keyframes modal-in{from{opacity:0;transform:translateY(8px) scale(.985)}to{opacity:1;transform:translateY(0) scale(1)}}
-    @media(max-width:760px){.hero{grid-template-columns:1fr;gap:8px}.hero-art{min-height:190px}.orbit{width:170px;height:170px}.orbit-core{width:82px;height:82px;border-radius:25px;font-size:40px}.features{grid-template-columns:1fr}.feature{display:flex;gap:13px;align-items:flex-start}.feature-icon{flex:none;margin:0}.hero{margin-bottom:24px}}
-    @media(max-width:480px){body{padding:0 18px}.topbar{padding:19px 0;gap:10px}.top-actions{gap:7px}.brand-mark{width:38px;height:38px}.top-link{font-size:11px}.top-actions .button{padding:9px 10px;font-size:11px}.hero{padding:26px 21px;border-radius:21px}.hero h1{font-size:43px}.hero-copy{font-size:14px}.hero-art{min-height:160px}.orbit{width:145px;height:145px}.orbit-chip{width:40px;height:40px}.features{margin-bottom:30px}.page-footer{font-size:10px}}
+    @media(max-width:760px){.hero{grid-template-columns:1fr;gap:8px}.hero-art{min-height:190px}.orbit{width:170px;height:170px}.orbit-core{width:82px;height:82px;border-radius:25px;font-size:40px}.features{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.feature:last-child{grid-column:1/-1}.hero{margin-bottom:24px}}
+    @media(max-width:560px){.hero-art{display:none}.hero{padding:28px 23px}.hero h1{font-size:clamp(35px,11vw,43px)}.hero-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.hero-actions .button{width:100%;padding:10px 12px;font-size:12px}.hero-actions .button:only-child{grid-column:1/-1}}
+    @media(max-width:480px){body{padding:0 18px}.topbar{width:100%;flex-direction:column;align-items:stretch;padding:19px 0;gap:13px}.top-actions{width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.top-actions .button{width:100%;padding:9px 10px;font-size:11px}.top-link{display:none}.brand-mark{width:38px;height:38px}.hero{padding:25px 20px;border-radius:21px}.hero h1{margin-top:15px;font-size:37px}.hero-copy{font-size:14px;line-height:1.65}.features{margin-bottom:30px}.feature{padding:15px}.feature-icon{width:34px;height:34px;margin-bottom:10px}.feature h2{font-size:13px}.feature p{font-size:11px}.page-footer{font-size:10px}}
     #help[hidden],#loginForm[hidden]{display:none}
   </style>
 </head>
@@ -9519,6 +10003,128 @@ async function readActivityRanking(url, includeAll = false, order = "rich") {
 }
 
 function renderRanking(ranking) {
+  if (ranking.error) return renderRankingLegacy(ranking);
+
+  const botName = config.getBotName();
+  const isXp = ranking.type === "xp";
+  const isActivity = ranking.type === "activity";
+  const type = isXp ? "xp" : isActivity ? "activity" : "rich";
+  const groupType = ranking.platform === "discord" ? "Servidor" : "Grupo";
+  const title = isXp
+    ? "Ranking de XP"
+    : isActivity
+      ? ranking.includeAll ? "Ranking de Atividade Completa" : "Ranking de Atividade · Top 5"
+      : "Ranking de Riqueza";
+  const rankingUrl = path => `${path}?plataforma=${encodeURIComponent(ranking.platform)}&grupo=${encodeURIComponent(ranking.groupId)}`;
+  const memberPanelUrl = rankingUrl("/painel-local");
+  const navigation = [
+    { key: "xp", label: "XP", path: "/rankxp" },
+    { key: "rich", label: "Economia", path: "/rankrico" },
+    { key: "activity", label: "Atividade Top 5", path: "/rankatividade" }
+  ].map(item => {
+    const active = type === item.key && !ranking.includeAll;
+    return `<a class="ranking-nav-link${active ? " active" : ""}" href="${escapeHtml(rankingUrl(item.path))}"${active ? ' aria-current="page"' : ""}>${item.label}</a>`;
+  }).join("");
+  const rows = ranking.entries.length
+    ? ranking.entries.map(entry => isXp
+      ? renderRankingEntry(ranking, entry, {
+        subtitle: `${entry.xp} XP`,
+        score: `Nível ${entry.level}`
+      })
+      : isActivity
+        ? renderRankingEntry(ranking, entry, {
+          subtitle: `${entry.total} ações · hoje: ${entry.dailyTotal}`,
+          breakdown: [
+            `▤ ${entry.messages} Msgs`,
+            `ϟ ${entry.commands} Cmds`,
+            `☻ ${entry.stickers} Stickers`,
+            `♧ ${entry.files} Arquivos`
+          ]
+        })
+        : renderRankingEntry(ranking, entry, {
+          subtitle: `Carteira: ${formatMoney(entry.walletBalance)}`,
+          score: formatMoney(entry.balance),
+          money: true
+        })
+    ).join("")
+    : `<p class="ranking-empty">Ainda não há usuários neste ranking.</p>`;
+  const headingIcon = isXp ? "★" : isActivity ? "⌁" : "＄";
+
+  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(title)} - ${escapeHtml(botName)}</title><style>
+    ${styles()}
+    @keyframes rank-rainbow-cycle{to{background-position:100% 50%,100% 50%}}
+    body{display:block;padding:24px;background:#080d0e}
+    .public-ranking-card{display:block;width:min(940px,100%);margin:0 auto;padding:0 0 24px;overflow:hidden;border:1px solid #252f43;border-radius:20px;background:#090e11;box-shadow:0 24px 80px #0008}
+    .ranking-topbar{position:sticky;top:12px;z-index:10;display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:12px;padding:13px 15px;border:1px solid #ffffff12;border-radius:18px;background:#111724e8;box-shadow:0 16px 45px #06091366;backdrop-filter:blur(16px)}
+    .ranking-back,.ranking-refresh{display:grid;width:36px;height:36px;place-items:center;border:1px solid #ffffff12;border-radius:11px;background:#ffffff08;color:#b9c6ff;font:inherit;font-size:20px;text-decoration:none}
+    .ranking-topbar-copy{text-align:center}
+    .ranking-topbar-copy strong,.ranking-topbar-copy small{display:block}
+    .ranking-topbar-copy strong{font-size:15px}
+    .ranking-topbar-copy small{margin-top:3px;color:#8290aa;font-size:10px}
+    .ranking-refresh{color:#c5baff;font-size:18px;cursor:pointer}
+    .ranking-nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));min-height:54px;border-bottom:1px solid #29354b;background:#121b2f}
+    .ranking-nav-link{display:flex;align-items:center;justify-content:center;min-width:0;padding:12px 8px;border-bottom:3px solid transparent;color:#98a5bd;font-size:13px;text-align:center;text-decoration:none;white-space:nowrap}
+    .ranking-nav-link:hover{color:#f3f5fa}
+    .ranking-nav-link.active{border-bottom-color:#74d7e2;color:#fff;font-weight:750}
+    .ranking-heading{display:grid;grid-template-columns:48px minmax(0,1fr) 32px;align-items:center;gap:12px;margin:18px 16px 14px;padding:14px;border:1px solid var(--heading-border,#9f7a28);border-radius:16px;background:var(--heading-background,linear-gradient(110deg,#22271f,#111a2d 80%))}
+    .ranking-heading.xp{--heading-border:#8250ac;--heading-background:linear-gradient(110deg,#201735,#111a2d 80%);--heading-accent:#bd69f4}
+    .ranking-heading.rich{--heading-border:#94721d;--heading-background:linear-gradient(110deg,#282619,#111a2d 80%);--heading-accent:#e9b625}
+    .ranking-heading.activity{--heading-border:#147698;--heading-background:linear-gradient(110deg,#102c39,#111a2d 80%);--heading-accent:#34c6e8}
+    .ranking-heading-icon{display:grid;width:44px;height:44px;place-items:center;border-radius:50%;background:#ffffff12;color:var(--heading-accent);font-size:22px}
+    .ranking-heading h1{margin:0;color:#f5f7fb;font-size:17px}
+    .ranking-heading p{margin:4px 0 0;color:#9da8bd;font-size:10px;letter-spacing:.14em}
+    .ranking-heading-trophy{justify-self:end;color:var(--heading-accent);font-size:22px}
+    .ranking{display:grid;gap:10px;margin:0 16px}
+    .rank-row{position:relative;isolation:isolate;display:grid;grid-template-columns:36px 40px minmax(0,1fr) auto;align-items:center;gap:10px;padding:12px 13px;overflow:hidden;border:1px solid #596375;border-radius:14px;background:var(--rank-background,linear-gradient(120deg,#151e2f,#10182a));color:inherit;text-decoration:none;transition:transform .15s ease,border-color .15s ease,filter .15s ease}
+    .rank-row.rank-first{--rank-background:linear-gradient(110deg,#12483e,#14233b 75%);border-color:#c3a330}
+    .rank-row.rainbow-background{background-size:300% 300%;animation:rank-rainbow-cycle 5s linear infinite}
+    .rank-row.rainbow-outline{border:6px solid transparent;background:var(--rank-background,linear-gradient(#202a40,#202a40)) padding-box,linear-gradient(90deg,#ff1744,#ff9100,#ffea00,#00e676,#00b0ff,#651fff,#ff1744) border-box;background-size:100% 100%,300% 100%;animation:rank-rainbow-cycle 5s linear infinite}
+    .rank-row.rainbow-outline.rainbow-background{background-size:300% 300%,300% 100%}
+    .rank-row:hover,.rank-row:focus-visible{transform:translateY(-2px);border-color:#7ea7ff;filter:brightness(1.1);outline:none}
+    .rank-row.rainbow-outline:hover,.rank-row.rainbow-outline:focus-visible{border-color:transparent}
+    .rank-place{display:grid;justify-items:center;gap:1px;color:#aab5c9}
+    .rank-medal{font-size:19px;line-height:1}
+    .rank-place small{margin:0;color:#aab5c9;font-size:9px}
+    .rank-avatar{position:relative;width:38px;height:38px;border-radius:50%;display:grid;place-items:center;background:#111827;color:#dcecff!important;font-size:15px;overflow:visible}
+    .rank-avatar.has-circle{border:3px solid var(--rank-circle)}
+    .rank-avatar.rainbow-circle{border:4px solid transparent;background:linear-gradient(#111827,#111827) padding-box,linear-gradient(90deg,#ff1744,#ff9100,#ffea00,#00e676,#00b0ff,#651fff,#ff1744) border-box;background-size:100% 100%,300% 100%;animation:rank-rainbow-cycle 5s linear infinite}
+    .rank-avatar.frozen-circle{position:relative;border:3px double #f5fcff;box-shadow:0 0 0 2px var(--rank-circle),0 0 14px var(--rank-circle)}
+    .rank-avatar.frozen-circle:before,.rank-avatar.frozen-circle:after{position:absolute;color:#eaf7ff;font-size:12px;text-shadow:0 0 5px #83dfff}
+    .rank-avatar.frozen-circle:before{content:"❄";bottom:-5px;left:-5px}
+    .rank-avatar.frozen-circle:after{content:"❄";top:-5px;right:-5px}
+    .rank-identity{display:block;min-width:0}
+    .rank-identity strong{display:block;overflow:hidden;color:#f5f7fb;font-size:13px;text-overflow:ellipsis;white-space:nowrap}
+    .rank-identity small{display:block;margin-top:4px;color:#b8c4d9;font-size:10px;line-height:1.35}
+    .rank-xp{color:#c376ff}
+    .rank-activity-total{color:#54cbe0}
+    .rank-balance-detail{color:#efc64f}
+    .rank-score{justify-self:end;text-align:right}
+    .rank-score strong{display:block;color:#f5f7fb;font-size:14px;white-space:nowrap}
+    .rank-score strong.money{color:#f5f7fb}
+    .rank-breakdown{grid-column:3/-1;display:flex;flex-wrap:wrap;gap:5px;margin-top:2px}
+    .rank-breakdown span{padding:5px 7px;border-radius:6px;background:#202b40;color:#bac5d8;font-size:9px;white-space:nowrap}
+    .rank-row.profile-frozen:after{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;opacity:.015;background-image:url("${profileSnowPattern()}");background-size:180px 180px}
+    .rank-row.frozen-outline{position:relative;isolation:isolate;overflow:hidden;border:4px double #f5fcff;box-shadow:0 0 0 2px var(--rank-outline),0 0 18px var(--rank-outline)}
+    .rank-row.frozen-outline:before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;opacity:.03;background-image:url("${profileSnowPattern()}");background-size:180px 180px}
+    .ranking-empty{margin:0;padding:18px;border:1px dashed #38445b;border-radius:12px;color:#9da8bd;text-align:center}
+    .public-ranking-card footer{margin:16px 16px 0;color:#71809d;font-size:10px;text-align:center}
+    @media(prefers-reduced-motion:reduce){.rank-row.rainbow-background,.rank-row.rainbow-outline,.rank-avatar.rainbow-circle{animation:none}}
+    @media(min-width:700px){.public-ranking-card{margin:28px auto}.ranking-nav{min-height:58px}.ranking-heading{margin:22px 24px 18px;padding:18px}.ranking-heading-icon{width:50px;height:50px}.ranking-heading h1{font-size:20px}.ranking{gap:12px;margin:0 24px}.rank-row{grid-template-columns:44px 46px minmax(0,1fr) auto;gap:14px;padding:16px 18px}.rank-avatar{width:42px;height:42px}.rank-identity strong{font-size:14px}.rank-identity small{font-size:11px}.rank-score strong{font-size:16px}.rank-breakdown span{padding:6px 9px;font-size:10px}.public-ranking-card footer{margin:18px 24px 0}}
+    @media(max-width:420px){body{min-height:100vh;padding:0}.public-ranking-card{min-height:100vh;border:0;border-radius:0;padding-bottom:24px}.ranking-topbar{top:8px}.ranking-nav{min-height:52px}.ranking-nav-link{padding:10px 4px;font-size:11px}.ranking-heading{grid-template-columns:40px minmax(0,1fr) 24px;gap:9px;margin:16px 8px 14px;padding:12px}.ranking-heading-icon{width:38px;height:38px;font-size:20px}.ranking-heading h1{font-size:15px}.ranking-heading-trophy{font-size:19px}.ranking{gap:9px;margin:0 8px}.rank-row{grid-template-columns:34px 38px minmax(0,1fr) auto;gap:7px;padding:10px 8px}.rank-avatar{width:34px;height:34px}.rank-identity strong{font-size:11px}.rank-identity small{font-size:9px}.rank-score strong{font-size:12px}.rank-breakdown{gap:4px}.rank-breakdown span{padding:4px 5px;font-size:8px}}
+  </style></head><body><main class="card public-ranking-card">
+    <nav class="ranking-topbar"><a class="ranking-back" href="${escapeHtml(memberPanelUrl)}" aria-label="Voltar ao painel de membro">←</a><div class="ranking-topbar-copy"><strong>${escapeHtml(botName)}</strong><small>${groupType} · ${escapeHtml(ranking.platform)}</small></div><button class="ranking-refresh" type="button" aria-label="Atualizar página" onclick="location.reload()">↻</button></nav>
+    <nav class="ranking-nav" aria-label="Rankings públicos">${navigation}</nav>
+    <header class="ranking-heading ${type}">
+      <span class="ranking-heading-icon" aria-hidden="true">${headingIcon}</span>
+      <div><h1>${escapeHtml(title)}</h1><p>${escapeHtml(ranking.groupName || botName)}</p></div>
+      <span class="ranking-heading-trophy" aria-hidden="true">🏆</span>
+    </header>
+    <section class="ranking" aria-label="${escapeHtml(title)}">${rows}</section>
+    <footer>Ranking local do grupo/servidor · ${escapeHtml(botName)}</footer>
+  </main></body></html>`;
+}
+
+function renderRankingLegacy(ranking) {
   const botName = config.getBotName();
   if (ranking.error) {
     return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Ranking não encontrado - ${escapeHtml(botName)}</title><style>${styles()}</style></head><body><main class="card error"><div class="brand">${escapeHtml(botName)}</div><h1>Ranking indisponível</h1><p>${escapeHtml(ranking.error)}</p></main></body></html>`;
@@ -9577,10 +10183,18 @@ function renderRankingEntry(ranking, entry, metrics) {
   const avatarImage = entry.avatarUrl
     ? `<img src="${escapeHtml(entry.avatarUrl)}" alt="" aria-hidden="true" referrerpolicy="no-referrer" style="position:absolute;inset:0;z-index:1;width:100%;height:100%;border-radius:50%;object-fit:cover" onerror="this.remove()">`
     : "";
-  const row = `${outlineFrostMarks}<strong>#${entry.position}</strong><span class="${avatarClasses}" ${avatarStyle}>${escapeHtml(initial)}${avatarImage}${circleFrostMarks}</span><span>${escapeHtml(entry.name)}<small>ID: ${escapeHtml(entry.userId)}</small></span>${metrics}`;
+  const medal = entry.position === 1 ? "🥇" : entry.position === 2 ? "🥈" : entry.position === 3 ? "🥉" : "";
+  const score = metrics.score
+    ? `<span class="rank-score"><strong${metrics.money ? ' class="money"' : ""}>${metrics.score}</strong></span>`
+    : "";
+  const breakdown = Array.isArray(metrics.breakdown)
+    ? `<span class="rank-breakdown">${metrics.breakdown.map(item => `<span>${item}</span>`).join("")}</span>`
+    : "";
+  const row = `${outlineFrostMarks}<span class="rank-place"><span class="rank-medal" aria-hidden="true">${medal}</span><small>#${entry.position}</small></span><span class="${avatarClasses}" ${avatarStyle}>${escapeHtml(initial)}${avatarImage}${circleFrostMarks}</span><span class="rank-identity"><strong>${escapeHtml(entry.name)}</strong><small>${escapeHtml(metrics.subtitle)}</small></span>${score}${breakdown}`;
+  const rankClasses = `${classes}${entry.position === 1 ? " rank-first" : ""}`;
   return entry.profileAvailable === false
-    ? `<div class="${classes}" ${style}>${row}</div>`
-    : `<a class="${classes}" ${style} href="${profileUrl}" aria-label="Abrir perfil de ${escapeHtml(entry.name)}">${row}</a>`;
+    ? `<div class="${rankClasses}" ${style}>${row}</div>`
+    : `<a class="${rankClasses}" ${style} href="${profileUrl}" aria-label="Abrir perfil de ${escapeHtml(entry.name)}" title="Usuário ${escapeHtml(entry.userId)}">${row}</a>`;
 }
 
 function renderCredentialSetupPage(botName, tokenIsValid) {
@@ -14127,4 +14741,4 @@ function start(options = {}) {
   return server;
 }
 
-module.exports = { start, readProfile, renderProfile, readRanking, readActivityRanking, renderRanking, renderChangelog, renderLocalAccount, renderLocalBank, renderEconomyTasks, renderSignalSearch, renderCosmeticsStore, renderShopCatalog, renderGroupAdmin, renderCommunityVipAdmin, renderEconomyAdmin, renderAntilinkAdmin, renderAntipalavrasAdmin, renderAntimediaAdmin, renderAntiraidAdmin, renderBlockcmdAdmin, renderWelcomeAdmin, renderAutomationAdmin, renderRpSystemAdmin, renderSchedulesAdmin, renderMonitorsAdmin, canManagePlatformGroup, canManageLocalVipPanel, buildSignalSearchApiPayload, buildEconomyStoreTasksApiPayload, buildBankApiPayload };
+module.exports = { start, readProfile, renderProfile, readRanking, readActivityRanking, renderRanking, renderChangelog, renderHome, renderLocalAccount, renderLocalBank, renderEconomyTasks, renderSignalSearch, renderCosmeticsStore, renderShopCatalog, renderGroupAdmin, renderCommunityVipAdmin, renderEconomyAdmin, renderAntilinkAdmin, renderAntipalavrasAdmin, renderAntimediaAdmin, renderAntiraidAdmin, renderBlockcmdAdmin, renderWelcomeAdmin, renderAutomationAdmin, renderRpSystemAdmin, renderSchedulesAdmin, renderMonitorsAdmin, canManagePlatformGroup, canManageLocalVipPanel, buildSignalSearchApiPayload, buildEconomyStoreTasksApiPayload, buildBankApiPayload };

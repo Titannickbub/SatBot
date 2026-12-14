@@ -32,7 +32,7 @@ test("signal search page shows both highlights and RPG characters without Recrui
         backgrounds: [],
         outlines: [],
         characters: [{ id: character.id, name: character.nome, rarity: character.raridade }],
-        pullsUntilGuarantee: {}
+        pullsUntilGuarantee: { [character.raridade]: 4 }
     };
 
     const html = webServer.renderSignalSearch({
@@ -67,6 +67,22 @@ test("signal search page shows both highlights and RPG characters without Recrui
     });
     assert.match(adminHtml, /Permitir Busca Especializada/);
     assert.match(html, /Monocromos: <strong id="signalMonochromes">3<\/strong>/);
+    assert.match(html, /class="signal-topbar"/);
+    assert.match(html, /class="signal-walletbar"/);
+    assert.match(html, /class="signal-store-nav"/);
+    assert.match(html, /id="signalTopBalance"/);
+    assert.match(html, /aria-controls="signalEspecializadaCard"/);
+    assert.match(html, /aria-controls="signalLocalCard"/);
+    assert.match(html, /data-signal-featured-panel="local" hidden/);
+    assert.match(html, /data-signal-level-card="local" hidden/);
+    assert.equal(html.match(/<h3>✦ Probabilidades &amp; Garantias<\/h3>/g)?.length, 2);
+    assert.match(html, /odds-money[^>]+>.*?SatCoins<\/strong><span>55%/);
+    assert.match(html, /odds-reset[^>]+>.*?Resets<\/strong><span>20%/);
+    assert.match(html, /Épico garantido em até 10 buscas/);
+    assert.match(html, /class="signal-odds-card"/);
+    assert.match(html, /class="signal-probability-list"/);
+    assert.match(html, /garantido em até 4 buscas/);
+    assert.match(html, /class="signal-prize-rarity"/);
     assert.match(html, /data-signal-cost="especializada:1">0\.00💷/);
     assert.match(html, /data-signal-cost="especializada:10">3 500\.00💷/);
     assert.match(html, /updateSignalCosts\(\)/);

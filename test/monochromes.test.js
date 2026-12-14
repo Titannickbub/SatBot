@@ -257,7 +257,7 @@ test("the Bot Shop sells one monochrome at the specialized-search price", async 
         items: economy.getStoreItems(),
         shieldCharges: 0
     }, "bot");
-    assert.match(html, /Monocromos: <strong id="shopMonochromes">1<\/strong>/);
+    assert.match(html, /Monocromos <strong id="shopMonochromes">1<\/strong>/);
     assert.match(html, /data-shop-purchase="monocromo"/);
     assert.match(html, /id="monochromeQuantityInput"[^>]*type="number"/);
     assert.match(html, /body:JSON\.stringify\(\{\.\.\.shopContext,selection,quantity\}\)/);
