@@ -404,6 +404,8 @@ function loadScope(scope) {
         scopeId: scope.id,
         scopeName: scope.name,
         enabled: false,
+        createdAt: new Date().toISOString(),
+        resetAt: null,
         includeVaultInRanking: false,
         vaultConfig: createVaultConfig(),
         accounts: {},
@@ -420,6 +422,8 @@ function loadScope(scope) {
                     scopeId: parsed.scopeId || scope.id,
                     scopeName: parsed.scopeName || scope.name,
                     enabled: parsed.enabled === true,
+                    createdAt: normalizeDate(parsed.createdAt) || getFileCreationDate(dataFile),
+                    resetAt: normalizeDate(parsed.resetAt),
                     includeVaultInRanking: parsed.includeVaultInRanking === true,
                     vaultConfig: normalizeVaultConfig(parsed.vaultConfig),
                     accounts: parsed.accounts && typeof parsed.accounts === "object" && !Array.isArray(parsed.accounts)
@@ -437,6 +441,24 @@ function loadScope(scope) {
 
     scopeCache.set(scope.key, data);
     return data;
+}
+
+function normalizeDate(value) {
+    if (value === null || value === undefined || value === "") return null;
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
+function getFileCreationDate(dataFile) {
+    try {
+        const birthtimeMs = fs.statSync(dataFile).birthtimeMs;
+        if (Number.isFinite(birthtimeMs) && birthtimeMs > 0) {
+            return new Date(birthtimeMs).toISOString();
+        }
+    } catch {
+        // O arquivo será criado novamente com a data atual.
+    }
+    return new Date().toISOString();
 }
 
 function saveScope(scope, data) {
@@ -503,6 +525,16 @@ function isEnabled(message) {
     const scope = getScope(message);
     if (!scope) return false;
     return loadScope(scope).enabled === true;
+}
+
+function getSystemMetadata(message) {
+    const scope = getScope(message);
+    if (!scope) return null;
+    const data = loadScope(scope);
+    return {
+        createdAt: data.createdAt,
+        resetAt: data.resetAt
+    };
 }
 
 function isSpecializedSignalSearchEnabled(message) {
@@ -1291,6 +1323,7 @@ function resetBalance(message, userId) {
     const previousVaultBalance = Math.max(0, Number(account.vaultBalance) || 0);
     account.balance = 0;
     account.vaultBalance = 0;
+    store.resetAt = new Date().toISOString();
     saveScope(scope, store);
     recordAuditLog(message, "balance",
         `👤 ${auditLogs.describeActor(message)}\n` +
@@ -1310,6 +1343,7 @@ function resetAllBalances(message) {
         account.balance = 0;
         account.vaultBalance = 0;
     }
+    store.resetAt = new Date().toISOString();
     saveScope(scope, store);
     recordAuditLog(message, "balance",
         `${auditLogs.describeActor(message)} zerou os saldos de todos os membros (${accounts.length} contas).`);
@@ -3887,6 +3921,7 @@ module.exports = {
     invalidateScope,
     getLocalDate,
     isEnabled,
+    getSystemMetadata,
     setEnabled,
     refreshNames,
     LEVEL_UP_REWARD_BASE,

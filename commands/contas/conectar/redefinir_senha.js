@@ -39,7 +39,7 @@ Depois, entre no dashboard usando o usuário ou o ID central e a senha que defin
             const setupUrl = new URL("/configurar-login", `${baseUrl}/`);
             setupUrl.searchParams.set("token", token);
             await message.reply({
-                text: "🔐 Copie a próxima mensagem inteira e cole na barra de endereços do navegador. O link é válido por 15 minutos e só pode ser usado uma vez. Na página, defina seu usuário e senha. Não compartilhe o link: quem o possuir pode alterar as credenciais da sua Conta Central."
+                text: "🔐 Copie a próxima mensagem inteira e cole na barra de endereços do navegador. O link é válido por 15 minutos e só pode ser usado uma vez. Na página, defina seu usuário e senha. Não compartilhe o link: quem o possuir pode alterar as credenciais da sua Conta Central.\n\nCaso esteja usando nosso app, vá em Login → Não sei meu login. Já recebi o token: cole o link na aba Token ou link recebido e preencha os outros dados como quiser para definir seu usuário e senha."
             });
             await message.reply({ text: setupUrl.toString() });
             return webLinks.sendHttpBrowserNotice(message, setupUrl.toString());

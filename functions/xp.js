@@ -16,6 +16,24 @@ function filePath(message) {
     return id ? path.join(dataDir, `${id.replace(/[\\/:*?"<>|]/g, "_")}.json`) : null;
 }
 
+function normalizeDate(value) {
+    if (value === null || value === undefined || value === "") return null;
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
+function getCreationDate(target) {
+    try {
+        const birthtimeMs = fs.statSync(target).birthtimeMs;
+        if (Number.isFinite(birthtimeMs) && birthtimeMs > 0) {
+            return new Date(birthtimeMs).toISOString();
+        }
+    } catch {
+        // O arquivo será criado novamente com a data atual.
+    }
+    return new Date().toISOString();
+}
+
 function defaultData(message) {
     const scope = economy.getScope(message);
     return {
@@ -23,6 +41,8 @@ function defaultData(message) {
         chatId: String(scope.id),
         groupName: scope.name,
         enabled: false,
+        createdAt: new Date().toISOString(),
+        resetAt: null,
         levelUp: {
             muted: false,
             chatId: null,
@@ -43,6 +63,8 @@ function load(message) {
         return {
             ...defaultData(message),
             ...data,
+            createdAt: normalizeDate(data.createdAt) || getCreationDate(target),
+            resetAt: normalizeDate(data.resetAt),
             levelUp: { ...defaultData(message).levelUp, ...(data.levelUp || {}) },
             users: data.users && typeof data.users === "object" ? data.users : {}
         };
@@ -144,6 +166,7 @@ function resetUser(message, userId) {
     if (!user || typeof user !== "object") return null;
     const previousXp = Math.max(0, Number(user.xp) || 0);
     user.xp = 0;
+    data.resetAt = new Date().toISOString();
     save(message, data);
     return { ...user, previousXp };
 }
@@ -156,6 +179,7 @@ function resetAll(message) {
     for (const user of users) {
         if (user && typeof user === "object") user.xp = 0;
     }
+    data.resetAt = new Date().toISOString();
     save(message, data);
     return count;
 }

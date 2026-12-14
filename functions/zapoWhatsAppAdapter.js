@@ -46,11 +46,15 @@ function createZapoWhatsAppClient({ databasePath, sessionId, fetchBuffer }) {
 }
 
 function normalizeGroupMetadata(metadata) {
+  const {
+    isParentGroup,
+    generalSubgroup,
+    linkedParentJid,
+    ...groupMetadata
+  } = metadata;
+
   return {
-    ...metadata,
-    linkedParent: metadata.linkedParentJid || null,
-    isCommunity: metadata.isParentGroup,
-    isCommunityAnnounce: metadata.generalSubgroup,
+    ...groupMetadata,
     participants: (metadata.participants || []).map((participant) => ({
       ...participant,
       id: participant.jid,

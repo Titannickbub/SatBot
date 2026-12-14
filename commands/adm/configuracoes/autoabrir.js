@@ -80,9 +80,6 @@ module.exports = {
         if (message.isPrivate) {
             return message.reply({ text: "❌ Este comando só pode ser usado em grupos ou canais compatíveis." });
         }
-        if (message.platform === "whatsapp" && message.isCommunity) {
-            return message.reply({ text: "❌ A programação não está disponível em comunidades do WhatsApp." });
-        }
         if (!await canManage(message)) {
             return message.reply({ text: "❌ Apenas administradores ou pessoas com permissão para gerenciar o chat podem programar os horários." });
         }

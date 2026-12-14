@@ -47,9 +47,6 @@ function getTarget(messageOrTarget) {
     if (messageOrTarget?.isPrivate) {
         throw new Error("Este recurso não está disponível em conversas privadas.");
     }
-    if (target.platform === "whatsapp" && messageOrTarget?.isCommunity) {
-        throw new Error("O controle de abertura não está disponível em comunidades do WhatsApp.");
-    }
     return target;
 }
 

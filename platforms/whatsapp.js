@@ -1229,10 +1229,6 @@ async function setChatOpen(chatId, isOpen) {
   }
 
   const metadata = await sock.groupMetadata(chatId);
-  if (metadata.isCommunity || metadata.isCommunityAnnounce) {
-    throw new Error("[WHATSAPP] O controle de abertura não está disponível em comunidades.");
-  }
-
   const isCurrentlyOpen = !metadata.announce;
   if (isCurrentlyOpen === Boolean(isOpen)) return false;
 
@@ -1247,17 +1243,13 @@ async function getChatOpen(chatId) {
     throw new Error("[WHATSAPP] A consulta do estado só funciona em grupos.");
   }
   const metadata = await sock.groupMetadata(chatId);
-  if (metadata.isCommunity || metadata.isCommunityAnnounce) {
-    throw new Error("[WHATSAPP] O controle de abertura não está disponível em comunidades.");
-  }
   return !metadata.announce;
 }
 
 async function checkChatControlSupport(chatId) {
   const sock = global.whatsappSock;
   if (!sock || !String(chatId).endsWith("@g.us")) return false;
-  const metadata = await sock.groupMetadata(chatId);
-  return !metadata.isCommunity && !metadata.isCommunityAnnounce;
+  return true;
 }
 
 /**

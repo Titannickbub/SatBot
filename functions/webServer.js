@@ -395,7 +395,6 @@ async function getLinkedPlatformGroups(platform, platformId) {
     const participatingGroups = await sock.groupFetchAllParticipating();
     const areJidsSameUser = baileysPkg.areJidsSameUser;
     return Object.entries(participatingGroups).flatMap(([groupId, metadata]) => {
-      if (metadata?.isCommunity && !metadata.isCommunityAnnounce) return [];
       const participants = Array.isArray(metadata?.participants) ? metadata.participants : [];
       const linkedParticipant = participants.find(participant => {
         const participantIds = [participant.id, participant.lid, participant.phoneNumber].filter(Boolean);

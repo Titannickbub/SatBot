@@ -23,6 +23,10 @@ O bot envia o link sozinho em uma mensagem. Se o painel estiver configurado com 
             return message.reply({ text: "❌ O painel web ainda não está configurado. Peça a um super usuário para usar set_dominio." });
         }
 
-        return webLinks.replyWithLink(message, link);
+        return webLinks.replyWithLink(
+            message,
+            link,
+            "Caso esteja usando nosso app, é só colar o link na aba Adicionar painel, ou clicar no link e escolher Abrir com SatBot Painel."
+        );
     }
 };

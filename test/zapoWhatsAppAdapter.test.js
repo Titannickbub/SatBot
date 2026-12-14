@@ -105,7 +105,12 @@ test("legacy socket facade translates send results and group metadata", async ()
   assert.deepEqual(result, { key: { id: "message-id" } });
   assert.deepEqual(sent, ["group@g.us", { type: "text", text: "hello" }, {}]);
   assert.equal(socket.user.id, "bot@s.whatsapp.net");
-  assert.equal(metadata.linkedParent, "community@g.us");
+  assert.equal(metadata.linkedParent, undefined);
+  assert.equal(metadata.isCommunity, undefined);
+  assert.equal(metadata.isCommunityAnnounce, undefined);
+  assert.equal(metadata.isParentGroup, undefined);
+  assert.equal(metadata.generalSubgroup, undefined);
+  assert.equal(metadata.linkedParentJid, undefined);
   assert.equal(metadata.participants[0].id, "member@s.whatsapp.net");
   assert.deepEqual(pendingRequests, [{ jid: "group@g.us-requester" }]);
   assert.equal(metadata.participants[0].admin, "admin");

@@ -2,6 +2,7 @@ const packageInfo = require("../package.json");
 
 const releaseNotes = Object.freeze({
     features: Object.freeze([
+        "Os status de atividade, XP e economia agora mostram a data de criação do contador e o último reset.",
         "Painel web agora permite realizar as tarefas da economia.",
         "Comando perfil_text atualizado.",
         "Figurinhas com áudio pelos comandos sa, fa e ra validadas para iOS.",
