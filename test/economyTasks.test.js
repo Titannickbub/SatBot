@@ -219,7 +219,9 @@ test("work commands wait 5 seconds and execute once before antispam cooldown end
     let delayMs;
     let now = Date.now();
     let scheduleCalls = 0;
-    message.reply = async payload => {
+    message.target = { threadId: "123" };
+    message.reply = async function (payload) {
+        assert.equal(this.target.threadId, "123");
         replies.push(payload);
         return payload;
     };

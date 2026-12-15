@@ -151,12 +151,12 @@ function scheduleExecution(message, taskState, options, delayMs) {
             await react(message, getTaskIcon(taskState.task), false);
             await react(message, "✅", true);
             if (replyPayload) {
-                await (options.reply || message.reply)(replyPayload);
+                await (options.reply || message.reply).call(message, replyPayload);
             }
         } catch (error) {
             console.error("[ECONOMY_TASK] Falha ao concluir tarefa:", error);
             try {
-                await (options.reply || message.reply)({
+                await (options.reply || message.reply).call(message, {
                     text: "❌ Não foi possível concluir a tarefa. Tente iniciá-la novamente."
                 });
             } catch (replyError) {
