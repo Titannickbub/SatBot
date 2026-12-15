@@ -71,6 +71,10 @@ function readCatalog() {
             character.respawnLevel = null;
             migrated = true;
         }
+        if (character && character.respawnName === undefined) {
+            character.respawnName = "Respawn";
+            migrated = true;
+        }
     }
     for (const effect of Array.isArray(catalog?.efeitos) ? catalog.efeitos : []) {
         if (effect && typeof effect === "object" && effect.afinidadeId === undefined) {
@@ -188,6 +192,12 @@ function validateCatalog(catalog) {
         if (character.respawnLevel !== null &&
             (!Number.isInteger(character.respawnLevel) || character.respawnLevel < 1)) {
             throw new Error(`O nível de respawn do personagem ${character.id} precisa ser um inteiro positivo ou null.`);
+        }
+        if (character.respawnName !== undefined) {
+            requireText(character.respawnName, `Nome do respawn do personagem ${character.id}`);
+            if (character.respawnName.trim().length > 40) {
+                throw new Error(`O nome do respawn do personagem ${character.id} deve ter até 40 caracteres.`);
+            }
         }
         requirePositiveNumber(character.hp, `HP do personagem ${character.id}`);
         for (const resource of ["mana", "stamina", "agilidade"]) {
@@ -490,6 +500,7 @@ function buildCharacter(catalog, id, input, media) {
         respawnLevel: input.respawnLevel === null || input.respawnLevel === undefined
             ? null
             : Number(input.respawnLevel),
+        respawnName: String(input.respawnName || "Respawn").trim(),
         limiteGolpesAprendidos: input.limiteGolpesAprendidos === null
             ? null
             : Number(input.limiteGolpesAprendidos)

@@ -658,12 +658,25 @@ test("core routes plain WhatsApp numeric messages to the battle handler", async 
             chatType: "group",
             isPrivate: false,
             userId: "player@s.whatsapp.net",
-            text: "2",
+            text: "1 1",
             raw: {},
             reply: async () => {}
         });
 
-        assert.deepEqual(inputs, ["2"]);
+        for (const text of ["1 2", "2 1", "2"]) {
+            await core.handleMessage({
+                platform: "whatsapp",
+                chatId: "group-1@g.us",
+                chatType: "group",
+                isPrivate: false,
+                userId: "player@s.whatsapp.net",
+                text,
+                raw: {},
+                reply: async () => {}
+            });
+        }
+
+        assert.deepEqual(inputs, ["1 1", "1 2", "2 1", "2"]);
     } finally {
         if (previousHandler) functions.rpgBattleCommands = previousHandler;
         else delete functions.rpgBattleCommands;

@@ -43,6 +43,43 @@ const catalog = {
     ]
 };
 
+test("catalog entries include the respawn at its unlock level and keep it visible on crowded cards", () => {
+    const character = {
+        ...catalog.personagens[0],
+        respawnLevel: 3,
+        respawnName: "Retorno",
+        golpesPermanentes: [0, 1, 2, 3, 4]
+    };
+    const moveCatalog = {
+        ...catalog,
+        golpes: [
+            { id: 0, nome: "Golpe 1", nivelDesbloqueio: 1 },
+            { id: 1, nome: "Golpe 2", nivelDesbloqueio: 2 },
+            { id: 2, nome: "Golpe 3", nivelDesbloqueio: 4 },
+            { id: 3, nome: "Golpe 4", nivelDesbloqueio: 5 },
+            { id: 4, nome: "Golpe 5", nivelDesbloqueio: 6 }
+        ]
+    };
+
+    const entries = rpgCommands._internals.getCatalogEntries(character, moveCatalog);
+    assert.deepEqual(entries.map(entry => [entry.nome, entry.nivelDesbloqueio]), [
+        ["Golpe 1", 1],
+        ["Golpe 2", 2],
+        ["Retorno", 3],
+        ["Golpe 3", 4],
+        ["Golpe 4", 5],
+        ["Golpe 5", 6]
+    ]);
+
+    const displayed = rpgCommands._internals.getDisplayedCatalogEntries(character, moveCatalog);
+    assert.deepEqual(displayed.map(entry => entry.nome), [
+        "Golpe 1",
+        "Golpe 2",
+        "Retorno",
+        "Golpe 3"
+    ]);
+});
+
 test("character card renders game stats and portrait into a PNG banner", async () => {
     const portrait = await sharp({
         create: {

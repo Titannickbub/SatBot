@@ -20,6 +20,7 @@ function renderPage(platform) {
         <div class="grid"><label>Fraquezas<select name="fraquezas" multiple required></select></label><label>Afinidades (opcional)<select name="afinidades" multiple></select></label></div>
         <label class="check"><input name="clonador" type="checkbox"> Pode clonar golpes (ganha Clone Travado, que não pode ser esquecido)</label>
         <div class="grid"><label class="check"><input name="respawn" type="checkbox"> Respawn habilitado</label><label>Nível mínimo para respawn<input name="respawnNivel" type="number" min="1" step="1"></label></div>
+        <label>Nome do respawn no catálogo<input name="respawnNome" maxlength="40" value="Respawn"><span class="hint">Será exibido entre os golpes no nível configurado.</span></label>
         <label>Golpes permanentes<select name="golpes" multiple></select><span class="hint">Obrigatório para personagens que não clonam. O limite total inclui golpes permanentes e clonados.</span></label>
         <div class="grid"><label>Limite total de golpes<input name="limite" type="number" min="0" step="1" required></label><label class="check"><input name="ilimitado" type="checkbox"> Sem limite de golpes</label></div>
         <button class="primary" type="submit">${edit ? "Salvar alterações" : "Criar personagem"}</button>
@@ -261,6 +262,7 @@ function fillCharacterForm(form,item){
   form.elements.clonador.checked=item.podeClonarGolpes;
   form.elements.respawn.checked=item.respawnLevel!==null;
   form.elements.respawnNivel.value=item.respawnLevel===null?"":item.respawnLevel;
+  form.elements.respawnNome.value=item.respawnName||"Respawn";
   setSelected(form.elements.golpes,item.golpesPermanentes||[]);
   form.elements.ilimitado.checked=item.limiteGolpesAprendidos===null;
   form.elements.limite.value=item.limiteGolpesAprendidos===null?"":item.limiteGolpesAprendidos;
@@ -271,6 +273,8 @@ function syncCharacterOptions(form){
   form.elements.limite.disabled=form.elements.ilimitado.checked;
   form.elements.respawnNivel.disabled=!form.elements.respawn.checked;
   form.elements.respawnNivel.required=form.elements.respawn.checked;
+  form.elements.respawnNome.disabled=!form.elements.respawn.checked;
+  form.elements.respawnNome.required=form.elements.respawn.checked;
 }
 async function load(){
   const result=await api("GET");catalog=result.catalog;
@@ -315,7 +319,7 @@ async function load(){
     "Base "+item.base+" · "+rpgSexLabel(item.sexo)+" · "+rpgRarityLabel(item.raridade)+" · HP "+item.hp+" · Mana "+item.mana+" · Stamina "+item.stamina+" · Agilidade "+item.agilidade+
     " · Fraquezas "+item.fraquezas.map(weaknessName).join(", ")+
     " · Afinidades "+((item.afinidades||[]).map(weaknessName).join(", ")||"nenhuma")+
-    " · "+(item.podeClonarGolpes?"clonador":"não clonador")+" · Respawn "+(item.respawnLevel===null?"desabilitado":"nível "+item.respawnLevel)+
+    " · "+(item.podeClonarGolpes?"clonador":"não clonador")+" · Respawn "+(item.respawnLevel===null?"desabilitado":(item.respawnName||"Respawn")+" nível "+item.respawnLevel)+
     " · Limite "+(item.limiteGolpesAprendidos===null?"ilimitado":item.limiteGolpesAprendidos),
     item=>{
       const form=document.getElementById("characterEditForm");selectForEdit(form.elements.id,item,()=>fillCharacterForm(form,item));
@@ -363,6 +367,7 @@ function characterPayload(form){
     nome:form.elements.nome.value,base:form.elements.base.value,sexo:form.elements.sexo.value,hp:Number(form.elements.hp.value),mana:Number(form.elements.mana.value),
     raridade:form.elements.raridade.value,
     respawnLevel:form.elements.respawn.checked?Number(form.elements.respawnNivel.value):null,
+    respawnName:form.elements.respawnNome.value.trim()||"Respawn",
     stamina:Number(form.elements.stamina.value),agilidade:Number(form.elements.agilidade.value),
     fraquezas:selectedValues(form.elements.fraquezas),afinidades:selectedValues(form.elements.afinidades),
     podeClonarGolpes:form.elements.clonador.checked,golpesPermanentes:selectedValues(form.elements.golpes),

@@ -179,7 +179,11 @@ test("characters require a valid weakness and clonable characters require Clone 
 
     assert.throws(() => rpgMaker.validateCatalog(catalog), /fraquezas inválidas/);
     character.fraquezas = [0];
+    character.respawnName = "Retorno";
     assert.doesNotThrow(() => rpgMaker.validateCatalog(catalog));
+    character.respawnName = " ".repeat(1);
+    assert.throws(() => rpgMaker.validateCatalog(catalog), /Nome do respawn/);
+    character.respawnName = "Respawn";
 
     character.base = "";
     assert.throws(() => rpgMaker.validateCatalog(catalog), /Base do personagem/);

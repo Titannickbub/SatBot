@@ -23,6 +23,8 @@ test("RPG Maker page has create, edit, and list actions for every main section",
     assert.match(html, /name="respawn"/);
     assert.match(html, /name="respawnNivel"/);
     assert.match(html, /Nível mínimo para respawn/);
+    assert.match(html, /name="respawnNome"/);
+    assert.match(html, /Nome do respawn no catálogo/);
     assert.match(html, /name="personagemSecundario"/);
     assert.match(html, /name="secundarioMana"/);
     assert.match(html, /name="secundarioStamina"/);

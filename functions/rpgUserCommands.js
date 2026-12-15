@@ -79,11 +79,31 @@ function fitText(value, maxLength) {
     return `${characters.slice(0, maxLength - 1).join("")}…`;
 }
 
-function getMoveEntries(character, catalog) {
+function getCatalogEntries(character, catalog) {
     const moveIds = character.podeClonarGolpes
         ? [character.golpeClonagemId]
         : character.golpesPermanentes;
-    return moveIds.map(id => catalog.golpes.find(move => move.id === id)).filter(Boolean);
+    const entries = moveIds.map(id => catalog.golpes.find(move => move.id === id)).filter(Boolean);
+    if (character.respawnLevel !== null && character.respawnLevel !== undefined) {
+        entries.push({
+            nome: character.respawnName || "Respawn",
+            nivelDesbloqueio: character.respawnLevel,
+            tipo: "respawn"
+        });
+    }
+    return entries.sort((left, right) => left.nivelDesbloqueio - right.nivelDesbloqueio);
+}
+
+function getDisplayedCatalogEntries(character, catalog, limit = 4) {
+    const entries = getCatalogEntries(character, catalog);
+    if (entries.length <= limit) return entries;
+    const respawn = entries.find(entry => entry.tipo === "respawn");
+    const displayed = entries.slice(0, limit);
+    if (respawn && !displayed.includes(respawn)) {
+        displayed[limit - 1] = respawn;
+        displayed.sort((left, right) => left.nivelDesbloqueio - right.nivelDesbloqueio);
+    }
+    return displayed;
 }
 
 function getCharacterImagePath(character) {
@@ -120,15 +140,17 @@ async function renderCharacterCard(character, catalog, imageBuffer = null, stats
         .map(id => catalog.fraquezas.find(entry => entry.id === id)?.nome)
         .filter(Boolean)
         .join(" · ") || "Nenhuma";
-    const moves = getMoveEntries(character, catalog).slice(0, 4);
-    const moveRows = moves.map((move, index) => {
+    const allEntries = getCatalogEntries(character, catalog);
+    const entries = getDisplayedCatalogEntries(character, catalog);
+    const moveRows = entries.map((move, index) => {
         const top = 504 + index * 29;
-        return `<text x="550" y="${top}" fill="#eaf7ff" font-family="Arial,Segoe UI,sans-serif" font-size="17px" font-weight="700">${escapeXml(fitText(move.nome, 29))}</text>
+        const label = move.tipo === "respawn" ? `↻ ${move.nome}` : move.nome;
+        return `<text x="550" y="${top}" fill="#eaf7ff" font-family="Arial,Segoe UI,sans-serif" font-size="17px" font-weight="700">${escapeXml(fitText(label, 29))}</text>
 <text x="1105" y="${top}" fill="#93b9d2" font-family="Arial,Segoe UI,sans-serif" font-size="14px" font-weight="700" text-anchor="end">NÍVEL ${escapeXml(move.nivelDesbloqueio)}</text>`;
     }).join("");
-    const additionalMoves = getMoveEntries(character, catalog).length - moves.length;
-    const extraMoves = additionalMoves > 0
-        ? `<text x="550" y="615" fill="#93b9d2" font-family="Arial,Segoe UI,sans-serif" font-size="13px">+ ${additionalMoves} golpe(s)</text>`
+    const additionalEntries = allEntries.length - entries.length;
+    const extraMoves = additionalEntries > 0
+        ? `<text x="550" y="615" fill="#93b9d2" font-family="Arial,Segoe UI,sans-serif" font-size="13px">+ ${additionalEntries} entrada(s)</text>`
         : "";
     const svg = `<svg width="${CARD_WIDTH}" height="${CARD_HEIGHT}" viewBox="0 0 ${CARD_WIDTH} ${CARD_HEIGHT}" xmlns="http://www.w3.org/2000/svg">
 <defs>
@@ -1658,6 +1680,8 @@ module.exports = {
         parsePage,
         renderCatalogPage,
         sortCharactersByBase,
+        getCatalogEntries,
+        getDisplayedCatalogEntries,
         renderCharacterCard
     }
 };

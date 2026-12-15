@@ -549,7 +549,7 @@ async function handleMessage(message) {
             }
         }
 
-        if (message.platform === "whatsapp" && /^\d+$/.test(text.trim())) {
+        if (message.platform === "whatsapp" && /^\d+(?:\s+\d+)?$/.test(text.trim())) {
             const handleTurnInput = functions.rpgBattleCommands?.handleWhatsAppTurnInput;
             if (typeof handleTurnInput === "function" && await handleTurnInput(message)) {
                 return;
