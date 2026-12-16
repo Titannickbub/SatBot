@@ -1,11 +1,31 @@
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
+const itemRarity = require("./itemRarity");
 
 const RPG_DIR = path.join(__dirname, "..", "settings", "rpg");
 const CATALOG_PATH = path.join(RPG_DIR, "personagens.json");
 const MEDIA_DIR = path.join(RPG_DIR, "personagens_media");
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+const LEGACY_CHARACTER_BASE = "Sem base";
+const LEGACY_CHARACTER_SEX = "desconhecido";
+const RARITY_LABELS = Object.freeze({
+    [itemRarity.COMMON]: "Comum",
+    [itemRarity.UNCOMMON]: "Incomum",
+    [itemRarity.RARE]: "Raro",
+    [itemRarity.EPIC]: "Épico",
+    [itemRarity.LEGENDARY]: "Lendário"
+});
+const CHARACTER_RARITIES = Object.freeze(Object.keys(RARITY_LABELS));
+const SEX_LABELS = Object.freeze({
+    feminino: "Feminino",
+    masculino: "Masculino",
+    intersexo: "Intersexo",
+    nao_binario: "Não binário",
+    agenero: "Agênero",
+    desconhecido: "Desconhecido"
+});
+const CHARACTER_SEXES = Object.freeze(Object.keys(SEX_LABELS));
 const IMAGE_FORMATS = [
     { ext: "png", mimeType: "image/png", signature: buffer => buffer.length >= 8 && buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) },
     { ext: "jpg", mimeType: "image/jpeg", signature: buffer => buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff },
@@ -31,7 +51,43 @@ function readCatalog() {
     } catch (error) {
         throw new Error(`O catálogo RPG contém JSON inválido: ${error.message}`);
     }
+    let migrated = false;
+    for (const character of Array.isArray(catalog?.personagens) ? catalog.personagens : []) {
+        if (character && character.raridade === undefined) {
+            character.raridade = itemRarity.UNCOMMON;
+            migrated = true;
+        }
+        if (character && (character.base === undefined || character.base === null ||
+            (typeof character.base === "string" && !character.base.trim()))) {
+            character.base = LEGACY_CHARACTER_BASE;
+            migrated = true;
+        }
+        if (character && (character.sexo === undefined || character.sexo === null ||
+            (typeof character.sexo === "string" && !character.sexo.trim()))) {
+            character.sexo = LEGACY_CHARACTER_SEX;
+            migrated = true;
+        }
+        if (character && character.respawnLevel === undefined) {
+            character.respawnLevel = null;
+            migrated = true;
+        }
+        if (character && character.respawnName === undefined) {
+            character.respawnName = "Respawn";
+            migrated = true;
+        }
+    }
+    for (const effect of Array.isArray(catalog?.efeitos) ? catalog.efeitos : []) {
+        if (effect && typeof effect === "object" && effect.afinidadeId === undefined) {
+            effect.afinidadeId = null;
+            migrated = true;
+        }
+        if (effect && typeof effect === "object" && effect.danoPassivoPorRodada === undefined) {
+            effect.danoPassivoPorRodada = 0;
+            migrated = true;
+        }
+    }
     validateCatalog(catalog);
+    if (migrated) writeCatalog(catalog);
     return catalog;
 }
 
@@ -60,6 +116,17 @@ function validateCatalog(catalog) {
     const effectIds = new Set(catalog.efeitos.map(item => item.id));
     const moveIds = new Set(catalog.golpes.map(item => item.id));
 
+    for (const effect of catalog.efeitos) {
+        if (effect.afinidadeId !== null && !weaknessIds.has(effect.afinidadeId)) {
+            throw new Error(`O efeito ${effect.id} referencia uma afinidade inexistente.`);
+        }
+        requireNonNegativeInteger(
+            effect.danoPassivoPorRodada,
+            `Dano passivo do efeito ${effect.id}`
+        );
+    }
+
+    const characterIds = new Set(catalog.personagens.map(character => character.id));
     for (const move of catalog.golpes) {
         requireText(move.nome, `Nome do golpe ${move.id}`);
         if (!Array.isArray(move.frases) || !move.frases.length ||
@@ -80,12 +147,57 @@ function validateCatalog(catalog) {
         if (!Array.isArray(move.efeitos) || move.efeitos.some(id => !effectIds.has(id))) {
             throw new Error(`O golpe ${move.id} referencia efeitos inválidos.`);
         }
+        if (move.tipoAcao !== undefined && !["ataque", "cura"].includes(move.tipoAcao)) {
+            throw new Error(`O golpe ${move.id} precisa ter uma ação válida.`);
+        }
+        if (move.personagemSecundarioId !== undefined &&
+            move.personagemSecundarioId !== null &&
+            (!Number.isSafeInteger(move.personagemSecundarioId) ||
+                !characterIds.has(move.personagemSecundarioId))) {
+            throw new Error(`O golpe ${move.id} referencia um personagem secundário inexistente.`);
+        }
+        if (move.personagemSecundarioId !== null &&
+            move.personagemSecundarioId !== undefined &&
+            move.custoSecundario === undefined) {
+            throw new Error(`O golpe ${move.id} precisa definir custos do personagem secundário.`);
+        }
+        if (move.custoSecundario !== undefined) {
+            if (!move.custoSecundario || typeof move.custoSecundario !== "object") {
+                throw new Error(`O golpe ${move.id} precisa definir custos do personagem secundário.`);
+            }
+            for (const resource of ["mana", "stamina", "hp"]) {
+                requireNonNegativeNumber(
+                    move.custoSecundario[resource],
+                    `Custo secundário de ${resource} do golpe ${move.id}`
+                );
+            }
+        }
     }
 
     for (const character of catalog.personagens) {
         requireText(character.nome, `Nome do personagem ${character.id}`);
+        requireText(character.base, `Base do personagem ${character.id}`);
+        if (character.base.trim().length > 80) {
+            throw new Error(`A base do personagem ${character.id} deve ter até 80 caracteres.`);
+        }
+        if (!CHARACTER_SEXES.includes(character.sexo)) {
+            throw new Error(`O personagem ${character.id} precisa ter um sexo válido.`);
+        }
+        if (!CHARACTER_RARITIES.includes(character.raridade)) {
+            throw new Error(`O personagem ${character.id} precisa ter uma raridade válida.`);
+        }
         if (typeof character.podeClonarGolpes !== "boolean") {
             throw new Error(`O personagem ${character.id} precisa definir podeClonarGolpes.`);
+        }
+        if (character.respawnLevel !== null &&
+            (!Number.isInteger(character.respawnLevel) || character.respawnLevel < 1)) {
+            throw new Error(`O nível de respawn do personagem ${character.id} precisa ser um inteiro positivo ou null.`);
+        }
+        if (character.respawnName !== undefined) {
+            requireText(character.respawnName, `Nome do respawn do personagem ${character.id}`);
+            if (character.respawnName.trim().length > 40) {
+                throw new Error(`O nome do respawn do personagem ${character.id} deve ter até 40 caracteres.`);
+            }
         }
         requirePositiveNumber(character.hp, `HP do personagem ${character.id}`);
         for (const resource of ["mana", "stamina", "agilidade"]) {
@@ -98,6 +210,11 @@ function validateCatalog(catalog) {
         if (character.afinidades !== undefined &&
             (!Array.isArray(character.afinidades) || character.afinidades.some(id => !weaknessIds.has(id)))) {
             throw new Error(`O personagem ${character.id} referencia afinidades inválidas.`);
+        }
+        if (character.efeitosPresenca !== undefined &&
+            (!Array.isArray(character.efeitosPresenca) ||
+                character.efeitosPresenca.some(id => !effectIds.has(id)))) {
+            throw new Error(`O personagem ${character.id} referencia efeitos de presença inválidos.`);
         }
         validateCharacterImageReference(character.media, character.id);
         const cloneEnabled = character.podeClonarGolpes === true;
@@ -203,19 +320,59 @@ function updateAttribute(catalog, id, name) {
     return updateDefinitionName(catalog.fraquezas, id, name, "atributo");
 }
 
-function createEffect(catalog, name) {
+function buildEffect(id, name, input = {}) {
+    const affinityValue = input.afinidadeId;
+    const effect = {
+        id,
+        nome: String(name || "").trim(),
+        afinidadeId: affinityValue === null || affinityValue === undefined || affinityValue === ""
+            ? null
+            : Number(affinityValue),
+        danoPassivoPorRodada: Number(input.danoPassivoPorRodada ?? 0)
+    };
+    return effect;
+}
+
+function createEffect(catalog, name, input = {}) {
     requireText(name, "Nome do efeito");
     if (name.length > 40) throw new Error("O nome do efeito deve ter até 40 caracteres.");
     if (catalog.efeitos.some(item => item.nome.toLocaleLowerCase() === name.trim().toLocaleLowerCase())) {
         throw new Error("Já existe um efeito com esse nome.");
     }
-    const effect = { id: nextId(catalog.efeitos), nome: name.trim() };
+    const effect = buildEffect(nextId(catalog.efeitos), name, input);
     catalog.efeitos.push(effect);
+    try {
+        validateCatalog(catalog);
+    } catch (error) {
+        catalog.efeitos.pop();
+        throw error;
+    }
     return effect;
 }
 
-function updateEffect(catalog, id, name) {
-    return updateDefinitionName(catalog.efeitos, id, name, "efeito");
+function updateEffect(catalog, id, name, input = null) {
+    const numericId = Number(id);
+    const effect = catalog.efeitos.find(entry => entry.id === numericId);
+    if (!effect) throw new Error("Efeito não encontrado.");
+    requireText(name, "Nome do efeito");
+    const trimmedName = name.trim();
+    if (trimmedName.length > 40) throw new Error("O nome do efeito deve ter até 40 caracteres.");
+    if (catalog.efeitos.some(entry =>
+        entry.id !== numericId && entry.nome.toLocaleLowerCase() === trimmedName.toLocaleLowerCase()
+    )) {
+        throw new Error("Já existe um efeito com esse nome.");
+    }
+    const original = { ...effect };
+    Object.assign(effect, input
+        ? buildEffect(numericId, trimmedName, input)
+        : { nome: trimmedName });
+    try {
+        validateCatalog(catalog);
+    } catch (error) {
+        Object.assign(effect, original);
+        throw error;
+    }
+    return effect;
 }
 
 function buildMove(id, input) {
@@ -233,7 +390,18 @@ function buildMove(id, input) {
             stamina: Number(input.custo?.stamina),
             hp: Number(input.custo?.hp)
         },
+        personagemSecundarioId: input.personagemSecundarioId === null ||
+            input.personagemSecundarioId === undefined ||
+            input.personagemSecundarioId === ""
+            ? null
+            : Number(input.personagemSecundarioId),
+        custoSecundario: {
+            mana: Number(input.custoSecundario?.mana ?? 0),
+            stamina: Number(input.custoSecundario?.stamina ?? 0),
+            hp: Number(input.custoSecundario?.hp ?? 0)
+        },
         tipoFraquezaId: input.tipoFraquezaId === null ? null : Number(input.tipoFraquezaId),
+        tipoAcao: input.tipoAcao === "cura" ? "cura" : "ataque",
         nivelDesbloqueio: Number(input.nivelDesbloqueio),
         efeitos: Array.isArray(input.efeitos) ? [...new Set(input.efeitos.map(Number))] : []
     };
@@ -321,21 +489,41 @@ function writeCharacterImageFile(file, buffer) {
 }
 
 function buildCharacter(catalog, id, input, media) {
+    const presenceEffects = input.efeitosPresenca ?? [];
+    if (!Array.isArray(presenceEffects)) {
+        throw new Error("Os efeitos de presença do personagem precisam ser uma lista.");
+    }
     const character = {
         id,
         nome: String(input.nome || "").trim(),
+        base: String(input.base || "").trim(),
+        sexo: String(input.sexo || "").trim().toLocaleLowerCase(),
+        raridade: String(input.raridade || ""),
         media,
         hp: Number(input.hp),
         mana: Number(input.mana),
         stamina: Number(input.stamina),
         fraquezas: [...new Set((input.fraquezas || []).map(Number))],
+        efeitosPresenca: [...new Set(presenceEffects.map(Number))],
         agilidade: Number(input.agilidade),
         podeClonarGolpes: input.podeClonarGolpes === true,
+        respawnLevel: input.respawnLevel === null || input.respawnLevel === undefined
+            ? null
+            : Number(input.respawnLevel),
+        respawnName: String(input.respawnName || "Respawn").trim(),
         limiteGolpesAprendidos: input.limiteGolpesAprendidos === null
             ? null
             : Number(input.limiteGolpesAprendidos)
     };
     if (character.nome.length > 80) throw new Error("O nome do personagem deve ter até 80 caracteres.");
+    requireText(character.base, "Base do personagem");
+    if (character.base.length > 80) throw new Error("A base do personagem deve ter até 80 caracteres.");
+    if (!CHARACTER_SEXES.includes(character.sexo)) {
+        throw new Error(`Selecione uma opção válida para o sexo do personagem (${CHARACTER_SEXES.join(", ")}).`);
+    }
+    if (!CHARACTER_RARITIES.includes(character.raridade)) {
+        throw new Error("Selecione uma raridade válida para o personagem.");
+    }
     if (input.afinidades?.length) character.afinidades = [...new Set(input.afinidades.map(Number))];
     if (character.podeClonarGolpes) {
         character.golpeClonagemId = ensureCloneMove(catalog).id;
@@ -348,10 +536,10 @@ function buildCharacter(catalog, id, input, media) {
 function saveCharacter(catalog, input, imageBuffer) {
     const id = nextId(catalog.personagens);
     const previousMoveCount = catalog.golpes.length;
-    const character = buildCharacter(catalog, id, input, [{ type: "photo", file: `${id}.png` }]);
-    catalog.personagens.push(character);
     let imagePath;
     try {
+        const character = buildCharacter(catalog, id, input, [{ type: "photo", file: `${id}.png` }]);
+        catalog.personagens.push(character);
         validateCatalog(catalog);
         const format = detectImageFormat(imageBuffer);
         const image = { type: "photo", file: `${id}.${format.ext}` };
@@ -360,13 +548,13 @@ function saveCharacter(catalog, input, imageBuffer) {
         imagePath = path.join(MEDIA_DIR, image.file);
         storeCharacterImage(id, imageBuffer);
         writeCatalog(catalog);
+        return character;
     } catch (error) {
-        catalog.personagens.pop();
+        if (catalog.personagens.at(-1)?.id === id) catalog.personagens.pop();
         catalog.golpes.length = previousMoveCount;
         if (imagePath && fs.existsSync(imagePath)) fs.unlinkSync(imagePath);
         throw error;
     }
-    return character;
 }
 
 function updateCharacter(catalog, id, input, imageBuffer = null) {
@@ -421,6 +609,12 @@ module.exports = {
     CATALOG_PATH,
     MEDIA_DIR,
     MAX_IMAGE_BYTES,
+    LEGACY_CHARACTER_BASE,
+    LEGACY_CHARACTER_SEX,
+    RARITY_LABELS,
+    CHARACTER_RARITIES,
+    SEX_LABELS,
+    CHARACTER_SEXES,
     emptyCatalog,
     readCatalog,
     writeCatalog,

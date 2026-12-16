@@ -14,7 +14,14 @@ Configure as opções desejadas e, ao final, ative o recurso:
 
 Use 0 para aprovar sem atraso.
 
-🚫 2. Opcionalmente, adicione filtros para ignorar pedidos:
+👥 2. Opcionalmente, defina o máximo de membros do grupo:
+{prefix}autoaceitar limite <membros>
+{prefix}autoaceitar limite 100
+
+Use 0 para não limitar. Ao atingir o máximo, os pedidos ficam pendentes e
+voltam a ser aprovados quando alguém sair.
+
+🚫 3. Opcionalmente, adicione filtros para ignorar pedidos:
 {prefix}autoaceitar bloquear nome <texto>
 {prefix}autoaceitar bloquear nome spam
 
@@ -27,7 +34,7 @@ Para remover um filtro, informe o mesmo valor:
 {prefix}autoaceitar desbloquear nome <texto>
 {prefix}autoaceitar desbloquear simbolo <símbolo>
 
-🕒 3. Opcionalmente, limite as aprovações a determinados horários:
+🕒 4. Opcionalmente, limite as aprovações a determinados horários:
 {prefix}autoaceitar horarios <início-fim>
 {prefix}autoaceitar horarios 08:00-18:00
 
@@ -37,7 +44,7 @@ Use o formato de 24 horas HH:MM. Para configurar mais de uma faixa, separe-as po
 Os horários seguem o relógio local do bot. Para remover a restrição e permitir aprovações a qualquer hora:
 {prefix}autoaceitar horarios off
 
-✅ 4. Ative o autoaceitar:
+✅ 5. Ative o autoaceitar:
 {prefix}autoaceitar on
 
 Pedidos que não forem bloqueados e estiverem dentro dos horários configurados serão aprovados automaticamente. Para pausar:
@@ -106,6 +113,18 @@ module.exports = {
             autoAccept.saveConfig(target, { ...current, intervalSeconds: Math.round(seconds) });
             return message.reply({ text: `✅ Intervalo entre aprovações: ${Math.round(seconds)} segundo(s).` });
         }
+        if (["limite", "maximo", "máximo", "membros"].includes(command)) {
+            const maxMembers = Number(args[1]);
+            if (!Number.isInteger(maxMembers) || maxMembers < 0 || maxMembers > 1000000) {
+                return message.reply({ text: "❌ Informe um limite inteiro entre 0 e 1.000.000. Use 0 para não limitar." });
+            }
+            autoAccept.saveConfig(target, { ...current, maxMembers });
+            return message.reply({
+                text: maxMembers
+                    ? `✅ Limite configurado: ${maxMembers} membros. Os pedidos aguardam uma vaga quando o grupo atingir o máximo.`
+                    : "✅ Limite de membros removido."
+            });
+        }
         if (["bloquear", "block"].includes(command)) {
             const kind = (args[1] || "").toLowerCase();
             const value = args.slice(2).join(" ").trim();
@@ -150,6 +169,7 @@ function _status(message, config) {
         "📌 Autoaceitar:",
         `Estado: ${config.enabled ? "Ativo" : "Desativado"}`,
         `Intervalo: ${config.intervalSeconds}s`,
+        `Limite de membros: ${config.maxMembers > 0 ? config.maxMembers : "sem limite"}`,
         `Bloqueios por nome: ${config.blockedNames.length ? config.blockedNames.join(", ") : "(nenhum)"}`,
         `Bloqueios por símbolo: ${config.blockedSymbols.length ? config.blockedSymbols.join(", ") : "(nenhum)"}`,
         `Horários: ${config.schedules.length ? config.schedules.map(item => `${item.start}-${item.end}`).join(", ") : "todos"}`

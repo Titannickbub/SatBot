@@ -1,6 +1,7 @@
 const fs = require("fs");
 const path = require("path");
 const economy = require("./economy");
+const { levelForXp } = require("./levelProgression");
 
 const dataDir = path.join(__dirname, "..", "settings", "xp");
 
@@ -15,6 +16,24 @@ function filePath(message) {
     return id ? path.join(dataDir, `${id.replace(/[\\/:*?"<>|]/g, "_")}.json`) : null;
 }
 
+function normalizeDate(value) {
+    if (value === null || value === undefined || value === "") return null;
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
+function getCreationDate(target) {
+    try {
+        const birthtimeMs = fs.statSync(target).birthtimeMs;
+        if (Number.isFinite(birthtimeMs) && birthtimeMs > 0) {
+            return new Date(birthtimeMs).toISOString();
+        }
+    } catch {
+        // O arquivo será criado novamente com a data atual.
+    }
+    return new Date().toISOString();
+}
+
 function defaultData(message) {
     const scope = economy.getScope(message);
     return {
@@ -22,6 +41,8 @@ function defaultData(message) {
         chatId: String(scope.id),
         groupName: scope.name,
         enabled: false,
+        createdAt: new Date().toISOString(),
+        resetAt: null,
         levelUp: {
             muted: false,
             chatId: null,
@@ -42,6 +63,8 @@ function load(message) {
         return {
             ...defaultData(message),
             ...data,
+            createdAt: normalizeDate(data.createdAt) || getCreationDate(target),
+            resetAt: normalizeDate(data.resetAt),
             levelUp: { ...defaultData(message).levelUp, ...(data.levelUp || {}) },
             users: data.users && typeof data.users === "object" ? data.users : {}
         };
@@ -62,16 +85,6 @@ function save(message, data) {
     return true;
 }
 
-function levelForXp(xp) {
-    let level = 1;
-    let spent = 0;
-    while (xp >= spent + level * 100) {
-        spent += level * 100;
-        level += 1;
-    }
-    return { level, currentLevelXp: spent, nextLevelXp: spent + level * 100 };
-}
-
 function getUser(data, message) {
     const id = String(message.userId || "");
     if (!id) return null;
@@ -87,6 +100,31 @@ function getUser(data, message) {
     user.username = message.username || user.username;
     user.displayName = message.displayName || message.name || user.displayName;
     return user;
+}
+
+async function grantRpgAscension(message, previousLevel, currentLevel) {
+    if (currentLevel <= previousLevel) return;
+    const rpgGroupStore = message.functions?.rpgGroupStore || global.rpgGroupStore;
+    const centralAccounts = message.functions?.centralAccounts || global.centralAccounts;
+    if (!rpgGroupStore || !centralAccounts) return;
+    if (!rpgGroupStore.isEnabled(message)) return;
+    const centralId = message.centralAccountId ||
+        centralAccounts.findByPlatform(message.platform, message.userId)?.id;
+    if (!centralId) return;
+
+    const groupKey = rpgGroupStore.getGroupKey(message);
+    await rpgGroupStore.forScope(groupKey).updateRpgProfile(centralId, profile => {
+        const rewardIds = new Set(profile.ascensionRewardIds || []);
+        for (let level = previousLevel + 1; level <= currentLevel; level += 1) {
+            const rewardId = `local-xp-level:${message.platform}:${message.userId}:${level}`;
+            if (!rewardIds.has(rewardId)) {
+                profile.ascensao += 1;
+                rewardIds.add(rewardId);
+            }
+        }
+        profile.ascensionRewardIds = [...rewardIds];
+        return profile;
+    });
 }
 
 function ranking(message) {
@@ -128,6 +166,7 @@ function resetUser(message, userId) {
     if (!user || typeof user !== "object") return null;
     const previousXp = Math.max(0, Number(user.xp) || 0);
     user.xp = 0;
+    data.resetAt = new Date().toISOString();
     save(message, data);
     return { ...user, previousXp };
 }
@@ -140,6 +179,7 @@ function resetAll(message) {
     for (const user of users) {
         if (user && typeof user === "object") user.xp = 0;
     }
+    data.resetAt = new Date().toISOString();
     save(message, data);
     return count;
 }
@@ -166,7 +206,7 @@ function adjustXp(message, target, amount, operation) {
     };
 }
 
-function addMessageXp(message) {
+async function addMessageXp(message) {
     const data = load(message);
     if (!data || !data.enabled || !message.userId) return null;
     const user = getUser(data, message);
@@ -175,8 +215,9 @@ function addMessageXp(message) {
     const after = levelForXp(user.xp);
     save(message, data);
     const reward = after.level > before.level
-        ? require("./economy").rewardLevelUp(message, after.level)
+        ? require("./economy").rewardLevelUp(message, after.level, after.level - before.level)
         : null;
+    await grantRpgAscension(message, before.level, after.level);
     return {
         user,
         levelUp: after.level > before.level,
@@ -199,17 +240,76 @@ async function addActivityXp(message, activity, result) {
     user.xp += amount;
     const after = levelForXp(user.xp);
     save(message, data);
+    await grantRpgAscension(message, before.level, after.level);
     const outcome = {
         amount,
         user,
         levelUp: after.level > before.level,
         level: after.level,
         reward: after.level > before.level
-            ? economy.rewardLevelUp(message, after.level)
+            ? economy.rewardLevelUp(message, after.level, after.level - before.level)
             : null
     };
     if (outcome.levelUp) await notifyLevelUp(message, outcome.level, data.levelUp, outcome.reward);
     return outcome;
+}
+
+async function addRewardXp(message, amount, rewardId) {
+    if (!message?.userId || !economy.getScope(message)) {
+        throw new Error("Não foi possível identificar o usuário ou grupo para conceder XP.");
+    }
+    if (!Number.isSafeInteger(amount) || amount <= 0) {
+        throw new Error("A quantidade de XP deve ser um inteiro positivo.");
+    }
+    if (typeof rewardId !== "string" || !rewardId) {
+        throw new Error("O identificador da recompensa de XP é inválido.");
+    }
+
+    const data = load(message);
+    if (!data) throw new Error("Não foi possível carregar o XP local deste grupo.");
+    const user = getUser(data, message);
+    if (!Array.isArray(user.rpgRewardIds)) user.rpgRewardIds = [];
+    if (user.rpgRewardIds.includes(rewardId)) {
+        const progress = levelForXp(user.xp);
+        return {
+            amount,
+            previousXp: user.xp,
+            xp: user.xp,
+            previousLevel: progress.level,
+            level: progress.level,
+            levelUps: 0,
+            alreadyApplied: true,
+            user
+        };
+    }
+
+    const previousXp = Math.max(0, Number(user.xp) || 0);
+    const totalXp = previousXp + amount;
+    if (!Number.isSafeInteger(totalXp)) {
+        throw new Error("O XP local ultrapassou o limite permitido.");
+    }
+    const previousLevel = levelForXp(previousXp).level;
+    const progress = levelForXp(totalXp);
+    user.xp = totalXp;
+    user.rpgRewardIds.push(rewardId);
+    save(message, data);
+
+    const levelUps = Math.max(0, progress.level - previousLevel);
+    const reward = levelUps
+        ? require("./economy").rewardLevelUp(message, progress.level, levelUps)
+        : null;
+    await grantRpgAscension(message, previousLevel, progress.level);
+    return {
+        amount,
+        previousXp,
+        xp: totalXp,
+        previousLevel,
+        level: progress.level,
+        levelUps,
+        reward,
+        alreadyApplied: false,
+        user
+    };
 }
 
 async function notifyLevelUp(message, level, config, reward = null) {
@@ -218,7 +318,14 @@ async function notifyLevelUp(message, level, config, reward = null) {
     const chatId = config.chatId || message.chatId;
     const threadId = config.chatId ? config.threadId : message.threadId;
     const name = message.displayName || message.username || message.name || message.userId;
-    const rewardText = reward ? `\n💷 Recompensa: ${economy.formatMoney(reward.amount)}` : "";
+    const rewardLines = [];
+    if (reward) {
+        rewardLines.push(`💷 Recompensa: ${economy.formatMoney(reward.amount)}`);
+        if (reward.monochromesGranted > 0) {
+            rewardLines.push(`🎟️ Monocromos de Busca Especializada: +${reward.monochromesGranted} (total: ${reward.monochromes})`);
+        }
+    }
+    const rewardText = rewardLines.length ? `\n${rewardLines.join("\n")}` : "";
     let text;
     let options;
     if (message.platform === "discord") {
@@ -332,6 +439,7 @@ module.exports = {
     resetUser,
     resetAll,
     adjustXp,
+    addRewardXp,
     levelForXp,
     addMessageXp,
     addActivityXp,
@@ -340,5 +448,6 @@ module.exports = {
     configure,
     refreshNames,
     getUser,
-    scopeId
+    scopeId,
+    filePath
 };

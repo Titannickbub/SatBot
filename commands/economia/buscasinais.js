@@ -1,4 +1,5 @@
 const economy = require("../../functions/economy");
+const rpgCatalog = require("../../functions/rpgMaker");
 const signalSearchBanner = require("../../functions/signalSearchBanner");
 const {
     ActionRowBuilder,
@@ -7,8 +8,6 @@ const {
 } = require("discord.js");
 
 const LEVEL_ALIASES = new Map([
-    ["recruta", "recruta"],
-    ["recruit", "recruta"],
     ["especializada", "especializada"],
     ["especializado", "especializada"],
     ["especial", "especializada"],
@@ -31,7 +30,8 @@ const RESET_EMOJIS = {
     transfer: "💸",
     robbery: "🥷",
     all: "🔄",
-    shield: "🛡️"
+    shield: "🛡️",
+    monocromo: "🎟️"
 };
 
 module.exports = {
@@ -49,7 +49,7 @@ module.exports = {
         "busca_sinal"
     ],
     category: "economia",
-    description: "Faça buscas de sinais para obter SatCoins, itens, resets e cosméticos. No Discord e no Telegram, use os botões para escolher e confirmar.",
+    description: "Faça buscas de sinais usando Monocromos e SatCoins para obter prêmios, resets, cosméticos e personagens RPG.",
     usage: "{prefix}buscasinais help",
 
     async execute(message) {
@@ -69,7 +69,7 @@ module.exports = {
         if (["help", "ajuda"].includes(normalizeText(rawLevel)) || !levelKey) {
             if (!["help", "ajuda"].includes(normalizeText(rawLevel))) {
                 return message.reply({
-                    text: `❌ Modalidade inválida. Use ${prefix}buscasinais recruta, ${prefix}buscasinais especializada ou ${prefix}buscasinais local.`
+                    text: `❌ Modalidade inválida. Use ${prefix}buscasinais especializada ou ${prefix}buscasinais local.`
                 });
             }
             return replyHelp(message, prefix);
@@ -81,21 +81,25 @@ module.exports = {
         }
 
         const result = levelKey === "local"
-            ? economy.searchLocalSignals(message, quantity)
-            : economy.searchSignals(message, levelKey, quantity);
+            ? await economy.searchLocalSignals(message, quantity)
+            : await economy.searchSignals(message, levelKey, quantity);
         if (!result.searched) {
             if (result.reason === "disabled") {
-                return message.reply({ text: "❌ A Busca Local ainda não foi configurada e ativada pelos administradores deste grupo/servidor." });
+                return message.reply({
+                    text: levelKey === "especializada"
+                        ? "❌ A Busca Especializada foi desativada pelos administradores deste grupo/servidor."
+                        : "❌ A Busca Local ainda não foi configurada e ativada pelos administradores deste grupo/servidor."
+                });
             }
             if (result.reason === "unavailable-prizes") {
-                return message.reply({ text: "❌ A Busca Local está sem prêmios disponíveis. Avise os administradores para revisar a configuração." });
+                return message.reply({ text: "❌ Uma raridade da Busca Local está sem prêmios ativos. Isso pode acontecer se ela só tiver personagens e o RPG estiver desativado. Avise os administradores para revisar a configuração." });
             }
             if (result.reason === "missing-account") {
                 return message.reply({ text: "❌ Não foi possível localizar sua conta nesta comunidade. Tente novamente." });
             }
             if (result.reason === "insufficient-balance") {
                 return message.reply({
-                    text: `❌ Saldo insuficiente. Esta busca custa ${economy.formatMoney(result.price)} e sua carteira tem ${economy.formatMoney(result.balance)}. O saldo do cofre não pode ser usado.`
+                    text: `❌ Saldo insuficiente: faltam ${economy.formatMoney(result.price)} na carteira. O saldo do cofre não pode ser usado.`
                 });
             }
             return message.reply({ text: "❌ Não foi possível fazer esta busca. Verifique o nível e a quantidade." });
@@ -124,7 +128,7 @@ module.exports = {
         const message = createSignalInteractionMessage(interaction);
         if (action === "details") {
             const level = parts[2];
-            if (!["recruta", "especializada", "local"].includes(level)) return false;
+            if (!["especializada", "local"].includes(level)) return false;
             if (!economy.getScope(message)) {
                 return isTelegram
                     ? interaction.answerCbQuery("A busca de sinais só funciona em grupos ou servidores.", { show_alert: true })
@@ -185,41 +189,38 @@ function normalizeLevel(value) {
 function replyHelp(message, prefix) {
     const state = economy.getSignalSearchState(message);
     const local = economy.getLocalSignalSearch(message);
-    const recruit = state.levels.recruta;
     const specialized = state.levels.especializada;
+    const rpgAvailability = local.rpgEnabled
+        ? "e personagens RPG"
+        : "(personagens RPG apenas com o modo RPG ativado)";
     const localGuarantees = Object.entries(local.pullsUntilGuarantee)
         .filter(([, pulls]) => pulls !== null)
         .map(([rarity, pulls]) => `${LOCAL_RARITY_LABELS[rarity]} em até ${pulls} busca(s)`);
     const lines = [
         "📝 Escolha uma modalidade:",
-        `• Recruta: ${economy.formatMoney(recruit.price)} por busca`,
-        "  Sorteia SatCoins ou resets da Loja do Bot",
-        `  Reset de trabalho garantido em até ${recruit.pullsUntilWorkReset} busca(s)`,
-        `  Prêmio épico garantido em até ${recruit.pullsUntilEpic} busca(s)`,
-        `• Especializada: ${economy.formatMoney(specialized.price)} por busca`,
-        "  Sorteia SatCoins, resets da Loja do Bot ou cosméticos",
+        `🎟️ Monocromos: ${state.monochromes}`,
+        `• Especializada: ${formatSignalSearchPrice(state.monochromes > 0 ? 0 : specialized.price)} por busca`,
+        `  x10: ${formatSignalSearchPrice(specialized.price * (10 - Math.min(state.monochromes, 10)))}`,
+        `  Sorteia SatCoins, resets, cosméticos ${rpgAvailability}`,
         `  Prêmio épico garantido em até ${specialized.pullsUntilEpic} busca(s)`,
-        "  Destaque: Pacote Congelado Azul; não comprável e repetido rende 250,00 SatCoins",
         `• Local: ${economy.formatMoney(local.price)} por busca · ${local.enabled ? "ativa" : "desativada"}`,
         "  Prêmios, chances e garantias personalizados pelos administradores deste grupo/servidor",
         ...(localGuarantees.length ? [`  Garantias: ${localGuarantees.join("; ")}`] : []),
         "",
         "Consulte os itens possíveis:",
         `${prefix}buscasinais itens`,
-        `${prefix}buscasinais itens recruta|especializada|local`,
+        `${prefix}buscasinais itens especializada|local`,
         "",
-        "🔟 Faça dez buscas de uma vez acrescentando x10; o custo é dez vezes o valor unitário.",
+        "🔟 A busca x10 usa seus Monocromos e cobra o restante da carteira.",
         "📌 O pagamento sai da carteira, nunca do cofre. As garantias são independentes por modalidade.",
         "Cosméticos repetidos e resets indisponíveis são convertidos em 50% do preço da loja.",
-        "Pacote Congelado Azul repetido rende 250,00 SatCoins.",
+        "Personagem repetido concede 1 ponto de Ascensão para evoluir qualquer personagem neste grupo.",
         "",
         "Exemplos (1 busca):",
-        `${prefix}buscasinais recruta`,
         `${prefix}buscasinais especializada`,
         `${prefix}buscasinais local`,
         "",
         "Exemplos (10 buscas):",
-        `${prefix}buscasinais recruta x10`,
         `${prefix}buscasinais especializada x10`,
         `${prefix}buscasinais local x10`
     ];
@@ -232,11 +233,11 @@ async function replyPrizeCatalog(message, rawLevel) {
         return replyNativeText(
             message,
             "✦ Prêmios da Busca de Sinais",
-            `Modalidade inválida. Use ${message.prefix || "!"}buscasinais itens recruta, especializada ou local.`
+            `Modalidade inválida. Use ${message.prefix || "!"}buscasinais itens especializada ou local.`
         );
     }
 
-    const levels = level ? [level] : ["recruta", "especializada", "local"];
+    const levels = level ? [level] : ["especializada", "local"];
     const state = economy.getSignalSearchState(message);
     const local = economy.getLocalSignalSearch(message);
     const sections = levels.flatMap((key, index) => [
@@ -253,24 +254,6 @@ async function replyPrizeCatalog(message, rawLevel) {
 }
 
 function getPrizeCatalogSection(level, state, local) {
-    if (level === "recruta") {
-        const resets = economy.getStoreItems()
-            .filter(item => !item.product && item.key !== "all" && item.key !== "shield");
-        const epicResets = economy.getStoreItems()
-            .filter(item => item.rarity === economy.ITEM_RARITY.EPIC && !item.product);
-        return [
-            `👤 RECRUTA`,
-            `💸 Custo: ${economy.formatMoney(state.levels.recruta.price)} por busca`,
-            "",
-            "🎲 Chances por busca:",
-            `• 70% — 💰 SatCoins: ${economy.formatMoney(economy.SIGNAL_SEARCH_LEVELS.recruta.cashMin)} a ${economy.formatMoney(economy.SIGNAL_SEARCH_LEVELS.recruta.cashMax)}`,
-            "• 30% — 🔄 reset da Loja do Bot",
-            ...formatWrappedNames("🔄 Resets possíveis:", resets.map(formatResetPrize)),
-            "",
-            `🛡️ Garantias: resetar trabalho em até ${state.levels.recruta.pullsUntilWorkReset} busca(s).`,
-            ...formatWrappedNames(`✨ Prêmio épico (até ${state.levels.recruta.pullsUntilEpic} buscas):`, epicResets.map(formatResetPrize))
-        ];
-    }
     if (level === "especializada") {
         const resets = economy.getStoreItems()
             .filter(item => !item.product && item.key !== "all" && item.key !== "shield");
@@ -280,14 +263,21 @@ function getPrizeCatalogSection(level, state, local) {
         const bundleNames = Object.values(economy.SIGNAL_SEARCH_BUNDLES)
             .map(bundle => `${bundle.label} (${bundle.contentsLabel}; repetido: ${economy.formatMoney(bundle.duplicateReward)})`);
         const cosmeticGroups = getCosmeticPrizeGroups();
+        const characters = local.rpgEnabled
+            ? rpgCatalog.readCatalog().personagens
+            : [];
+        const prizeDescription = local.rpgEnabled
+            ? "• 25% — 🎨 cosmético ou personagem RPG"
+            : "• 25% — 🎨 cosmético ou pacote";
         return [
             "🛡️ ESPECIALIZADA",
-            `💸 Custo: ${economy.formatMoney(state.levels.especializada.price)} por busca`,
+            `💸 Próxima busca: ${formatSignalSearchPrice(state.monochromes > 0 ? 0 : state.levels.especializada.price)}`,
+            `🎟️ Monocromos: ${state.monochromes}`,
             "",
             "🎲 Chances por busca:",
             `• 55% — 💰 SatCoins: ${economy.formatMoney(economy.SIGNAL_SEARCH_LEVELS.especializada.cashMin)} a ${economy.formatMoney(economy.SIGNAL_SEARCH_LEVELS.especializada.cashMax)}`,
             "• 20% — 🔄 reset da Loja do Bot",
-            "• 25% — 🎨 cosmético",
+            prizeDescription,
             "",
             ...formatWrappedNames("🔄 Resets possíveis:", resets.map(formatResetPrize)),
             "",
@@ -295,10 +285,21 @@ function getPrizeCatalogSection(level, state, local) {
             ...formatWrappedNames("🖼️ Fundos:", cosmeticGroups.backgrounds.map(name => `🖼️ ${name}`)),
             ...formatWrappedNames("🖍️ Outlines:", cosmeticGroups.outlines.map(name => `🖍️ ${name}`)),
             ...formatWrappedNames("📦 Pacotes:", bundleNames),
+            ...economy.LOCAL_SIGNAL_RARITIES.flatMap(rarity => formatWrappedNames(
+                `🧙 Personagens ${LOCAL_RARITY_LABELS[rarity]}:`,
+                characters.filter(character => character.raridade === rarity)
+                    .map(character => `${character.id} · ${character.nome}`)
+            )),
             "",
             ...formatWrappedNames(
                 `✨ Garantia épica (até ${state.levels.especializada.pullsUntilEpic} buscas):`,
-                [...epicResets.map(formatResetPrize), ...epicCosmetics, ...bundleNames]
+                [
+                    ...epicResets.map(formatResetPrize),
+                    ...epicCosmetics,
+                    ...bundleNames,
+                    ...characters.filter(character => character.raridade === economy.ITEM_RARITY.EPIC)
+                        .map(character => `🧙 ${character.nome}`)
+                ]
             )
         ];
     }
@@ -332,6 +333,10 @@ function getPrizeCatalogSection(level, state, local) {
             const item = local.outlines.find(candidate => candidate.key === key);
             if (item) prizes.push(`🖍️ Outline ${item.name}`);
         }
+        for (const id of (local.rpgEnabled ? tier.characters || [] : [])) {
+            const character = local.characters.find(candidate => candidate.id === id);
+            if (character) prizes.push(`🧙 ${character.name}`);
+        }
         const guarantee = tier.guaranteeAfter
             ? `🛡️ Garantia em até ${local.pullsUntilGuarantee[rarity]} busca(s).`
             : "";
@@ -347,6 +352,7 @@ function getPrizeCatalogSection(level, state, local) {
 }
 
 function formatResetPrize(item) {
+    if (item.key === "monocromo") return "🎟️ Monocromo";
     return `${RESET_EMOJIS[item.key] || "🔄"} ${item.name}`;
 }
 
@@ -469,13 +475,21 @@ function rewardLine(reward, index, isLocal = false) {
         const emoji = reward.itemKey === "shield"
             ? "🛡️"
             : RESET_EMOJIS[reward.itemKey] || "🔄";
-        return `${position}${emoji} ${reward.name} aplicado${rarity}${guarantee}`;
+        return reward.itemKey === "monocromo"
+            ? `${position}${emoji} ${reward.name} recebido${rarity}${guarantee}`
+            : `${position}${emoji} ${reward.name} aplicado${rarity}${guarantee}`;
     }
     if (reward.type === "market") {
         return `${position}🛍️ ${reward.name} adicionado aos pedidos da Loja Local${rarity}${guarantee}`;
     }
     if (reward.type === "bundle") {
         return `${position}📦 ${reward.name} adicionado à coleção (${reward.contentsLabel})${rarity}${guarantee}`;
+    }
+    if (reward.type === "character") {
+        const duplicateText = reward.duplicate
+            ? " repetido: +1 ponto de Ascensão"
+            : " adicionado ao seu RPG neste grupo";
+        return `${position}🧙 ${reward.name}${duplicateText}${rarity}${guarantee}`;
     }
     const cosmeticEmoji = reward.cosmeticType === "outline" ? "🖍️" : "🖼️";
     return `${position}${cosmeticEmoji} ${reward.name} adicionado à coleção${rarity}${guarantee}`;
@@ -484,18 +498,25 @@ function rewardLine(reward, index, isLocal = false) {
 async function replyHighlights(message) {
     try {
         const cosmetics = economy.getProfileCosmetics(message);
-        const image = await signalSearchBanner.renderHighlightsBanner(cosmetics);
-        const prefix = message.prefix || "!";
         const localSearch = economy.getLocalSignalSearch(message);
+        const image = await signalSearchBanner.renderHighlightsBanner(
+            cosmetics,
+            economy.getSpecializedSignalSearchHighlight(message),
+            resolveLocalHighlight(localSearch)
+        );
+        const prefix = message.prefix || "!";
         const levels = getSignalChoiceLevels(message);
-        const controls = message.platform === "discord"
-            ? { components: createDiscordSignalChoices(message, levels) }
-            : message.platform === "telegram"
-                ? { reply_markup: createTelegramSignalChoices(message, levels) }
-                : {};
+        const monochromes = economy.getSignalSearchState(message).monochromes;
+        const controls = !levels.length
+            ? {}
+            : message.platform === "discord"
+                ? { components: createDiscordSignalChoices(message, levels) }
+                : message.platform === "telegram"
+                    ? { reply_markup: createTelegramSignalChoices(message, levels) }
+                    : {};
         return await message.replyImg({
             image,
-            caption: highlightsCaption(message.platform, prefix, localSearch.price),
+            caption: highlightsCaption(message.platform, prefix, localSearch.price, levels, monochromes),
             parse_mode: message.platform === "telegram" ? "HTML" : undefined,
             fileName: "busca-sinais-destaques.png",
             ...controls
@@ -516,16 +537,52 @@ async function replyHighlights(message) {
     }
 }
 
-function highlightsCaption(platform, prefix, localPrice) {
-    const highlights = "Destaques: Resetar todos na Recruta e Pacote Congelado Azul na Especializada (não comprável; repetido rende 250,00 SatCoins).";
-    const examples = [
-        [`${prefix}buscasinais recruta`, economy.SIGNAL_SEARCH_LEVELS.recruta.price],
-        [`${prefix}buscasinais especializada`, economy.SIGNAL_SEARCH_LEVELS.especializada.price],
-        [`${prefix}buscasinais local`, localPrice],
-        [`${prefix}buscasinais recruta x10`, economy.SIGNAL_SEARCH_LEVELS.recruta.price * 10],
-        [`${prefix}buscasinais especializada x10`, economy.SIGNAL_SEARCH_LEVELS.especializada.price * 10],
-        [`${prefix}buscasinais local x10`, localPrice * 10]
-    ];
+function resolveLocalHighlight(local) {
+    const featured = local?.featured?.[0];
+    if (!featured) return null;
+    if (featured.type === "character") {
+        if (local.rpgEnabled === false) return null;
+        const character = local.characters.find(item => item.id === featured.id);
+        return character ? {
+            name: character.name,
+            rarity: character.rarity,
+            type: "character",
+            characterId: character.id,
+            detail: "Personagem RPG",
+            duplicateReward: "Repetido: +1 ponto de Ascensão"
+        } : null;
+    }
+    if (featured.type === "bot") {
+        const item = local.botItems.find(candidate => candidate.key === featured.key);
+        return item ? { name: item.name, rarity: item.rarity, detail: "Item da Loja do Bot" } : null;
+    }
+    if (featured.type === "market") {
+        const item = local.marketItems.find(candidate => candidate.id === featured.id);
+        return item ? { name: item.name, rarity: "local", detail: "Prêmio do Mercado Local" } : null;
+    }
+    const catalog = featured.type === "background" ? local.backgrounds : local.outlines;
+    const item = catalog.find(candidate => candidate.key === featured.key);
+    if (!item) return null;
+    return {
+        name: `${featured.type === "background" ? "Fundo" : "Outline"} ${item.name}`,
+        rarity: item.rarity,
+        detail: "Cosmético de perfil",
+        duplicateReward: "Repetido: 50% do preço da loja"
+    };
+}
+
+function highlightsCaption(platform, prefix, localPrice, levels, monochromes) {
+    const highlights = "Veja um destaque da Busca Especializada e um da Busca Local.";
+    const monochromeCount = Number(monochromes) || 0;
+    const examples = levels.flatMap(level => {
+        return [1, 10].map(quantity => [
+            `${prefix}buscasinais ${level}${quantity === 10 ? " x10" : ""}`,
+            level === "especializada"
+                ? economy.SIGNAL_SEARCH_LEVELS.especializada.price *
+                    (quantity - Math.min(monochromeCount, quantity))
+                : localPrice * quantity
+        ]);
+    });
     const formatExample = ([command, amount]) => [
         platform === "telegram"
             ? `<code>${escapeHtml(command)}</code>`
@@ -535,16 +592,17 @@ function highlightsCaption(platform, prefix, localPrice) {
     const infoCommands = platform === "telegram"
         ? [
             `Informações e regras: <code>${escapeHtml(prefix)}buscasinais ajuda</code>`,
-            `Itens possíveis: <code>${escapeHtml(prefix)}buscasinais itens</code> (ou <code>${escapeHtml(prefix)}buscasinais itens recruta|especializada|local</code>)`
+            `Itens possíveis: <code>${escapeHtml(prefix)}buscasinais itens</code> (ou <code>${escapeHtml(prefix)}buscasinais itens especializada|local</code>)`
         ]
         : [
             `Informações e regras: \`${prefix}buscasinais ajuda\``,
-            `Itens possíveis: \`${prefix}buscasinais itens\` (ou \`${prefix}buscasinais itens recruta|especializada|local\`)`
+            `Itens possíveis: \`${prefix}buscasinais itens\` (ou \`${prefix}buscasinais itens especializada|local\`)`
         ];
     if (platform === "telegram") {
         return [
             "<b>✦ Busca de Sinais</b>",
-            highlights + " Recruta sorteia dinheiro ou resets; Especializada também pode dar cosméticos; a Local tem prêmios definidos pelos administradores.",
+            highlights + " A Especializada também sorteia personagens; a Local tem prêmios definidos pelos administradores.",
+            `🎟️ Monocromos: ${monochromeCount}`,
             "",
             ...infoCommands,
             "",
@@ -555,7 +613,8 @@ function highlightsCaption(platform, prefix, localPrice) {
     if (platform === "discord") {
         return [
             "## ✦ Busca de Sinais",
-            highlights + " Recruta sorteia dinheiro ou resets; Especializada também pode dar cosméticos; a Local tem prêmios definidos pelos administradores.",
+            highlights + " A Especializada também sorteia personagens; a Local tem prêmios definidos pelos administradores.",
+            `🎟️ Monocromos: ${monochromeCount}`,
             "",
             ...infoCommands,
             "",
@@ -565,7 +624,8 @@ function highlightsCaption(platform, prefix, localPrice) {
     }
     return [
         "*✦ Busca de Sinais*",
-        highlights + " Recruta sorteia dinheiro ou resets; Especializada também pode dar cosméticos; a Local tem prêmios definidos pelos administradores.",
+        highlights + " A Especializada também sorteia personagens; a Local tem prêmios definidos pelos administradores.",
+        `🎟️ Monocromos: ${monochromeCount}`,
         "",
         ...infoCommands,
         "",
@@ -576,12 +636,18 @@ function highlightsCaption(platform, prefix, localPrice) {
 
 function createSignalChoicesPayload(message, status = null) {
     const levels = getSignalChoiceLevels(message);
+    const state = economy.getSignalSearchState(message);
+    const monochromes = state.monochromes;
     const description = [
         status,
-        "Escolha a modalidade e a quantidade. Antes de cobrar, o bot mostrará quem está comprando e o custo total.",
+        `🎟️ Monocromos: ${monochromes}`,
+        "",
+        levels.length
+            ? "Escolha a modalidade e a quantidade. Antes de cobrar, o bot mostrará quem está comprando e o custo total."
+            : "Nenhuma modalidade de busca está ativada neste grupo ou servidor.",
         "",
         ...levels.map(level =>
-            `• ${getSignalLevelLabel(level)} — ${economy.formatMoney(getSignalUnitPrice(message, level))} por busca`
+            `• ${getSignalLevelLabel(level)} — x1: ${formatSignalSearchPrice(getSignalTotalPrice(message, level, 1))} · x10: ${formatSignalSearchPrice(getSignalTotalPrice(message, level, 10))}`
         ),
         message.platform === "discord" || message.platform === "telegram"
             ? "Os comandos de texto continuam disponíveis."
@@ -599,6 +665,7 @@ function createSignalChoicesPayload(message, status = null) {
         };
     }
     if (message.platform === "telegram") {
+        if (!levels.length) return { text: `✦ Escolha uma busca\n\n${description}` };
         return {
             text: `✦ Escolha uma busca\n\n${description}`,
             reply_markup: createTelegramSignalChoices(message, levels)
@@ -608,8 +675,9 @@ function createSignalChoicesPayload(message, status = null) {
 }
 
 function getSignalChoiceLevels(message) {
-    const levels = ["recruta", "especializada"];
-    if (economy.getLocalSignalSearch(message).enabled) levels.push("local");
+    const localSearch = economy.getLocalSignalSearch(message);
+    const levels = localSearch.specializedEnabled ? ["especializada"] : [];
+    if (localSearch.enabled) levels.push("local");
     return levels;
 }
 
@@ -619,25 +687,30 @@ function getSignalUnitPrice(message, level) {
         : economy.SIGNAL_SEARCH_LEVELS[level].price;
 }
 
+function getSignalTotalPrice(message, level, quantity) {
+    const monochromes = level === "especializada"
+        ? economy.getSignalSearchState(message).monochromes
+        : 0;
+    return getSignalUnitPrice(message, level) * (quantity - Math.min(monochromes, quantity));
+}
+
 function getSignalLevelLabel(level) {
     return level === "local" ? "Busca Local" : economy.SIGNAL_SEARCH_LEVELS[level].label;
 }
 
 function getSignalRewardSummary(level) {
-    if (level === "recruta") return "Prêmios possíveis: SatCoins ou resets da Loja do Bot.";
-    if (level === "especializada") return "Prêmios possíveis: SatCoins, resets ou cosméticos.";
+    if (level === "especializada") return "Prêmios possíveis: SatCoins, resets, cosméticos e personagens RPG.";
     return "Prêmios, chances e garantias definidos pelos administradores desta comunidade.";
 }
 
 function createDiscordSignalChoices(message, levels = getSignalChoiceLevels(message)) {
     return levels.map(level => {
-        const unitPrice = getSignalUnitPrice(message, level);
         const row = new ActionRowBuilder();
         for (const quantity of [1, 10]) {
             row.addComponents(
                 new ButtonBuilder()
                     .setCustomId(`buscasinais:choose:${level}:${quantity}`)
-                    .setLabel(`${getSignalLevelLabel(level)} x${quantity} · ${formatSignalSearchPrice(unitPrice * quantity)}`)
+                    .setLabel(`${getSignalLevelLabel(level)} x${quantity} · ${formatSignalSearchPrice(getSignalTotalPrice(message, level, quantity))}`)
                     .setStyle(ButtonStyle.Primary)
             );
         }
@@ -654,9 +727,8 @@ function createDiscordSignalChoices(message, levels = getSignalChoiceLevels(mess
 function createTelegramSignalChoices(message, levels = getSignalChoiceLevels(message)) {
     return {
         inline_keyboard: levels.map(level => {
-            const unitPrice = getSignalUnitPrice(message, level);
             const buttons = [1, 10].map(quantity => ({
-                text: `${getSignalLevelLabel(level)} x${quantity} · ${formatSignalSearchPrice(unitPrice * quantity)}`,
+                text: `${getSignalLevelLabel(level)} x${quantity} · ${formatSignalSearchPrice(getSignalTotalPrice(message, level, quantity))}`,
                 callback_data: `buscasinais:choose:${level}:${quantity}`
             }));
             buttons.push({
@@ -720,7 +792,7 @@ async function replySignalDetails(interaction, message, level) {
 async function beginSignalPurchase(interaction, level, quantity) {
     const isTelegram = Boolean(interaction.callbackQuery);
     const message = createSignalInteractionMessage(interaction);
-    if (!["recruta", "especializada", "local"].includes(level) ||
+    if (!["especializada", "local"].includes(level) ||
         (quantity !== 1 && quantity !== 10)) {
         return isTelegram
             ? interaction.answerCbQuery("Modalidade ou quantidade inválida.", { show_alert: true })
@@ -736,24 +808,34 @@ async function beginSignalPurchase(interaction, level, quantity) {
             ? interaction.answerCbQuery("A Busca Local está desativada neste grupo.", { show_alert: true })
             : interaction.reply({ content: "❌ A Busca Local está desativada neste servidor.", ephemeral: true });
     }
+    if (level === "especializada" && !economy.getLocalSignalSearch(message).specializedEnabled) {
+        return isTelegram
+            ? interaction.answerCbQuery("A Busca Especializada está desativada neste grupo.", { show_alert: true })
+            : interaction.reply({ content: "❌ A Busca Especializada está desativada neste servidor.", ephemeral: true });
+    }
 
-    const unitPrice = getSignalUnitPrice(message, level);
-    const totalPrice = unitPrice * quantity;
+    const state = economy.getSignalSearchState(message);
+    const monochromesUsed = level === "especializada"
+        ? Math.min(state.monochromes, quantity)
+        : 0;
+    const totalPrice = getSignalUnitPrice(message, level) * (quantity - monochromesUsed);
     if (!Number.isSafeInteger(totalPrice)) {
         return isTelegram
             ? interaction.answerCbQuery("O custo desta busca está inválido. Avise os administradores.", { show_alert: true })
             : interaction.reply({ content: "❌ O custo desta busca está inválido. Avise os administradores.", ephemeral: true });
     }
     const ownerId = String(message.userId);
-    const priceCode = unitPrice.toString(36);
+    const priceCode = getSignalUnitPrice(message, level).toString(36);
     const confirmation = [
         "✦ Confirmar busca de sinais",
         `👤 Comprador: ${getSignalBuyer(message)}`,
         `🔎 Modalidade: ${getSignalLevelLabel(level)}`,
         `🔢 Quantidade: ${quantity} busca${quantity === 1 ? "" : "s"}`,
-        `💰 Custo total: ${formatSignalSearchPrice(totalPrice)}`,
+        ...(level === "especializada" ? [`🎟️ Monocromos: ${state.monochromes}`] : []),
+        `💰 Pagamento previsto em SatCoins: ${formatSignalSearchPrice(totalPrice)}`,
+        `💳 Saldo na carteira: ${formatSignalSearchPrice(state.balance)}`,
         getSignalRewardSummary(level),
-        `O pagamento será descontado da carteira. Use ${message.prefix}buscasinais itens ${level} para ver a lista completa de prêmios.`
+        `O valor será descontado da carteira. Use ${message.prefix}buscasinais itens ${level} para ver a lista completa de prêmios.`
     ].join("\n");
     const confirmData = `buscasinais:confirm:${ownerId}:${level}:${quantity}:${priceCode}`;
     const cancelData = `buscasinais:cancel:${ownerId}:${level}:${quantity}`;
@@ -813,13 +895,17 @@ async function updateSignalSelection(interaction, message, status, acknowledged)
 }
 
 async function completeSignalPurchase(interaction, message, level, quantity, expectedPrice) {
-    if (!["recruta", "especializada", "local"].includes(level) ||
+    if (!["especializada", "local"].includes(level) ||
         (quantity !== 1 && quantity !== 10)) {
         await updateSignalSelection(interaction, message, "Modalidade ou quantidade inválida.", false);
         return;
     }
     if (level === "local" && !economy.getLocalSignalSearch(message).enabled) {
         await updateSignalSelection(interaction, message, "A Busca Local foi desativada. Escolha outra modalidade.", false);
+        return;
+    }
+    if (level === "especializada" && !economy.getLocalSignalSearch(message).specializedEnabled) {
+        await updateSignalSelection(interaction, message, "A Busca Especializada foi desativada. Escolha outra modalidade.", false);
         return;
     }
 
@@ -842,8 +928,8 @@ async function completeSignalPurchase(interaction, message, level, quantity, exp
     }
 
     const result = level === "local"
-        ? economy.searchLocalSignals(message, quantity)
-        : economy.searchSignals(message, level, quantity);
+        ? await economy.searchLocalSignals(message, quantity)
+        : await economy.searchSignals(message, level, quantity);
     if (!result.searched) {
         await updateSignalSelection(
             interaction,
@@ -861,16 +947,18 @@ async function completeSignalPurchase(interaction, message, level, quantity, exp
 
 function getSignalSearchError(result, message, level) {
     if (result.reason === "disabled") {
-        return "❌ A Busca Local foi desativada. Escolha outra modalidade.";
+        return level === "especializada"
+            ? "❌ A Busca Especializada foi desativada. Escolha outra modalidade."
+            : "❌ A Busca Local foi desativada. Escolha outra modalidade.";
     }
     if (result.reason === "unavailable-prizes") {
-        return "❌ A Busca Local está sem prêmios disponíveis. Avise os administradores.";
+        return "❌ Uma raridade da Busca Local está sem prêmios ativos. Se ela só tiver personagens e o RPG estiver desativado, avise um administrador para revisar a configuração.";
     }
     if (result.reason === "missing-account") {
         return "❌ Não foi possível localizar sua conta nesta comunidade.";
     }
     if (result.reason === "insufficient-balance") {
-        return `❌ Saldo insuficiente. Esta busca custa ${formatSignalSearchPrice(result.price)} e sua carteira tem ${formatSignalSearchPrice(result.balance)}.`;
+        return `❌ Saldo insuficiente: faltam ${formatSignalSearchPrice(result.price)} na carteira.`;
     }
     return `❌ Não foi possível fazer esta busca. Confira a modalidade com ${message.prefix}buscasinais ${level}.`;
 }
@@ -951,19 +1039,17 @@ async function replyResults(message, result) {
     if (result.level === "local") return replyLocalResults(message, result);
     const isBatch = result.quantity === 10;
     const state = result.state.levels[result.level];
-    const title = `${result.level === "recruta" ? "Busca Recruta" : "Busca Especializada"}${isBatch ? " x10" : ""}`;
+    const title = `Busca Especializada${isBatch ? " x10" : ""}`;
     const lines = [
         `✦ ${title} concluída`,
-        `Custo: ${economy.formatMoney(result.price)}`,
+        `Pago em SatCoins: ${economy.formatMoney(result.price)}`,
+        `🎟️ Monocromos: ${result.monochromes}`,
         "",
         ...result.rewards.map((reward, index) => rewardLine(reward, isBatch ? index : null)),
         "",
         `Saldo na carteira: ${economy.formatMoney(result.balance)}`,
         `Épico garantido em até ${state.pullsUntilEpic} busca(s).`
     ];
-    if (result.level === "recruta") {
-        lines.push(`Reset de trabalho garantido em até ${state.pullsUntilWorkReset} busca(s).`);
-    }
     try {
         const cosmetics = economy.getProfileCosmetics(message);
         const image = await signalSearchBanner.renderResultBanner(result, cosmetics);
@@ -971,9 +1057,10 @@ async function replyResults(message, result) {
             image,
             caption: nativeCaption(message.platform, [
                 [`**✦ ${title} concluída**`, `<b>✦ ${escapeHtml(title)} concluída</b>`, `*✦ ${title} concluída*`],
-                `${isBatch ? "10 sinais revelados" : "Sinal revelado"} · Custo ${economy.formatMoney(result.price)}`,
+                `${isBatch ? "10 sinais revelados" : "Sinal revelado"} · Pago ${economy.formatMoney(result.price)}`,
                 `Saldo na carteira: ${economy.formatMoney(result.balance)}`,
-                `Épico garantido em até ${state.pullsUntilEpic} busca(s)${result.level === "recruta" ? ` · Reset de trabalho em até ${state.pullsUntilWorkReset}` : ""}.`
+                `🎟️ Monocromos: ${result.monochromes}`,
+                `Épico garantido em até ${state.pullsUntilEpic} busca(s).`
             ]),
             parse_mode: message.platform === "telegram" ? "HTML" : undefined,
             fileName: "busca-sinais-resultado.png"

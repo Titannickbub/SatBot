@@ -1,5 +1,6 @@
 const core = require("../core");
-const { getCommandPlatformIndicator } = require("../functions/commandPlatformSupport");
+const config = require("../functions/config");
+const { STATUS, getCommandPlatformStatus, getCommandPlatformIndicator } = require("../functions/commandPlatformSupport");
 
 module.exports = {
     name: "menu",
@@ -9,6 +10,9 @@ module.exports = {
 📌 Uso:
 {prefix}menu
 {prefix}menu <categoria>
+
+Por padrão, exibe somente os comandos compatíveis com a plataforma atual.
+Um superusuário pode mostrar todos com {prefix}su mi on.
 
 💡 Exemplos:
 {prefix}menu
@@ -26,12 +30,16 @@ module.exports = {
         const category = normalizeCategory(message.args.join(" "));
         const headerText = `💡 Qualquer dúvida? Use ${message.prefix}info <comando ou categoria> para detalhes.`;
         const getMenuCategory = (cmd) => normalizeCategory(cmd.category);
+        const showIncompatibleCommands = config.getConfig().showIncompatibleMenuCommands === true;
 
         const uniqueCommands = (() => {
             const seen = new Set();
             return Object.values(commands).filter((cmd) => {
                 const signature = `${cmd.name || ""}|${cmd.category || ""}|${cmd.file || ""}`;
-                if (seen.has(signature)) {
+                if (seen.has(signature) || (
+                    !showIncompatibleCommands &&
+                    getCommandPlatformStatus(cmd, message.platform) === STATUS.NONE
+                )) {
                     return false;
                 }
                 seen.add(signature);

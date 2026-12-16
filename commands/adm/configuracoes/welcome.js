@@ -29,7 +29,7 @@ Armazenamento Otimizado de Mídias:
 Sub-comandos:
   !welcome status
   !welcome on | off
-  !welcome mode texto | media
+  !welcome mode texto | media | banner
   !welcome text <texto...>
   !welcome media [url]
   !welcome reset
@@ -48,7 +48,8 @@ const {
     getDefaultGoodbyeConfig,
     downloadAndSaveMediaLocally,
     storeMedia,
-    formatWelcomeText
+    formatWelcomeText,
+    createWelcomeBanner
 } = require("../../../functions/welcomeHelper");
 const { isOwner } = require("../../../functions/owners");
 const path = require("path");
@@ -70,8 +71,9 @@ Variáveis que serão substituídas ao entrar alguém:
 🎨 2. Escolha o formato:
 {prefix}welcome mode texto
 {prefix}welcome mode media
+{prefix}welcome mode banner
 
-O modo texto envia apenas a mensagem. O modo media envia texto com uma imagem, vídeo ou GIF configurado.
+O modo texto envia apenas a mensagem. O modo media envia texto com uma imagem, vídeo ou GIF configurado. O modo banner gera uma imagem com nome, foto do perfil e logo do grupo quando disponível; uma imagem estática configurada pode ser usada como fundo.
 
 🖼️ 3. Configure a mídia (opcional):
 {prefix}welcome media <URL>
@@ -104,6 +106,7 @@ module.exports = {
         "{prefix}welcome status",
         "{prefix}welcome on",
         "{prefix}welcome mode media",
+        "{prefix}welcome mode banner",
         "{prefix}welcome text Seja bem-vindo(a) ao {group}, {user}! Somos {count} membros.",
         "{prefix}welcome media <URL>",
         "{prefix}welcome media",
@@ -176,7 +179,7 @@ module.exports = {
 
                 if (enabling) {
                     let msg = `✅ *Sistema de Boas-Vindas ATIVADO neste chat!*\n\n`;
-                    msg += `🎨 *Modo atual:* ${currentConfig.mode === "media" ? "🖼️ Mídia + Texto" : "📝 Apenas Texto"}\n`;
+                    msg += `🎨 *Modo atual:* ${currentConfig.mode === "media" ? "🖼️ Mídia + Texto" : currentConfig.mode === "banner" ? "🎨 Banner de boas-vindas" : "📝 Apenas Texto"}\n`;
                     msg += `💬 *Mensagem:* "${currentConfig.text}"\n`;
 
                     if (platform === "discord") {
@@ -192,24 +195,34 @@ module.exports = {
             }
         }
 
-        // ── MODE (texto | media) ────────────────────────────────────────
+        // ── MODE (texto | media | banner) ──────────────────────────────
         if (subCommand === "mode" || subCommand === "modo") {
-            const modeArg = (args[1] || "").toLowerCase();
+            const modeArg = String(args[1] || "").trim().toLowerCase();
 
-            if (modeArg !== "texto" && modeArg !== "media" && modeArg !== "text" && modeArg !== "midia") {
+            if (!["texto", "media", "text", "midia", "banner"].includes(modeArg)) {
                 let errText = `❌ *Modo inválido.*\n\n`;
                 errText += `Modos disponíveis:\n`;
                 errText += `  • \`${message.prefix}welcome mode texto\` → Envia apenas a mensagem de texto\n`;
-                errText += `  • \`${message.prefix}welcome mode media\` → Envia a imagem/vídeo/GIF acompanhado do texto\n\n`;
-                errText += `Exemplo:\n  \`${message.prefix}welcome mode media\``;
+                errText += `  • \`${message.prefix}welcome mode media\` → Envia a imagem/vídeo/GIF acompanhado do texto\n`;
+                errText += `  • \`${message.prefix}welcome mode banner\` → Gera um banner com nome e foto de perfil\n\n`;
+                errText += `Exemplo:\n  \`${message.prefix}welcome mode banner\``;
                 return message.reply({ text: errText });
             }
 
-            const targetMode = (modeArg === "text" || modeArg === "texto") ? "texto" : "media";
+            const targetMode = (modeArg === "text" || modeArg === "texto")
+                ? "texto"
+                : modeArg === "banner" ? "banner" : "media";
             saveWelcomeConfig(platform, serverId, chatId, threadId, { mode: targetMode });
 
             let modeMsg = `✅ *Modo de Boas-Vindas atualizado!*\n\n`;
-            if (targetMode === "media") {
+            if (targetMode === "banner") {
+                modeMsg += `🎨 *Novo Modo:* **Banner de boas-vindas**\n`;
+                if (currentConfig.media?.type === "photo") {
+                    modeMsg += `🖼️ A imagem configurada será usada como fundo.`;
+                } else {
+                    modeMsg += `🖼️ O banner usará um fundo estilizado. Se configurar uma imagem, ela será usada como fundo.`;
+                }
+            } else if (targetMode === "media") {
                 modeMsg += `🖼️ *Novo Modo:* **Mídia + Texto**\n`;
                 if (!currentConfig.media?.url) {
                     modeMsg += `⚠️ *Atenção:* Nenhuma mídia está configurada ainda. Anexe ou responda a uma imagem/vídeo/GIF usando \`${message.prefix}welcome media\`.`;
@@ -343,7 +356,43 @@ module.exports = {
                 count: 100
             });
 
-            let testHeader = `🧪 *[DEMONSTRAÇÃO / TESTE DE BOAS-VINDAS]*\n\n`;
+            const testHeader = `🧪 *[DEMONSTRAÇÃO / TESTE DE BOAS-VINDAS]*\n\n`;
+
+            if (currentConfig.mode === "banner") {
+                try {
+                    const banner = await createWelcomeBanner({
+                        platform,
+                        config: currentConfig,
+                        memberId: String(message.userId),
+                        memberName: message.displayName || message.username || String(message.userId),
+                        groupName: message.groupName || sampleGroup,
+                        memberCount: Number(message.raw?.guild?.memberCount) || 100,
+                        raw: message.raw,
+                        ctx: platform === "telegram" ? message.raw : null,
+                        sock: platform === "whatsapp" ? global.whatsappSock : null,
+                        chatId: message.chatId,
+                        avatarUrl: platform === "discord"
+                            ? message.raw?.author?.displayAvatarURL?.({ extension: "png", size: 256 })
+                            : null
+                    });
+                    const fullCaption = `${testHeader}${previewText}`;
+                    const captionLimit = platform === "discord" ? 4096 : 1024;
+                    const caption = fullCaption.length <= captionLimit ? fullCaption : testHeader.trim();
+                    await message.replyImg({
+                        image: banner,
+                        caption,
+                        ...(platform === "telegram" ? { parse_mode: "Markdown" } : {}),
+                        ...(platform === "whatsapp" ? { mentions: [String(message.userId)] } : {})
+                    });
+                    if (caption !== fullCaption) {
+                        return message.reply({ text: fullCaption });
+                    }
+                    return;
+                } catch (err) {
+                    console.error("[welcome test] Erro ao gerar preview do banner:", err);
+                    return message.reply({ text: "❌ Não foi possível gerar a prévia do banner de boas-vindas." });
+                }
+            }
 
             if (currentConfig.mode === "media" && currentConfig.media?.url) {
                 const isVideo = currentConfig.media.type === "video";
@@ -381,7 +430,9 @@ function _status(message, cfg) {
     else if (plat === "telegram") header = `✈️ *SISTEMA DE BOAS-VINDAS (Telegram) — STATUS*`;
 
     const statusIcon = cfg.enabled ? "✅ ATIVADO" : "🔕 DESATIVADO";
-    const modeTxt = cfg.mode === "media" ? "🖼️ Mídia + Texto" : "📝 Apenas Texto";
+    const modeTxt = cfg.mode === "media"
+        ? "🖼️ Mídia + Texto"
+        : cfg.mode === "banner" ? "🎨 Banner de boas-vindas" : "📝 Apenas Texto";
     const msgTxt = cfg.text ? `"${cfg.text}"` : "(mensagem padrão)";
 
     let mediaTxt = "Nenhuma mídia vinculada";

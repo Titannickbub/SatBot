@@ -4,7 +4,7 @@
 
 O comando `!atualizar_membros` verifica os registros locais do grupo ou servidor
 e remove os dados associados a membros que já saíram. Pode limpar saldos,
-escudos, XP, atividade, advertências, casamentos e participação no Setembro.
+escudos, XP, atividade, advertências e casamentos.
 
 > [!WARNING]
 > A remoção é permanente. O comando sem confirmação mostra o aviso, mas não

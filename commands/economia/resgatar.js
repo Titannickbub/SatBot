@@ -1,10 +1,11 @@
 const economy = require("../../functions/economy");
+const economyTaskFlow = require("../../functions/economyTaskFlow");
 
 module.exports = {
     name: "resgatar",
     aliases: ["daily", "diario", "diária"],
     category: "economia/trabalhos",
-    description: `🎁 Resgata a recompensa diária gratuita de satcoins na economia local do grupo ou servidor.
+    description: `🎁 Resgata a recompensa diária gratuita de SatCoins e o Monocromo condicional da Busca Especializada. A recompensa chega após 5 segundos.
 
 📝 1. Execute o comando para coletar seu bônus do dia:
 {prefix}resgatar
@@ -15,6 +16,9 @@ O bot credita o valor do bônus diário diretamente na sua carteira.
     usage: "{prefix}resgatar",
 
     async execute(message) {
+        if (typeof message.onWebTaskResult !== "function") {
+            return economyTaskFlow.startTask(message, "resgate");
+        }
         if (!economy.getScope(message)) {
             return message.reply({ text: "❌ O resgate só funciona em grupos ou servidores." });
         }
@@ -26,9 +30,30 @@ O bot credita o valor do bônus diário diretamente na sua carteira.
         const rewardLabel = result.claimed
             ? `💰 Saldo ganho: ${gained}`
             : `⏳ Nenhum satcoin resgatado`;
+        const monochromeLabel = result.monochromeGranted
+            ? "🎟️ Monocromo diário recebido: +1"
+            : `🎟️ Monocromos: ${result.monochromes}`;
         const status = result.claimed
             ? "✅ Recompensa diária resgatada!"
             : "⏳ Você já resgatou sua recompensa diária neste grupo/servidor.";
+
+        if (typeof message.onWebTaskResult === "function") {
+            message.onWebTaskResult({
+                type: "daily",
+                title: "Resgate diário",
+                icon: "🎁",
+                success: result.claimed,
+                message: result.claimed
+                    ? "Sua recompensa diária foi adicionada à carteira."
+                    : "Você já resgatou sua recompensa diária neste grupo ou servidor.",
+                amountLabel: result.claimed ? "Recompensa diária" : null,
+                amountFormatted: result.claimed ? gained : null,
+                balanceFormatted: balance,
+                monochromeText: result.monochromeGranted
+                    ? "🎟️ +1 Monocromo diário"
+                    : `🎟️ ${result.monochromes} Monocromos`
+            });
+        }
 
         if (message.platform === "discord") {
             return message.reply({
@@ -38,6 +63,7 @@ O bot credita o valor do bônus diário diretamente na sua carteira.
                     description: [
                         `**Nome:** ${name}`,
                         rewardLabel,
+                        monochromeLabel,
                         `**Saldo atual:** ${balance}`,
                         `\n${status}`,
                         !result.claimed ? "Tente novamente após a próxima virada do dia." : null
@@ -60,6 +86,7 @@ O bot credita o valor do bônus diário diretamente na sua carteira.
                     "━━━━━━━━━━━━━━━━━━━━━━",
                     `<b>Nome:</b> ${escapeHtml(name)}`,
                     rewardLabel,
+                    monochromeLabel,
                     `<b>Saldo atual:</b> ${balance}`,
                     `\n${escapeHtml(status)}`,
                     !result.claimed ? "Tente novamente após a próxima virada do dia." : null
@@ -75,6 +102,7 @@ O bot credita o valor do bônus diário diretamente na sua carteira.
                 "━━━━━━━━━━━━━━━━━━━━━━",
                 `*Nome:* ${escapeMarkdown(name)}`,
                 rewardLabel,
+                monochromeLabel,
                 `*Saldo atual:* ${balance}`,
                 `\n_${escapeMarkdown(status)}_`,
                 !result.claimed ? "Tente novamente após a próxima virada do dia." : null

@@ -18,6 +18,24 @@ function getFilePath(message) {
     return path.join(activityDir, `${sanitizeFilename(scope.platform)}_${sanitizeFilename(scope.id)}.json`);
 }
 
+function normalizeDate(value) {
+    if (value === null || value === undefined || value === "") return null;
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
+function getCreationDate(target) {
+    try {
+        const birthtimeMs = fs.statSync(target).birthtimeMs;
+        if (Number.isFinite(birthtimeMs) && birthtimeMs > 0) {
+            return new Date(birthtimeMs).toISOString();
+        }
+    } catch {
+        // O arquivo será criado novamente com a data atual.
+    }
+    return new Date().toISOString();
+}
+
 function defaultData(message) {
     const scope = getScope(message);
     return {
@@ -25,6 +43,8 @@ function defaultData(message) {
         scopeId: scope.id,
         scopeName: scope.name,
         enabled: false,
+        createdAt: new Date().toISOString(),
+        resetAt: null,
         users: {}
     };
 }
@@ -68,6 +88,8 @@ function load(message) {
             ...defaultData(message),
             ...(parsed && typeof parsed === "object" ? parsed : {}),
             enabled: parsed?.enabled === true,
+            createdAt: normalizeDate(parsed?.createdAt) || getCreationDate(target),
+            resetAt: normalizeDate(parsed?.resetAt),
             users: {}
         };
         if (parsed?.users && typeof parsed.users === "object" && !Array.isArray(parsed.users)) {
@@ -187,6 +209,7 @@ function resetUser(message, userId) {
     const user = data.users[key];
     if (!user) return null;
     delete data.users[key];
+    data.resetAt = new Date().toISOString();
     if (!save(message, data)) return null;
     return normalizeUser(user, key);
 }
@@ -196,6 +219,7 @@ function resetAll(message) {
     if (!data) return null;
     const count = Object.keys(data.users).length;
     data.users = {};
+    data.resetAt = new Date().toISOString();
     if (!save(message, data)) return null;
     return count;
 }

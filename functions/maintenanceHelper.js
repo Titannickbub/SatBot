@@ -495,12 +495,6 @@ function collectMemberIds(settingsDir, platform, groupId, files, configFiles) {
         if (warns && typeof warns === "object") {
             for (const id of Object.keys(warns)) addMemberCandidate(memberIds, id);
         }
-        const participants = data.settings?.setembroNofap?.participants;
-        if (participants && typeof participants === "object") {
-            for (const participant of Object.values(participants)) {
-                if ((participant?.platform || platform) === platform) addMemberCandidate(memberIds, participant?.platformId);
-            }
-        }
         if (Array.isArray(data.chat)) {
             for (const chat of data.chat) {
                 const nestedWarnings = chat?.settings?.warnsData;
@@ -694,26 +688,15 @@ async function updateGroupMembers(message, {
         ? await getCommunityMemberStatuses(parsedConfigs, memberIds, clients)
         : new Map();
 
-    const missingSeptemberIds = [];
-    for (const { filePath, data } of parsedConfigs) {
-        const participants = data.settings?.setembroNofap?.participants;
-        if (!participants || typeof participants !== "object") continue;
-        for (const [centralId, participant] of Object.entries(participants)) {
-            if ((participant?.platform || platform) === platform && !participant?.platformId) {
-                missingSeptemberIds.push(`${path.basename(filePath)}: participante Setembro ${centralId} sem ID da plataforma; preservado.`);
-            }
-        }
-    }
-
     const report = {
         platform,
         groupId,
         checkedMembers: memberIds.size,
         absentMembers: [...statuses.values()].filter(status => status === "absent").length,
-        unverifiedMembers: [...statuses.values()].filter(status => status === "unknown").length + missingSeptemberIds.length,
+        unverifiedMembers: [...statuses.values()].filter(status => status === "unknown").length,
         removedRecords: {},
         removedMembers: 0,
-        errors: [...clients.errors, ...missingSeptemberIds]
+        errors: [...clients.errors]
     };
     const removedIds = new Set();
 
@@ -743,18 +726,6 @@ async function updateGroupMembers(message, {
                 delete warns[id];
                 removedIds.add(String(id));
                 report.removedRecords.warnings = (report.removedRecords.warnings || 0) + 1;
-                changed = true;
-            }
-        }
-        const participants = data.settings?.setembroNofap?.participants;
-        if (participants && typeof participants === "object") {
-            for (const [centralId, participant] of Object.entries(participants)) {
-                if ((participant?.platform || platform) !== platform) continue;
-                const platformId = String(participant?.platformId || "");
-                if (!platformId || statuses.get(platformId) !== "absent") continue;
-                delete participants[centralId];
-                removedIds.add(platformId);
-                report.removedRecords.september = (report.removedRecords.september || 0) + 1;
                 changed = true;
             }
         }

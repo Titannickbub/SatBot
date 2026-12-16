@@ -3,9 +3,11 @@ const path = require("path");
 const { execFileSync } = require("child_process");
 const readline = require("readline");
 const dotenv = require("dotenv");
+const crypto = require("crypto");
 
 const envPath = path.join(__dirname, "..", "settings", ".env");
 const whatsappAuthDir = path.join(__dirname, "..", "settings", "whatsapp-auth");
+const whatsappZapoSessionPath = path.join(__dirname, "..", "settings", "whatsapp-zapo-session.json");
 const whatsappLoginRequestPath = path.join(__dirname, "..", "settings", "whatsapp-login-request.json");
 
 function ensureEnvFile() {
@@ -32,6 +34,40 @@ function getEnvValue(key) {
 
 function normalizeWhatsAppPhone(value) {
     return String(value || "").replace(/\D/g, "");
+}
+
+function readWhatsAppZapoSession() {
+    if (!fs.existsSync(whatsappZapoSessionPath)) return null;
+    try {
+        const session = JSON.parse(fs.readFileSync(whatsappZapoSessionPath, "utf8"));
+        return typeof session.sessionId === "string" && session.sessionId
+            ? session
+            : null;
+    } catch (error) {
+        console.error("[AUTH] Falha ao ler a sessão Zapo do WhatsApp:", error);
+        return null;
+    }
+}
+
+function writeWhatsAppZapoSession(session) {
+    fs.mkdirSync(path.dirname(whatsappZapoSessionPath), { recursive: true });
+    fs.writeFileSync(whatsappZapoSessionPath, `${JSON.stringify(session, null, 2)}\n`, "utf8");
+}
+
+function getWhatsAppZapoSessionId() {
+    const existing = readWhatsAppZapoSession();
+    if (existing) return existing.sessionId;
+
+    const sessionId = crypto.randomUUID();
+    writeWhatsAppZapoSession({ sessionId, paired: false });
+    return sessionId;
+}
+
+function markWhatsAppZapoSessionPaired(sessionId, paired = true) {
+    const current = readWhatsAppZapoSession();
+    if (!current || current.sessionId !== sessionId) return false;
+    writeWhatsAppZapoSession({ ...current, paired });
+    return true;
 }
 
 function setEnvValue(key, value) {
@@ -153,11 +189,7 @@ function isPlatformLoggedIn(platform) {
     }
 
     if (platform === "whatsapp") {
-        if (!fs.existsSync(whatsappAuthDir)) {
-            return false;
-        }
-        const entries = fs.readdirSync(whatsappAuthDir).filter(Boolean);
-        return entries.length > 0;
+        return readWhatsAppZapoSession()?.paired === true;
     }
 
     return false;
@@ -247,6 +279,7 @@ async function promptForPlatformToken(platform) {
 }
 
 function requestWhatsAppLogin(mode, number, target) {
+    resetWhatsAppAuth();
     const request = {
         mode,
         number: number ? normalizeWhatsAppPhone(number) : null,
@@ -273,7 +306,9 @@ function consumeWhatsAppLoginRequest() {
 }
 
 function resetWhatsAppAuth() {
-    return cleanupWhatsAppAuthFolder(whatsappAuthDir, { all: true });
+    const sessionId = crypto.randomUUID();
+    writeWhatsAppZapoSession({ sessionId, paired: false });
+    return { sessionId };
 }
 
 async function handleInitialBootstrap() {
@@ -432,6 +467,8 @@ module.exports = {
     requestWhatsAppLogin,
     consumeWhatsAppLoginRequest,
     resetWhatsAppAuth,
+    getWhatsAppZapoSessionId,
+    markWhatsAppZapoSessionPaired,
     getEnvValue,
     normalizeWhatsAppPhone
 };

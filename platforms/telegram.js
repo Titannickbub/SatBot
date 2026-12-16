@@ -42,7 +42,7 @@ async function runTelegramConnection(botInstance) {
                 setTimeout(() => process.exit(0), 1000);
             }
 
-            await botInstance.launch();
+            await botInstance.launch({ dropPendingUpdates: true });
             console.warn("⚠️[TELEGRAM] O polling foi encerrado inesperadamente.");
         } catch (error) {
             if (isInvalidTelegramToken(error)) {
@@ -121,6 +121,11 @@ async function start(onMessage, onComponentInteraction) {
         } catch (err) {
             console.error("❌[TELEGRAM] Erro ao processar left_chat_member para goodbye:", err);
         }
+        try {
+            await autoAccept.retryTelegramPending(ctx);
+        } catch (err) {
+            console.error("❌[TELEGRAM] Erro ao retomar solicitações de entrada pendentes:", err);
+        }
     });
 
     bot.on("callback_query", async (ctx) => {
@@ -134,6 +139,65 @@ async function start(onMessage, onComponentInteraction) {
         } catch (error) {
             console.error("❌[TELEGRAM] Erro ao encaminhar interação de componente:", error);
             await ctx.answerCbQuery("Não foi possível processar essa interação agora.", { show_alert: true }).catch(() => {});
+        }
+    });
+
+    bot.on("message_reaction", async (ctx) => {
+        try {
+            const update = ctx.update?.message_reaction || ctx.messageReaction;
+            if (!update) return;
+
+            const actor = update.user || update.actor_chat || null;
+            const userId = String(actor?.id || actor?.chat_id || update.chat?.id || "desconhecido");
+            const username = actor?.username || actor?.title || null;
+            const displayName = username ||
+                [actor?.first_name, actor?.last_name].filter(Boolean).join(" ") ||
+                null;
+            const added = Array.isArray(update.new_reaction)
+                ? update.new_reaction.filter(reaction => !update.old_reaction?.some(old => old.type === reaction.type && (old.emoji === reaction.emoji || old.custom_emoji_id === reaction.custom_emoji_id)))
+                : [];
+            const removed = Array.isArray(update.old_reaction)
+                ? update.old_reaction.filter(reaction => !update.new_reaction?.some(next => next.type === reaction.type && (next.emoji === reaction.emoji || next.custom_emoji_id === reaction.custom_emoji_id)))
+                : [];
+            const current = added[0] || removed[0] || null;
+            const emoji = current?.emoji ||
+                (current?.custom_emoji_id ? `[custom:${current.custom_emoji_id}]` : "");
+
+            await onMessage({
+                platform: "telegram",
+                chatId: String(update.chat?.id || ""),
+                threadId: update.chat?.id ? String(update.chat.id) : null,
+                target: {
+                    chatId: String(update.chat?.id || ""),
+                    threadId: null
+                },
+                userId,
+                username,
+                displayName,
+                text: "",
+                raw: ctx,
+                reaction: {
+                    emoji,
+                    added: added.length > 0,
+                    removed: removed.length > 0
+                },
+                messageId: String(update.message_id || ""),
+                createdAt: Date.now(),
+                apiPing: null,
+                chatType: update.chat?.type || "private",
+                isPrivate: update.chat?.type === "private",
+                botId: String(ctx.botInfo?.id || ""),
+                botUsername: ctx.botInfo?.username || null,
+                mentionedJids: [],
+                sender: {
+                    isAdmin: false,
+                    canManageMessages: false
+                },
+                quoted: null,
+                media: null
+            });
+        } catch (error) {
+            console.error("❌[TELEGRAM] Erro ao encaminhar reação:", error);
         }
     });
 
@@ -364,7 +428,7 @@ async function start(onMessage, onComponentInteraction) {
                     type = "image";
                 } else if (ctx.message.sticker) {
                     fileId = ctx.message.sticker.file_id;
-                    mimeType = "image/webp";
+                    mimeType = ctx.message.sticker.is_video ? "video/webm" : "image/webp";
                     type = "sticker";
                 } else if (ctx.message.video) {
                     fileId = ctx.message.video.file_id;
@@ -399,6 +463,7 @@ async function start(onMessage, onComponentInteraction) {
                     mimeType,
                     fileName,
                     type,
+                    raw: ctx.message.sticker || null,
                     getBuffer: async () => {
                         const { fetchBuffer } = require("../functions/api");
                         const fileLink = await bot.telegram.getFileLink(fileId);
@@ -433,7 +498,12 @@ async function start(onMessage, onComponentInteraction) {
 
                 if (typeof data === "object" && data !== null && (data.image || data.photo || data.file || data.url || data.media?.buffer || data.media?.url)) {
                     const image = data.image || data.photo || data.file || data.url || data.media?.buffer || data.media?.url;
-                    return await this.replyImg({ image, caption: data.caption || data.text || "" });
+                    return await this.replyImg({
+                        image,
+                        caption: data.caption || data.text || "",
+                        ...(data.parse_mode ? { parse_mode: data.parse_mode } : {}),
+                        ...(data.reply_markup ? { reply_markup: data.reply_markup } : {})
+                    });
                 }
 
                 await ctx.reply(
@@ -450,6 +520,11 @@ async function start(onMessage, onComponentInteraction) {
                         "📥": "⚡", // Download vira o raio
                         "⏳": "⚡", // Ampulheta vira o raio
                         "⌛": "⚡", // Ampulheta vira o raio
+                        "💼": "⚡", // Trabalho usa a reação de processamento
+                        "🎣": "🤔", // Pesca usa a reação de busca
+                        "⛏️": "⚡", // Mineração usa a reação de processamento
+                        "🎁": "🎉", // Resgate usa a reação de comemoração
+                        "🎰": "🤯", // Cassino usa a reação de surpresa
                         "✅": "👍", // Check vira joinha
                         "❌": "👎"  // X vira desjoinha
                     };
@@ -727,10 +802,13 @@ async function sendImg(
     chatId,
     threadId,
     image,
-    caption
+    caption,
+    sendOptions = {}
 ) {
 
-    const options = {};
+    const options = {
+        ...(sendOptions && typeof sendOptions === "object" ? sendOptions : {})
+    };
 
     if (threadId) {
 

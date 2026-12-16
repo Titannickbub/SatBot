@@ -1,9 +1,14 @@
 const fs = require("fs");
 const path = require("path");
+const crypto = require("crypto");
 const centralAccounts = require("./centralAccounts");
+const vipHelper = require("./vipHelper");
 const itemRarity = require("./itemRarity");
 const profileCosmetics = require("./profileCosmetics");
 const auditLogs = require("./auditLogs");
+const rpgCatalog = require("./rpgMaker");
+const rpgPlayer = require("./rpgPlayer");
+const defaultRpgGroupStore = require("./rpgGroupStore");
 
 function recordAuditLog(message, category, detail) {
     auditLogs.log(message, category, detail).catch(error => {
@@ -19,6 +24,7 @@ function formatAuditValue(value) {
 }
 
 const economyDir = path.join(__dirname, "..", "settings", "economy");
+const SPECIALIZED_SEARCH_CONFIG_PATH = path.join(economyDir, "busca-especializada.json");
 const DAILY_REWARD = 2000;
 const SATCOIN_SYMBOL = "💷";
 const MAX_WORKS_PER_DAY = 2;
@@ -26,6 +32,11 @@ const MAX_CASINO_PER_DAY = 5;
 const CASINO_JACKPOT_PAYOUT_MULTIPLIER = 11;
 const MAX_TRANSFERS_PER_DAY = 3;
 const MAX_ROBBERIES_PER_DAY = 3;
+const RPG_BATTLE_REWARD_STOCK = 5;
+const RPG_BATTLE_REWARD_MIN = 5000;
+const RPG_BATTLE_REWARD_MAX = 15000;
+const RPG_BATTLE_RESET_PRICE = 30000;
+const WEB_ECONOMY_TASKS = new Set(["resgate", "trabalho", "pesca", "mineracao", "cassino", "roubo"]);
 const MIN_TRANSFER_AMOUNT = 1000;
 const MIN_VAULT_DEPOSIT = 50000;
 const VAULT_TAX_INTERVAL_MS = 60 * 60 * 1000;
@@ -39,14 +50,8 @@ const LEVEL_UP_REWARD_BASE = 1500;
 const COMMUNITY_STORE_DEFAULT_TITLE = "🛍️ LOJA LOCAL";
 const COMMUNITY_STORE_DEFAULT_NOTICE = "Itens especiais disponíveis neste grupo/servidor.";
 const COMMUNITY_STORE_FIRST_ITEM_ID = 1001;
+const MONOCHROME_STORE_KEY = "monocromo";
 const SIGNAL_SEARCH_LEVELS = Object.freeze({
-    recruta: Object.freeze({
-        label: "Recruta",
-        price: 10000,
-        cashMin: 500,
-        cashMax: 3000,
-        weights: Object.freeze({ money: 70, reset: 30 })
-    }),
     especializada: Object.freeze({
         label: "Especializada",
         price: 50000,
@@ -83,7 +88,9 @@ const STORE_ITEMS = [
     { key: "transfer", name: "resetar transferência", aliases: ["transferencia", "transferência", "transferir", "transfer"], price: 10000, rarity: itemRarity.COMMON, date: "transferDate", count: "transferCount", max: MAX_TRANSFERS_PER_DAY },
     { key: "robbery", name: "resetar roubo", aliases: ["roubo", "roubar", "robbery"], price: STORE_ROBBERY_PRICE, rarity: itemRarity.COMMON, date: "robberyDate", count: "robberyCount", max: MAX_ROBBERIES_PER_DAY },
     { key: "all", name: "resetar todos", aliases: ["todos", "all"], price: 62000, rarity: itemRarity.EPIC },
-    { key: "shield", name: "escudo anti-roubo", aliases: ["escudo", "shield"], price: STORE_SHIELD_PRICE, rarity: itemRarity.RARE, product: true }
+    { key: "shield", name: "escudo anti-roubo", aliases: ["escudo", "shield"], price: STORE_SHIELD_PRICE, rarity: itemRarity.RARE, product: true },
+    { key: MONOCHROME_STORE_KEY, name: "monocromo", aliases: ["monocromos", "mono", "ticket"], price: SIGNAL_SEARCH_LEVELS.especializada.price, rarity: itemRarity.COMMON, product: true },
+    { key: "rpg_battle", name: "resetar recompensas de batalha", aliases: ["batalha", "batalha rpg", "recompensas batalha"], price: RPG_BATTLE_RESET_PRICE, rarity: itemRarity.COMMON }
 ];
 const DAILY_PROFIT_KEYS = [
     "resgate",
@@ -95,6 +102,7 @@ const DAILY_PROFIT_KEYS = [
     "transferenciaRecebida",
     "roubo",
     "rouboSofrido",
+    "rpgBattle",
     "loja",
     "busca",
     "impostoCofre"
@@ -131,6 +139,9 @@ function createCommunityVip() {
         orders: [],
         vipCommands: [],
         discordRoleId: null,
+        followGlobalVip: false,
+        stickerDescription: null,
+        customStickerTagVipOnly: false,
         nextOfferId: 1,
         nextOrderId: 1
     };
@@ -205,6 +216,12 @@ function normalizeCommunityVip(value) {
                 .filter(command => /^[a-z0-9_-]{1,64}$/.test(command)))]
             : [],
         discordRoleId: typeof value.discordRoleId === "string" && value.discordRoleId ? value.discordRoleId : null,
+        followGlobalVip: value.followGlobalVip === true,
+        stickerDescription: typeof value.stickerDescription === "string" &&
+            value.stickerDescription.trim().length <= 500
+            ? value.stickerDescription.trim() || null
+            : null,
+        customStickerTagVipOnly: value.customStickerTagVipOnly === true,
         nextOfferId: Math.max(maxOfferId + 1, Number(value.nextOfferId) || 1),
         nextOrderId: Math.max(1, Number(value.nextOrderId) || 1, ...orders.map(order => order.id + 1))
     };
@@ -243,6 +260,7 @@ function normalizeVaultConfig(value) {
 function createLocalSignalSearch() {
     return {
         enabled: false,
+        specializedEnabled: true,
         price: 10000,
         tiers: Object.fromEntries(LOCAL_SIGNAL_RARITIES.map(rarity => [rarity, {
             chance: 0,
@@ -252,7 +270,8 @@ function createLocalSignalSearch() {
             botItems: [],
             marketItems: [],
             backgrounds: [],
-            outlines: []
+            outlines: [],
+            characters: []
         }])),
         featured: []
     };
@@ -283,6 +302,9 @@ function normalizeLocalSignalSearch(value) {
                 : [],
             outlines: Array.isArray(tier?.outlines)
                 ? [...new Set(tier.outlines.map(profileCosmetics.normalizeProfileOutline).filter(Boolean))]
+                : [],
+            characters: Array.isArray(tier?.characters)
+                ? [...new Set(tier.characters.filter(id => Number.isSafeInteger(id) && id >= 0))]
                 : []
         };
         if (tiers[rarity].cashMin === null || tiers[rarity].cashMax === null ||
@@ -292,20 +314,24 @@ function normalizeLocalSignalSearch(value) {
         }
     }
     const featured = Array.isArray(value.featured)
-        ? value.featured.slice(0, 2).filter(item =>
+        ? value.featured.slice(0, 1).filter(item =>
             item && typeof item === "object" &&
             (item.type === "bot" && STORE_ITEMS.some(candidate => candidate.key === item.key) ||
                 item.type === "market" && Number.isSafeInteger(item.id) && item.id >= COMMUNITY_STORE_FIRST_ITEM_ID ||
                 item.type === "background" && Boolean(profileCosmetics.normalizeProfileBackground(item.key)) ||
-                item.type === "outline" && Boolean(profileCosmetics.normalizeProfileOutline(item.key)))
+                item.type === "outline" && Boolean(profileCosmetics.normalizeProfileOutline(item.key)) ||
+                item.type === "character" && Number.isSafeInteger(item.id) && item.id >= 0)
         ).map(item => item.type === "bot"
             ? { type: "bot", key: item.key }
             : item.type === "market"
                 ? { type: "market", id: item.id }
+                : item.type === "character"
+                    ? { type: "character", id: item.id }
                 : { type: item.type, key: item.key })
         : [];
     return {
         enabled: value.enabled === true,
+        specializedEnabled: value.specializedEnabled !== false,
         price: Number.isSafeInteger(value.price) && value.price > 0 ? value.price : defaults.price,
         tiers,
         featured
@@ -378,6 +404,8 @@ function loadScope(scope) {
         scopeId: scope.id,
         scopeName: scope.name,
         enabled: false,
+        createdAt: new Date().toISOString(),
+        resetAt: null,
         includeVaultInRanking: false,
         vaultConfig: createVaultConfig(),
         accounts: {},
@@ -394,6 +422,8 @@ function loadScope(scope) {
                     scopeId: parsed.scopeId || scope.id,
                     scopeName: parsed.scopeName || scope.name,
                     enabled: parsed.enabled === true,
+                    createdAt: normalizeDate(parsed.createdAt) || getFileCreationDate(dataFile),
+                    resetAt: normalizeDate(parsed.resetAt),
                     includeVaultInRanking: parsed.includeVaultInRanking === true,
                     vaultConfig: normalizeVaultConfig(parsed.vaultConfig),
                     accounts: parsed.accounts && typeof parsed.accounts === "object" && !Array.isArray(parsed.accounts)
@@ -411,6 +441,24 @@ function loadScope(scope) {
 
     scopeCache.set(scope.key, data);
     return data;
+}
+
+function normalizeDate(value) {
+    if (value === null || value === undefined || value === "") return null;
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
+function getFileCreationDate(dataFile) {
+    try {
+        const birthtimeMs = fs.statSync(dataFile).birthtimeMs;
+        if (Number.isFinite(birthtimeMs) && birthtimeMs > 0) {
+            return new Date(birthtimeMs).toISOString();
+        }
+    } catch {
+        // O arquivo será criado novamente com a data atual.
+    }
+    return new Date().toISOString();
 }
 
 function saveScope(scope, data) {
@@ -468,10 +516,32 @@ function invalidateScope(platform, id) {
     scopeCache.delete(`${String(platform || "unknown")}:${String(id || "")}`);
 }
 
+function isRpgEnabled(message) {
+    const store = message?.functions?.rpgGroupStore || global.rpgGroupStore || defaultRpgGroupStore;
+    return store.isEnabled(message);
+}
+
 function isEnabled(message) {
     const scope = getScope(message);
     if (!scope) return false;
     return loadScope(scope).enabled === true;
+}
+
+function getSystemMetadata(message) {
+    const scope = getScope(message);
+    if (!scope) return null;
+    const data = loadScope(scope);
+    return {
+        createdAt: data.createdAt,
+        resetAt: data.resetAt
+    };
+}
+
+function isSpecializedSignalSearchEnabled(message) {
+    const scope = getScope(message);
+    if (!scope) return false;
+    const config = loadScope(scope).communityStore.localSignalSearch;
+    return normalizeLocalSignalSearch(config).specializedEnabled;
 }
 
 function setEnabled(message, enabled) {
@@ -546,18 +616,26 @@ function updateVaultConfig(message, updates) {
     return { ...config };
 }
 
-function rewardLevelUp(message, level) {
+function rewardLevelUp(message, level, levelsGained = 1) {
     if (!isEnabled(message)) return null;
     const normalizedLevel = Number(level);
-    if (!Number.isSafeInteger(normalizedLevel) || normalizedLevel < 1) return null;
+    const normalizedLevelsGained = Number(levelsGained);
+    if (!Number.isSafeInteger(normalizedLevel) || normalizedLevel < 1 ||
+        !Number.isSafeInteger(normalizedLevelsGained) || normalizedLevelsGained < 1) return null;
 
     const { account, scope } = getAccount(message);
     const amount = LEVEL_UP_REWARD_BASE * normalizedLevel;
     account.balance += amount;
+    const monochromeGranted = isSpecializedSignalSearchEnabled(message);
+    const monochromesGranted = monochromeGranted ? normalizedLevelsGained : 0;
+    account.monochromes += monochromesGranted;
     saveScope(scope, loadScope(scope));
     return {
         amount,
         balance: account.balance,
+        monochromeGranted,
+        monochromesGranted,
+        monochromes: account.monochromes,
         scope
     };
 }
@@ -579,6 +657,7 @@ function getAccount(message) {
             username: message.username || null,
             balance: 0,
             vaultBalance: 0,
+            monochromes: 0,
             lastClaimDate: null,
             workDate: null,
             workCount: 0,
@@ -594,6 +673,8 @@ function getAccount(message) {
             robberyDate: null,
             robberyCount: 0,
             robbedUserIds: [],
+            robberyReceivedDate: null,
+            robbedByUserIds: [],
             vaultDepositDate: null,
             vaultWithdrawDate: null,
             vaultLastOperationAt: null,
@@ -665,9 +746,23 @@ function getAccount(message) {
         saveScope(scope, store);
     }
 
+    if (!Object.prototype.hasOwnProperty.call(store.accounts[accountKey], "robberyReceivedDate")) {
+        store.accounts[accountKey].robberyReceivedDate = null;
+        store.accounts[accountKey].robbedByUserIds = [];
+        saveScope(scope, store);
+    }
+
     if (!Object.prototype.hasOwnProperty.call(store.accounts[accountKey], "shieldCharges")) {
         store.accounts[accountKey].shieldCharges = 0;
         saveScope(scope, store);
+    }
+
+    if (!Object.prototype.hasOwnProperty.call(store.accounts[accountKey], "monochromes")) {
+        store.accounts[accountKey].monochromes = 0;
+        saveScope(scope, store);
+    } else if (!Number.isSafeInteger(store.accounts[accountKey].monochromes) ||
+        store.accounts[accountKey].monochromes < 0) {
+        throw new Error("O saldo de monocromos desta conta está inválido.");
     }
 
     if (!Object.prototype.hasOwnProperty.call(store.accounts[accountKey], "vaultBalance")) {
@@ -1194,6 +1289,56 @@ function listAccounts(message) {
         );
 }
 
+function getRobberyHistory(message, direction) {
+    if (direction !== "outgoing" && direction !== "incoming") {
+        throw new Error("Tipo de histórico de roubo inválido.");
+    }
+
+    const { account, scope } = getAccount(message);
+    const store = loadScope(scope);
+    const today = getLocalDate();
+    let userIds;
+    let changed = false;
+
+    if (direction === "outgoing") {
+        if (account.robberyDate !== today) {
+            if (!Array.isArray(account.robbedUserIds) || account.robbedUserIds.length) {
+                account.robbedUserIds = [];
+                changed = true;
+            }
+            userIds = [];
+        } else if (Array.isArray(account.robbedUserIds)) {
+            userIds = account.robbedUserIds;
+        } else {
+            account.robbedUserIds = [];
+            userIds = account.robbedUserIds;
+            changed = true;
+        }
+    } else {
+        if (account.robberyReceivedDate !== today) {
+            account.robberyReceivedDate = today;
+            account.robbedByUserIds = [];
+            changed = true;
+        } else if (Array.isArray(account.robbedByUserIds)) {
+            userIds = account.robbedByUserIds;
+        } else {
+            account.robbedByUserIds = [];
+            userIds = account.robbedByUserIds;
+            changed = true;
+        }
+        userIds = account.robbedByUserIds;
+    }
+
+    if (changed) saveScope(scope, store);
+    return userIds
+        .map(userId => ({ userId, account: store.accounts[String(userId)] }))
+        .filter(entry => entry.account && typeof entry.account === "object")
+        .map(({ userId, account: other }) => ({
+            userId: String(other.userId || userId),
+            name: other.displayName || other.username || String(other.userId || userId)
+        }));
+}
+
 function refreshNames(message) {
     const scope = getScope(message);
     if (!scope) return false;
@@ -1236,6 +1381,7 @@ function resetBalance(message, userId) {
     const previousVaultBalance = Math.max(0, Number(account.vaultBalance) || 0);
     account.balance = 0;
     account.vaultBalance = 0;
+    store.resetAt = new Date().toISOString();
     saveScope(scope, store);
     recordAuditLog(message, "balance",
         `👤 ${auditLogs.describeActor(message)}\n` +
@@ -1255,6 +1401,7 @@ function resetAllBalances(message) {
         account.balance = 0;
         account.vaultBalance = 0;
     }
+    store.resetAt = new Date().toISOString();
     saveScope(scope, store);
     recordAuditLog(message, "balance",
         `${auditLogs.describeActor(message)} zerou os saldos de todos os membros (${accounts.length} contas).`);
@@ -1349,6 +1496,77 @@ function recordDailyProfit(account, key, amount) {
     }
 }
 
+function ensureRpgBattleRewardStock(account) {
+    const today = getLocalDate();
+    if (account.rpgBattleRewardDate !== today) {
+        account.rpgBattleRewardDate = today;
+        account.rpgBattleRewardRemaining = RPG_BATTLE_REWARD_STOCK;
+    } else if (!Number.isSafeInteger(account.rpgBattleRewardRemaining) ||
+        account.rpgBattleRewardRemaining < 0 ||
+        account.rpgBattleRewardRemaining > RPG_BATTLE_REWARD_STOCK) {
+        throw new Error("A cota diária de recompensas RPG está inválida.");
+    }
+
+    if (!Object.prototype.hasOwnProperty.call(account, "rpgBattleRewardLedger")) {
+        account.rpgBattleRewardLedger = [];
+    } else if (!Array.isArray(account.rpgBattleRewardLedger) ||
+        account.rpgBattleRewardLedger.some(entry =>
+            !entry || typeof entry !== "object" || typeof entry.id !== "string" ||
+            !entry.id || !Number.isSafeInteger(entry.amount) || entry.amount < 0 ||
+            typeof entry.awarded !== "boolean"
+        ) ||
+        new Set(account.rpgBattleRewardLedger.map(entry => entry.id)).size !== account.rpgBattleRewardLedger.length) {
+        throw new Error("O histórico de recompensas RPG está inválido.");
+    }
+}
+
+function claimRpgBattleReward(message, rewardId, amount) {
+    if (typeof rewardId !== "string" || !rewardId ||
+        !Number.isSafeInteger(amount) || amount < 0 ||
+        amount > RPG_BATTLE_REWARD_MAX) {
+        throw new Error("A recompensa da batalha RPG é inválida.");
+    }
+
+    const { account, scope } = getAccount(message);
+    ensureRpgBattleRewardStock(account);
+    const previous = account.rpgBattleRewardLedger.find(entry => entry.id === rewardId);
+    if (previous) {
+        return {
+            awarded: previous.awarded,
+            alreadyApplied: true,
+            amount: previous.amount,
+            remaining: account.rpgBattleRewardRemaining
+        };
+    }
+    if (account.rpgBattleRewardRemaining <= 0) {
+        return {
+            awarded: false,
+            alreadyApplied: false,
+            amount: 0,
+            remaining: 0
+        };
+    }
+    if (!Number.isSafeInteger(account.balance + amount)) {
+        throw new Error("O saldo SatCoins ultrapassou o limite permitido.");
+    }
+
+    account.rpgBattleRewardRemaining -= 1;
+    account.balance += amount;
+    account.rpgBattleRewardLedger.push({
+        id: rewardId,
+        amount,
+        awarded: true
+    });
+    recordDailyProfit(account, "rpgBattle", amount);
+    saveScope(scope, loadScope(scope));
+    return {
+        awarded: true,
+        alreadyApplied: false,
+        amount,
+        remaining: account.rpgBattleRewardRemaining
+    };
+}
+
 function getDailyProfits(message) {
     const { account } = getAccount(message);
     ensureDailyProfitData(account);
@@ -1365,6 +1583,42 @@ function getDailyProfits(message) {
         profits,
         total: Object.values(profits).reduce((total, amount) => total + Number(amount || 0), 0)
     };
+}
+
+function getDailyTaskStatuses(message) {
+    const { account } = getAccount(message);
+    const today = getLocalDate();
+    const now = new Date();
+    const resetAt = new Date(now);
+    resetAt.setHours(24, 0, 0, 0);
+    const secondsUntilReset = Math.max(0, Math.ceil((resetAt.getTime() - now.getTime()) / 1000));
+    const tasks = [
+        { key: "resgate", name: "Resgate diário", emoji: "🎁", command: "resgatar", date: account.lastClaimDate, count: account.lastClaimDate === today ? 1 : 0, limit: 1 },
+        { key: "trabalho", name: "Trabalho", emoji: "💼", command: "trabalhar", date: account.workDate, count: account.workCount, limit: MAX_WORKS_PER_DAY },
+        { key: "pesca", name: "Pesca", emoji: "🎣", command: "pescar", date: account.fishingDate, count: account.fishingCount, limit: MAX_WORKS_PER_DAY },
+        { key: "mineracao", name: "Mineração", emoji: "⛏️", command: "minerar", date: account.miningDate, count: account.miningCount, limit: MAX_WORKS_PER_DAY },
+        { key: "cassino", name: "Cassino", emoji: "🎰", command: "cassino", date: account.casinoDate, count: account.casinoCount, limit: MAX_CASINO_PER_DAY },
+        { key: "transferencia", name: "Transferências", emoji: "📤", command: "transferir", date: account.transferDate, count: account.transferCount, limit: MAX_TRANSFERS_PER_DAY },
+        { key: "roubo", name: "Roubos", emoji: "🥷", command: "roubar", date: account.robberyDate, count: account.robberyCount, limit: MAX_ROBBERIES_PER_DAY }
+    ];
+
+    return tasks.map(task => {
+        const used = task.date === today
+            ? Math.min(task.limit, Math.max(0, Math.floor(Number(task.count) || 0)))
+            : 0;
+        const remaining = task.limit - used;
+        return {
+            key: task.key,
+            name: task.name,
+            emoji: task.emoji,
+            command: task.command,
+            used,
+            limit: task.limit,
+            remaining,
+            available: remaining > 0,
+            secondsUntilReset
+        };
+    });
 }
 
 function findAccount(message, identifier) {
@@ -1448,6 +1702,8 @@ function claimDaily(message) {
             claimed: false,
             amount: 0,
             balance: account.balance,
+            monochromeGranted: false,
+            monochromes: account.monochromes,
             scope
         };
     }
@@ -1455,12 +1711,17 @@ function claimDaily(message) {
     account.balance += DAILY_REWARD;
     recordDailyProfit(account, "resgate", DAILY_REWARD);
     account.lastClaimDate = today;
+    const monochromeGranted = isSpecializedSignalSearchEnabled(message) &&
+        account.monochromes === 0;
+    if (monochromeGranted) account.monochromes += 1;
     saveScope(scope, loadScope(scope));
 
     return {
         claimed: true,
         amount: DAILY_REWARD,
         balance: account.balance,
+        monochromeGranted,
+        monochromes: account.monochromes,
         scope
     };
 }
@@ -1655,6 +1916,113 @@ function canMine(message) {
     return account.miningDate !== getLocalDate() || account.miningCount < MAX_WORKS_PER_DAY;
 }
 
+function getWebTaskState(message) {
+    const { account } = getAccount(message);
+    return account.webTask && typeof account.webTask === "object"
+        ? { ...account.webTask }
+        : null;
+}
+
+function startWebTask(message, task, cooldownMs, now = Date.now(), options = {}) {
+    if (!WEB_ECONOMY_TASKS.has(task)) throw new Error("Tarefa econômica inválida.");
+    if (!Number.isSafeInteger(cooldownMs) || cooldownMs < 1 ||
+        !Number.isSafeInteger(now) || now < 0 ||
+        !Number.isSafeInteger(now + cooldownMs)) {
+        throw new Error("Intervalo da tarefa inválido.");
+    }
+    if (task === "cassino" && (!Number.isSafeInteger(options?.bet) || options.bet <= 0)) {
+        throw new Error("Aposta inválida.");
+    }
+    const targetId = task === "roubo" ? String(options?.targetId || "").trim() : null;
+    if (task === "roubo" && (!targetId || !getAccountByUser(message, targetId))) {
+        throw new Error("Selecione uma vítima com carteira neste grupo ou servidor.");
+    }
+    if (task === "roubo" && targetId === String(message.userId)) {
+        throw new Error("Você não pode roubar a si mesmo.");
+    }
+
+    const { account, scope } = getAccount(message);
+    if (account.webTask?.status === "pending") {
+        return {
+            ...account.webTask,
+            reused: account.webTask.task === task,
+            conflict: account.webTask.task !== task
+        };
+    }
+
+    account.webTask = {
+        id: crypto.randomBytes(16).toString("hex"),
+        task,
+        ...(task === "cassino" ? { bet: options.bet } : {}),
+        ...(task === "roubo" ? { targetId } : {}),
+        status: "pending",
+        startedAt: now,
+        completesAt: now + cooldownMs,
+        result: null
+    };
+    saveScope(scope, loadScope(scope));
+    return { ...account.webTask, reused: false, conflict: false };
+}
+
+function normalizeWebTaskResult(result) {
+    if (typeof result === "string") return result.slice(0, 2000);
+    if (!result || typeof result !== "object" || Array.isArray(result)) {
+        throw new Error("Resultado da tarefa inválido.");
+    }
+
+    const allowedFields = new Set([
+        "type", "title", "icon", "success", "message", "amountLabel",
+        "amountFormatted", "balanceFormatted", "monochromeText", "resultLabel",
+        "resultValue", "extraLabel", "extraValue", "remainingLabel", "remaining", "xp"
+    ]);
+    const normalized = {};
+    for (const [key, value] of Object.entries(result)) {
+        if (!allowedFields.has(key)) continue;
+        if (typeof value === "string") normalized[key] = value.slice(0, 500);
+        else if (typeof value === "number" && Number.isFinite(value)) normalized[key] = value;
+        else if (typeof value === "boolean" || value === null) normalized[key] = value;
+    }
+    if (!Object.keys(normalized).length) throw new Error("Resultado da tarefa inválido.");
+    return normalized;
+}
+
+function completeWebTask(message, taskId, result, now = Date.now()) {
+    if (typeof taskId !== "string" || !taskId ||
+        !Number.isSafeInteger(now) || now < 0) {
+        throw new Error("Conclusão da tarefa inválida.");
+    }
+    const safeResult = normalizeWebTaskResult(result);
+
+    const { account, scope } = getAccount(message);
+    const task = account.webTask;
+    if (!task || task.id !== taskId) {
+        return { completed: false, reason: "not_found", state: task ? { ...task } : null };
+    }
+    if (task.status === "completed") {
+        return { completed: true, replayed: true, state: { ...task } };
+    }
+    if (task.status !== "pending") {
+        return { completed: false, reason: "not_pending", state: { ...task } };
+    }
+    if (now < task.completesAt) {
+        return {
+            completed: false,
+            reason: "cooldown",
+            remainingMs: task.completesAt - now,
+            state: { ...task }
+        };
+    }
+
+    account.webTask = {
+        ...task,
+        status: "completed",
+        completedAt: now,
+        result: safeResult
+    };
+    saveScope(scope, loadScope(scope));
+    return { completed: true, replayed: false, state: { ...account.webTask } };
+}
+
 function transfer(message, recipientId, amount) {
     const senderData = getAccount(message);
     const { scope, account: sender } = senderData;
@@ -1763,6 +2131,15 @@ function rob(message, victimId) {
         return result;
     }
 
+    if (victim.robberyReceivedDate !== today) {
+        victim.robberyReceivedDate = today;
+        victim.robbedByUserIds = [];
+    }
+    if (!Array.isArray(victim.robbedByUserIds)) victim.robbedByUserIds = [];
+    if (!victim.robbedByUserIds.includes(String(thief.userId))) {
+        victim.robbedByUserIds.push(String(thief.userId));
+    }
+
     thief.robberyCount += 1;
     thief.robbedUserIds.push(String(victimId));
     result.remaining = MAX_ROBBERIES_PER_DAY - thief.robberyCount;
@@ -1864,10 +2241,44 @@ function getCommunityVip(message) {
     };
 }
 
+function getCommunityVipMarketItems(message) {
+    const vip = getCommunityVip(message);
+    if (!vip) return [];
+    return [
+        ...vip.shopOffers.map(offer => ({
+            id: `vip-${offer.id}`,
+            name: `VIP local · ${vipHelper.formatDurationText(offer.durationMs)}`,
+            category: "VIP local",
+            price: offer.price,
+            quantity: null,
+            rarity: null,
+            vipOfferId: offer.id
+        })),
+        ...vip.manualOffers.map(offer => ({
+            id: `vip-order-${offer.id}`,
+            name: `VIP local · ${vipHelper.formatDurationText(offer.durationMs)}`,
+            category: "VIP local",
+            price: 0,
+            priceCents: offer.priceCents,
+            quantity: null,
+            rarity: null,
+            vipOrderOfferId: offer.id
+        }))
+    ];
+}
+
 function isCommunityVipActive(message, userId, now = Date.now()) {
-    const member = getCommunityVip(message)?.members[String(userId)];
-    return Boolean(member && (member.permanent ||
-        (member.expiresAt && new Date(member.expiresAt).getTime() > now)));
+    const vip = getCommunityVip(message);
+    const member = vip?.members[String(userId)];
+    if (member && (member.permanent ||
+        (member.expiresAt && new Date(member.expiresAt).getTime() > now))) return true;
+    if (!vip?.followGlobalVip) return false;
+
+    const central = centralAccounts.findByPlatform?.(
+        String(message?.platform || "").toLowerCase(),
+        String(userId)
+    );
+    return Boolean(central && vipHelper.hasVip(central.id));
 }
 
 function grantCommunityVip(vip, userId, durationMs, permanent = false, now = Date.now()) {
@@ -1947,6 +2358,29 @@ function setCommunityVipRole(message, roleId) {
     data.communityVip.discordRoleId = roleId ? String(roleId) : null;
     saveScope(scope, data);
     return data.communityVip.discordRoleId;
+}
+
+function updateCommunityVipSettings(message, updates) {
+    const scope = getScope(message);
+    if (!scope || !updates || typeof updates !== "object" || Array.isArray(updates)) return null;
+    const next = {};
+    for (const key of ["followGlobalVip", "customStickerTagVipOnly"]) {
+        if (updates[key] !== undefined) {
+            if (typeof updates[key] !== "boolean") return null;
+            next[key] = updates[key];
+        }
+    }
+    if (updates.stickerDescription !== undefined) {
+        if (updates.stickerDescription !== null && typeof updates.stickerDescription !== "string") return null;
+        const description = String(updates.stickerDescription || "").trim();
+        if (description.length > 500) return null;
+        next.stickerDescription = description || null;
+    }
+    if (!Object.keys(next).length) return null;
+    const data = loadScope(scope);
+    Object.assign(data.communityVip, next);
+    saveScope(scope, data);
+    return { ...data.communityVip };
 }
 
 function updateCommunityVipCommand(message, command, enabled) {
@@ -2080,11 +2514,29 @@ function getCommunityStore(message) {
     };
 }
 
+function getCommunityMarket(message) {
+    const store = getCommunityStore(message);
+    if (!store) return null;
+    return {
+        ...store,
+        items: [
+            ...store.items,
+            ...getCommunityVipMarketItems(message)
+        ]
+    };
+}
+
 function getLocalSignalSearch(message) {
     const scope = getScope(message);
     if (!scope) return null;
     const store = loadScope(scope).communityStore;
     const config = normalizeLocalSignalSearch(store.localSignalSearch);
+    const rpgEnabled = isRpgEnabled(message);
+    const characters = rpgCatalog.readCatalog().personagens.map(character => ({
+        id: character.id,
+        name: character.nome,
+        rarity: character.raridade
+    }));
     const account = getAccountByUser(message);
     const progress = account ? getSignalSearchProgress(account, "local") : {
         pullsSinceRarity: {}
@@ -2092,6 +2544,7 @@ function getLocalSignalSearch(message) {
     const marketItems = store.items.map(item => ({ ...item }));
     return {
         ...config,
+        rpgEnabled,
         marketItems,
         botItems: getStoreItems().map(item => ({
             key: item.key,
@@ -2112,6 +2565,7 @@ function getLocalSignalSearch(message) {
             rarity: item.rarity,
             price: profileCosmetics.getProfileOutlinePrice(key)
         })),
+        characters,
         pullsUntilGuarantee: Object.fromEntries(LOCAL_SIGNAL_RARITIES.map(rarity => {
             const guaranteeAfter = config.tiers[rarity].guaranteeAfter;
             const pullsSince = Number(progress.pullsSinceRarity?.[rarity]) || 0;
@@ -2137,7 +2591,8 @@ function updateLocalSignalSearch(message, updates) {
         const tier = config.tiers[rarity];
         const rawTier = updates.tiers[rarity];
         if (!Array.isArray(rawTier.botItems) || !Array.isArray(rawTier.marketItems) ||
-            !Array.isArray(rawTier.backgrounds) || !Array.isArray(rawTier.outlines)) return null;
+            !Array.isArray(rawTier.backgrounds) || !Array.isArray(rawTier.outlines) ||
+            !Array.isArray(rawTier.characters)) return null;
         if (tier.backgrounds.length !== rawTier.backgrounds.length ||
             tier.outlines.length !== rawTier.outlines.length) return null;
         if (rawTier.guaranteeAfter !== null && rawTier.guaranteeAfter !== undefined &&
@@ -2148,18 +2603,25 @@ function updateLocalSignalSearch(message, updates) {
         if (tier.marketItems.some(id => !store.communityStore.items.some(item => item.id === id))) return null;
         if (tier.backgrounds.some(key => !profileCosmetics.PROFILE_BACKGROUNDS[key])) return null;
         if (tier.outlines.some(key => !profileCosmetics.PROFILE_OUTLINES[key])) return null;
+        const catalogCharacters = rpgCatalog.readCatalog().personagens;
+        if (tier.characters.some(id => !catalogCharacters.some(character =>
+            character.id === id && character.raridade === rarity
+        ))) return null;
         if (tier.chance > 0) {
             const hasCash = tier.cashMin !== null;
             const hasBotItem = tier.botItems.length > 0;
             const hasMarketItem = tier.marketItems.length > 0;
             const hasCosmetic = tier.backgrounds.length > 0 || tier.outlines.length > 0;
-            if (!hasCash && !hasBotItem && !hasMarketItem && !hasCosmetic) return null;
+            if (!hasCash && !hasBotItem && !hasMarketItem && !hasCosmetic && !tier.characters.length) return null;
         }
     }
-    if (!Array.isArray(updates.featured) || updates.featured.length > 2) return null;
+
+    if (!Array.isArray(updates.featured) || updates.featured.length > 1) return null;
     const featuredKeys = new Set();
     for (const item of config.featured) {
-        const key = item.type === "market" ? `market:${item.id}` : `${item.type}:${item.key}`;
+        const key = item.type === "market" || item.type === "character"
+            ? `${item.type}:${item.id}`
+            : `${item.type}:${item.key}`;
         if (featuredKeys.has(key)) return null;
         featuredKeys.add(key);
         const exists = item.type === "bot"
@@ -2168,18 +2630,23 @@ function updateLocalSignalSearch(message, updates) {
                 ? store.communityStore.items.some(candidate => candidate.id === item.id)
                 : item.type === "background"
                     ? Boolean(profileCosmetics.normalizeProfileBackground(item.key))
-                    : Boolean(profileCosmetics.normalizeProfileOutline(item.key));
+                    : item.type === "outline"
+                        ? Boolean(profileCosmetics.normalizeProfileOutline(item.key))
+                        : rpgCatalog.readCatalog().personagens.some(character => character.id === item.id);
         const configuredAsPrize = Object.values(config.tiers).some(tier => item.type === "bot"
             ? tier.botItems.includes(item.key)
             : item.type === "market"
                 ? tier.marketItems.includes(item.id)
                 : item.type === "background"
                     ? tier.backgrounds.includes(item.key)
-                    : tier.outlines.includes(item.key));
+                    : item.type === "outline"
+                        ? tier.outlines.includes(item.key)
+                        : tier.characters.includes(item.id));
         if (!exists || !configuredAsPrize) return null;
     }
     if (config.featured.length !== updates.featured.length) return null;
     config.enabled = updates.enabled === true;
+    config.specializedEnabled = updates.specializedEnabled !== false;
     const previousConfig = normalizeLocalSignalSearch(store.communityStore.localSignalSearch);
     store.communityStore.localSignalSearch = config;
     saveScope(scope, loadScope(scope));
@@ -2194,6 +2661,7 @@ function updateLocalSignalSearchDraft(message, updates) {
     const store = loadScope(scope);
     if (!Number.isSafeInteger(updates.price) || updates.price <= 0 ||
         typeof updates.enabled !== "boolean" ||
+        typeof updates.specializedEnabled !== "boolean" ||
         !updates.tiers || typeof updates.tiers !== "object" || Array.isArray(updates.tiers) ||
         !Array.isArray(updates.featured)) return null;
 
@@ -2207,8 +2675,8 @@ function updateLocalSignalSearchDraft(message, updates) {
             !Number.isSafeInteger(tier.chance) || tier.chance < 0 || tier.chance > 100 ||
             !(tier.guaranteeAfter === null || tier.guaranteeAfter === undefined ||
                 Number.isSafeInteger(tier.guaranteeAfter) && tier.guaranteeAfter >= 1 && tier.guaranteeAfter <= 10000) ||
-            ![tier.botItems, tier.marketItems, tier.backgrounds, tier.outlines].every(Array.isArray) ||
-            ![tier.botItems, tier.marketItems, tier.backgrounds, tier.outlines].every(items => new Set(items).size === items.length) ||
+            ![tier.botItems, tier.marketItems, tier.backgrounds, tier.outlines, tier.characters].every(Array.isArray) ||
+            ![tier.botItems, tier.marketItems, tier.backgrounds, tier.outlines, tier.characters].every(items => new Set(items).size === items.length) ||
             !(tier.cashMin === null && tier.cashMax === null ||
                 Number.isSafeInteger(tier.cashMin) && tier.cashMin >= 0 &&
                 Number.isSafeInteger(tier.cashMax) && tier.cashMax >= tier.cashMin) ||
@@ -2216,10 +2684,13 @@ function updateLocalSignalSearchDraft(message, updates) {
             tier.marketItems.some(id => !validMarketIds.has(id)) ||
             tier.backgrounds.some(key => !profileCosmetics.PROFILE_BACKGROUNDS[key]) ||
             tier.outlines.some(key => !profileCosmetics.PROFILE_OUTLINES[key]) ||
+            tier.characters.some(id => !rpgCatalog.readCatalog().personagens.some(character =>
+                character.id === id && character.raridade === rarity
+            )) ||
             tier.chance === 0 && tier.guaranteeAfter !== null && tier.guaranteeAfter !== undefined) return null;
     }
 
-    if (updates.featured.length > 2) return null;
+    if (updates.featured.length > 1) return null;
     const featuredKeys = new Set();
     for (const item of updates.featured) {
         if (!item || typeof item !== "object" || Array.isArray(item)) return null;
@@ -2227,6 +2698,8 @@ function updateLocalSignalSearchDraft(message, updates) {
             ? `market:${item.id}`
             : ["bot", "background", "outline"].includes(item.type) && typeof item.key === "string"
                 ? `${item.type}:${item.key}`
+                : item.type === "character" && Number.isSafeInteger(item.id)
+                    ? `character:${item.id}`
                 : null;
         if (!key || featuredKeys.has(key)) return null;
         featuredKeys.add(key);
@@ -2236,19 +2709,24 @@ function updateLocalSignalSearchDraft(message, updates) {
                 ? validMarketIds.has(item.id)
                 : item.type === "background"
                     ? Boolean(profileCosmetics.normalizeProfileBackground(item.key))
-                    : Boolean(profileCosmetics.normalizeProfileOutline(item.key));
+                    : item.type === "outline"
+                        ? Boolean(profileCosmetics.normalizeProfileOutline(item.key))
+                        : rpgCatalog.readCatalog().personagens.some(character => character.id === item.id);
         const configuredAsPrize = Object.values(updates.tiers).some(tier => item.type === "bot"
             ? tier.botItems.includes(item.key)
             : item.type === "market"
                 ? tier.marketItems.includes(item.id)
                 : item.type === "background"
                     ? tier.backgrounds.includes(item.key)
-                    : tier.outlines.includes(item.key));
+                    : item.type === "outline"
+                        ? tier.outlines.includes(item.key)
+                        : tier.characters.includes(item.id));
         if (!exists || !configuredAsPrize) return null;
     }
 
     const config = normalizeLocalSignalSearch(updates);
     config.enabled = updates.enabled === true;
+    config.specializedEnabled = updates.specializedEnabled;
     if (config.enabled) return updateLocalSignalSearch(message, config);
     const previousConfig = normalizeLocalSignalSearch(store.communityStore.localSignalSearch);
     store.communityStore.localSignalSearch = config;
@@ -2261,6 +2739,7 @@ function updateLocalSignalSearchDraft(message, updates) {
 function describeSignalChanges(previous, current) {
     const changes = [];
     if (previous.enabled !== current.enabled) changes.push(`status: ${previous.enabled ? "ativado" : "desativado"} → ${current.enabled ? "ativado" : "desativado"}`);
+    if (previous.specializedEnabled !== current.specializedEnabled) changes.push(`Busca Especializada: ${previous.specializedEnabled ? "ativada" : "desativada"} → ${current.specializedEnabled ? "ativada" : "desativada"}`);
     if (previous.price !== current.price) changes.push(`preço: ${formatMoney(previous.price)} → ${formatMoney(current.price)}`);
     for (const rarity of LOCAL_SIGNAL_RARITIES) {
         if (JSON.stringify(previous.tiers[rarity]) !== JSON.stringify(current.tiers[rarity])) {
@@ -2507,19 +2986,62 @@ function updateCommunityStoreOrder(message, orderId, status) {
     };
 }
 
-function buyStoreItem(message, selection) {
+function getMonochromePurchaseTotal(quantity, unitPrice) {
+    const regularTotal = quantity * unitPrice;
+    return quantity >= 10 ? Math.round(regularTotal * 0.9) : regularTotal;
+}
+
+function buyStoreItem(message, selection, quantity = 1) {
     const { account, scope } = getAccount(message);
     const item = resolveStoreItem(selection);
     const result = {
         purchased: false,
         reason: null,
         item,
+        quantity,
         balance: account.balance,
+        monochromes: account.monochromes,
         scope
     };
 
     if (!item) {
         result.reason = "invalid_item";
+        return result;
+    }
+
+    if (item.key === MONOCHROME_STORE_KEY) {
+        if (!Number.isSafeInteger(quantity) || quantity < 1 ||
+            !Number.isSafeInteger(account.monochromes + quantity)) {
+            result.reason = "invalid_quantity";
+            return result;
+        }
+        const totalPrice = getMonochromePurchaseTotal(quantity, item.price);
+        result.totalPrice = totalPrice;
+        if (!Number.isSafeInteger(totalPrice)) {
+            result.reason = "invalid_quantity";
+            return result;
+        }
+        if (account.balance < totalPrice) {
+            result.reason = "insufficient_balance";
+            return result;
+        }
+        account.balance -= totalPrice;
+        account.monochromes += quantity;
+        recordDailyProfit(account, "loja", -totalPrice);
+        saveScope(scope, loadScope(scope));
+        return {
+            ...result,
+            purchased: true,
+            activatesReset: false,
+            totalPrice,
+            discount: quantity >= 10 ? 10 : 0,
+            balance: account.balance,
+            monochromes: account.monochromes
+        };
+    }
+
+    if (quantity !== 1) {
+        result.reason = "invalid_quantity";
         return result;
     }
 
@@ -2549,6 +3071,30 @@ function buyStoreItem(message, selection) {
         };
     }
 
+    if (item.key === "rpg_battle") {
+        ensureRpgBattleRewardStock(account);
+        if (account.rpgBattleRewardRemaining > 0) {
+            result.reason = "not_ready";
+            return result;
+        }
+        if (account.balance < item.price) {
+            result.reason = "insufficient_balance";
+            return result;
+        }
+
+        account.balance -= item.price;
+        account.rpgBattleRewardRemaining += RPG_BATTLE_REWARD_STOCK;
+        recordDailyProfit(account, "rpgBattle", -item.price);
+        saveScope(scope, loadScope(scope));
+        return {
+            ...result,
+            purchased: true,
+            balance: account.balance,
+            remaining: account.rpgBattleRewardRemaining,
+            battleRewardStock: RPG_BATTLE_REWARD_STOCK
+        };
+    }
+
     const today = getLocalDate();
     const isAtLimit = (storeItem) =>
         account[storeItem.date] === today && account[storeItem.count] >= storeItem.max;
@@ -2570,7 +3116,7 @@ function buyStoreItem(message, selection) {
     }
 
     const itemsToReset = item.key === "all"
-        ? STORE_ITEMS.filter(storeItem => !storeItem.product && storeItem.key !== "all")
+        ? STORE_ITEMS.filter(storeItem => storeItem.date && storeItem.count && storeItem.max)
         : [item];
 
     for (const storeItem of itemsToReset) {
@@ -2617,9 +3163,6 @@ function getSignalSearchProgress(account, level) {
         pullsSinceEpic: Number.isSafeInteger(levelState.pullsSinceEpic) && levelState.pullsSinceEpic >= 0
             ? levelState.pullsSinceEpic
             : 0,
-        pullsSinceWorkReset: Number.isSafeInteger(levelState.pullsSinceWorkReset) && levelState.pullsSinceWorkReset >= 0
-            ? levelState.pullsSinceWorkReset
-            : 0,
         pullsSinceRarity: Object.fromEntries(LOCAL_SIGNAL_RARITIES.map(rarity => [
             rarity,
             Number.isSafeInteger(levelState.pullsSinceRarity?.[rarity]) && levelState.pullsSinceRarity[rarity] >= 0
@@ -2635,18 +3178,75 @@ function getSignalSearchState(message, userId = message?.userId) {
         const progress = account ? getSignalSearchProgress(account, key) : {
             totalPulls: 0,
             pullsSinceEpic: 0,
-            pullsSinceWorkReset: 0
         };
         return [key, {
             label: config.label,
             price: config.price,
-            pullsUntilEpic: Math.max(0, 10 - progress.pullsSinceEpic),
-            pullsUntilWorkReset: key === "recruta"
-                ? Math.max(0, 5 - progress.pullsSinceWorkReset)
-                : null
+            pullsUntilEpic: Math.max(0, 10 - progress.pullsSinceEpic)
         }];
     }));
-    return { levels, balance: Number(account?.balance) || 0 };
+    return {
+        levels,
+        balance: Number(account?.balance) || 0,
+        monochromes: Number(account?.monochromes) || 0
+    };
+}
+
+function getDefaultSpecializedSignalSearchHighlight() {
+    const bundle = SIGNAL_SEARCH_BUNDLES.congelado_azul;
+    return {
+        type: "bundle",
+        key: bundle.key,
+        name: bundle.label,
+        rarity: bundle.rarity,
+        detail: bundle.contentsLabel,
+        duplicateReward: bundle.duplicateReward
+    };
+}
+
+function getSpecializedSignalSearchHighlight(message) {
+    if (!fs.existsSync(SPECIALIZED_SEARCH_CONFIG_PATH)) {
+        return getDefaultSpecializedSignalSearchHighlight();
+    }
+    let config;
+    try {
+        config = JSON.parse(fs.readFileSync(SPECIALIZED_SEARCH_CONFIG_PATH, "utf8"));
+    } catch (error) {
+        throw new Error(`A configuração do destaque da Busca Especializada é inválida: ${error.message}`);
+    }
+    if (config?.featuredCharacterId === null || config?.featuredCharacterId === undefined) {
+        return getDefaultSpecializedSignalSearchHighlight();
+    }
+    if (message && !isRpgEnabled(message)) return getDefaultSpecializedSignalSearchHighlight();
+    const character = rpgCatalog.readCatalog().personagens.find(entry =>
+        entry.id === config.featuredCharacterId
+    );
+    if (!character) throw new Error("O personagem em destaque da Busca Especializada não existe mais no catálogo.");
+    return {
+        type: "character",
+        id: character.id,
+        name: character.nome,
+        rarity: character.raridade,
+        detail: "Personagem RPG",
+        duplicateReward: "1 ponto de Ascensão"
+    };
+}
+
+function setSpecializedSignalSearchHighlight(characterId) {
+    let featuredCharacterId = null;
+    if (characterId !== null) {
+        const id = Number(characterId);
+        if (!Number.isSafeInteger(id) || id < 0 ||
+            !rpgCatalog.readCatalog().personagens.some(character => character.id === id)) {
+            throw new Error("Informe o ID de um personagem RPG existente para o destaque.");
+        }
+        featuredCharacterId = id;
+    }
+    fs.mkdirSync(economyDir, { recursive: true });
+    const temporaryPath = `${SPECIALIZED_SEARCH_CONFIG_PATH}.${process.pid}.tmp`;
+    fs.writeFileSync(temporaryPath, `${JSON.stringify({ featuredCharacterId }, null, 2)}\n`, "utf8");
+    fs.renameSync(temporaryPath, SPECIALIZED_SEARCH_CONFIG_PATH);
+    return getSpecializedSignalSearchHighlight();
 }
 
 function canApplyStoreReset(account, item, today) {
@@ -2663,7 +3263,7 @@ function canApplyStoreReset(account, item, today) {
 
 function applyStoreReset(account, item, today) {
     const itemsToReset = item.key === "all"
-        ? STORE_ITEMS.filter(storeItem => !storeItem.product && storeItem.key !== "all")
+        ? STORE_ITEMS.filter(storeItem => storeItem.date && storeItem.count && storeItem.max)
         : [item];
     for (const storeItem of itemsToReset) {
         account[storeItem.date] = today;
@@ -2671,10 +3271,12 @@ function applyStoreReset(account, item, today) {
     }
 }
 
-function getSignalSearchEpicItems(level) {
+function getSignalSearchEpicItems(message, level) {
     const resetItems = STORE_ITEMS.filter(item => item.rarity === itemRarity.EPIC && !item.product)
         .map(item => ({ type: "reset", item, rarity: item.rarity }));
-    if (level === "recruta") return resetItems;
+    const characters = isRpgEnabled(message) ? rpgCatalog.readCatalog().personagens
+        .filter(character => character.raridade === itemRarity.EPIC)
+        .map(character => ({ type: "character", character, rarity: character.raridade })) : [];
     const cosmetics = [
         ...Object.entries(profileCosmetics.PROFILE_BACKGROUNDS)
             .filter(([, item]) => item.rarity === itemRarity.EPIC)
@@ -2685,20 +3287,15 @@ function getSignalSearchEpicItems(level) {
     ];
     const bundles = Object.values(SIGNAL_SEARCH_BUNDLES)
         .map(item => ({ type: "bundle", key: item.key, item, rarity: item.rarity }));
-    return [...resetItems, ...cosmetics, ...bundles];
+    return [...resetItems, ...cosmetics, ...bundles, ...characters];
 }
 
-function chooseSignalSearchReward(level, config, guarantee) {
+function chooseSignalSearchReward(message, level, config, guarantee) {
     if (guarantee === "epic") {
-        const epicItems = getSignalSearchEpicItems(level);
+        const epicItems = getSignalSearchEpicItems(message, level);
         if (!epicItems.length) throw new Error(`Nenhum prêmio épico configurado para a busca ${level}.`);
         return { ...pickRandom(epicItems), guarantee };
     }
-    if (guarantee === "work") {
-        const workReset = STORE_ITEMS.find(item => item.key === "work");
-        return { type: "reset", item: workReset, rarity: workReset.rarity, guarantee };
-    }
-
     const roll = Math.random() * 100;
     if (roll < config.weights.money) {
         return {
@@ -2714,6 +3311,10 @@ function chooseSignalSearchReward(level, config, guarantee) {
         return { type: "reset", item, rarity: item.rarity };
     }
     if (config.weights.cosmetic) {
+        const characters = isRpgEnabled(message)
+            ? rpgCatalog.readCatalog().personagens
+                .map(character => ({ type: "character", character, rarity: character.raridade }))
+            : [];
         const cosmeticItems = [
             ...Object.entries(profileCosmetics.PROFILE_BACKGROUNDS)
                 .map(([key, item]) => ({ type: "cosmetic", cosmeticType: "background", key, item, rarity: item.rarity })),
@@ -2722,7 +3323,7 @@ function chooseSignalSearchReward(level, config, guarantee) {
         ];
         const bundleItems = Object.values(SIGNAL_SEARCH_BUNDLES)
             .map(item => ({ type: "bundle", key: item.key, item, rarity: item.rarity }));
-        return pickRandom([...cosmeticItems, ...bundleItems]);
+        return pickRandom([...cosmeticItems, ...bundleItems, ...characters]);
     }
     throw new Error(`A tabela de prêmios da busca ${level} está inválida.`);
 }
@@ -2762,7 +3363,48 @@ function grantSignalSearchBundle(account, bundle) {
     return true;
 }
 
-function awardSignalSearchPrize(account, prize, today) {
+async function grantRpgSearchCharacter(message, characterId) {
+    const accounts = message.functions?.centralAccounts || global.centralAccounts || centralAccounts;
+    const groupStore = message.functions?.rpgGroupStore || global.rpgGroupStore || defaultRpgGroupStore;
+    if (!accounts || typeof accounts.findByPlatform !== "function" ||
+        !groupStore || typeof groupStore.getGroupKey !== "function") {
+        throw new Error("O armazenamento de personagens RPG não está disponível.");
+    }
+    const central = accounts.findByPlatform(message.platform, message.userId);
+    if (!central) throw new Error("Não encontrei sua Conta Central para conceder o personagem RPG.");
+    const catalog = rpgCatalog.readCatalog();
+    const definition = catalog.personagens.find(character => character.id === characterId);
+    if (!definition) throw new Error(`O personagem RPG ${characterId} não existe no catálogo.`);
+    const profileStore = groupStore.forScope(groupStore.getGroupKey(message));
+    if (!profileStore || typeof profileStore.updateRpgProfile !== "function") {
+        throw new Error("O save RPG deste grupo não está disponível.");
+    }
+    let duplicate = false;
+    const profile = await profileStore.updateRpgProfile(central.id, current => {
+        const owned = current.characters.find(character => character.characterId === characterId);
+        if (owned) {
+            if (!Number.isSafeInteger(current.ascensao + 1)) {
+                throw new Error("Os pontos de Ascensão ultrapassaram o limite permitido.");
+            }
+            current.ascensao += 1;
+            duplicate = true;
+            return current;
+        }
+        const characterSave = {
+            characterId,
+            level: 1,
+            learnedMoveIds: [],
+            forgottenMoveIds: [],
+            pendingMoveNoticeIds: []
+        };
+        rpgPlayer.processAvailableMoves(characterSave, definition, catalog, { notifyPending: false });
+        current.characters.push(characterSave);
+        return current;
+    });
+    return { duplicate, profile };
+}
+
+async function awardSignalSearchPrize(message, account, prize, today) {
     if (prize.type === "money") {
         account.balance += prize.amount;
         recordDailyProfit(account, "busca", prize.amount);
@@ -2845,44 +3487,63 @@ function awardSignalSearchPrize(account, prize, today) {
             guarantee: prize.guarantee || null
         };
     }
+    if (prize.type === "character") {
+        const grant = await grantRpgSearchCharacter(message, prize.character.id);
+        return {
+            type: "character",
+            name: prize.character.nome,
+            characterId: prize.character.id,
+            rarity: prize.character.raridade,
+            isNew: !grant.duplicate,
+            duplicate: grant.duplicate,
+            ascensionGranted: grant.duplicate,
+            guarantee: prize.guarantee || null
+        };
+    }
     throw new Error("Tipo de prêmio da busca inválido.");
 }
 
-function searchSignals(message, level, quantity = 1) {
+async function searchSignals(message, level, quantity = 1) {
     const config = SIGNAL_SEARCH_LEVELS[level];
     if (!config) return { searched: false, reason: "invalid-level" };
     if (quantity !== 1 && quantity !== 10) return { searched: false, reason: "invalid-quantity" };
     const { account, scope } = getAccount(message);
-    const totalPrice = config.price * quantity;
+    if (!normalizeLocalSignalSearch(loadScope(scope).communityStore.localSignalSearch).specializedEnabled) {
+        return { searched: false, reason: "disabled" };
+    }
+    const monochromesUsed = level === "especializada"
+        ? Math.min(account.monochromes, quantity)
+        : 0;
+    const paidSearches = quantity - monochromesUsed;
+    const totalPrice = config.price * paidSearches;
     if (!Number.isSafeInteger(totalPrice) || account.balance < totalPrice) {
         return {
             searched: false,
             reason: "insufficient-balance",
             price: totalPrice,
             balance: account.balance,
+            monochromesUsed,
+            monochromes: account.monochromes,
             scope
         };
     }
 
     const today = getLocalDate();
+    account.monochromes -= monochromesUsed;
     account.balance -= totalPrice;
-    recordDailyProfit(account, "busca", -totalPrice);
+    if (totalPrice > 0) recordDailyProfit(account, "busca", -totalPrice);
     const rewards = [];
     for (let index = 0; index < quantity; index++) {
         const progress = getSignalSearchProgress(account, level);
         const epicDue = progress.pullsSinceEpic + 1 >= 10;
-        const workDue = level === "recruta" && progress.pullsSinceWorkReset + 1 >= 5;
-        const prize = chooseSignalSearchReward(level, config, epicDue ? "epic" : workDue ? "work" : null);
-        const reward = awardSignalSearchPrize(account, prize, today);
+        const prize = chooseSignalSearchReward(message, level, config, epicDue ? "epic" : null);
+        const reward = await awardSignalSearchPrize(message, account, prize, today);
         reward.guarantee = prize.guarantee || null;
         rewards.push(reward);
 
         const updatedProgress = getSignalSearchProgress(account, level);
         updatedProgress.totalPulls += 1;
         updatedProgress.pullsSinceEpic = prize.rarity === itemRarity.EPIC ? 0 : progress.pullsSinceEpic + 1;
-        updatedProgress.pullsSinceWorkReset = prize.guarantee === "work" || prize.item?.key === "work" || prize.item?.key === "all"
-            ? 0
-            : progress.pullsSinceWorkReset + 1;
         account.signalSearch = {
             ...(account.signalSearch && typeof account.signalSearch === "object" ? account.signalSearch : {}),
             [level]: updatedProgress
@@ -2894,14 +3555,17 @@ function searchSignals(message, level, quantity = 1) {
         level,
         quantity,
         price: totalPrice,
+        fullPrice: config.price * quantity,
+        monochromesUsed,
         rewards,
         balance: account.balance,
+        monochromes: account.monochromes,
         state: getSignalSearchState(message),
         scope
     };
 }
 
-function getLocalSignalTierPrizes(config, tier, store) {
+function getLocalSignalTierPrizes(config, tier, store, rarity, rpgEnabled) {
     const prizes = [];
     if (tier.cashMin !== null && tier.cashMax !== null) {
         prizes.push({ type: "money", min: tier.cashMin, max: tier.cashMax });
@@ -2922,6 +3586,15 @@ function getLocalSignalTierPrizes(config, tier, store) {
         const item = profileCosmetics.PROFILE_OUTLINES[key];
         if (item) prizes.push({ type: "cosmetic", cosmeticType: "outline", key, item, rarity: item.rarity });
     }
+    if (rpgEnabled) {
+        const characters = rpgCatalog.readCatalog().personagens;
+        for (const id of tier.characters) {
+            const character = characters.find(candidate => candidate.id === id);
+            if (character && character.raridade === rarity) {
+                prizes.push({ type: "character", character, rarity: character.raridade });
+            }
+        }
+    }
     return prizes;
 }
 
@@ -2941,7 +3614,7 @@ function chooseLocalSignalRarity(config, progress) {
     throw new Error("As probabilidades da Busca Local estão inválidas.");
 }
 
-function awardLocalSignalPrize(account, prize, rarity, guarantee, today, store) {
+async function awardLocalSignalPrize(message, account, prize, rarity, guarantee, today, store) {
     if (prize.type === "money") {
         const amount = randomInteger(prize.min, prize.max);
         account.balance += amount;
@@ -2956,6 +3629,17 @@ function awardLocalSignalPrize(account, prize, rarity, guarantee, today, store) 
         };
     }
     if (prize.type === "bot") {
+        if (prize.item.key === MONOCHROME_STORE_KEY) {
+            account.monochromes += 1;
+            return {
+                type: "reset",
+                name: prize.item.name,
+                itemKey: prize.item.key,
+                rarity,
+                isNew: true,
+                guarantee: guarantee || null
+            };
+        }
         const item = prize.item;
         if (item.key === "shield") {
             if (Number(account.shieldCharges) > 0) {
@@ -3064,14 +3748,28 @@ function awardLocalSignalPrize(account, prize, rarity, guarantee, today, store) 
             isNew: true
         };
     }
+    if (prize.type === "character") {
+        const grant = await grantRpgSearchCharacter(message, prize.character.id);
+        return {
+            type: "character",
+            name: prize.character.nome,
+            characterId: prize.character.id,
+            rarity,
+            guarantee: guarantee ? rarity : null,
+            isNew: !grant.duplicate,
+            duplicate: grant.duplicate,
+            ascensionGranted: grant.duplicate
+        };
+    }
     throw new Error("Tipo de prêmio da Busca Local inválido.");
 }
 
-function searchLocalSignals(message, quantity = 1) {
+async function searchLocalSignals(message, quantity = 1) {
     if (quantity !== 1 && quantity !== 10) return { searched: false, reason: "invalid-quantity" };
     const { scope } = getAccount(message);
     const store = loadScope(scope);
     const config = normalizeLocalSignalSearch(store.communityStore.localSignalSearch);
+    const rpgEnabled = isRpgEnabled(message);
     if (!config.enabled) return { searched: false, reason: "disabled" };
     const totalPrice = config.price * quantity;
     const accountId = String(message.userId);
@@ -3087,7 +3785,7 @@ function searchLocalSignals(message, quantity = 1) {
         };
     }
     if (LOCAL_SIGNAL_RARITIES.some(rarity => config.tiers[rarity].chance > 0 &&
-        !getLocalSignalTierPrizes(config, config.tiers[rarity], store).length)) {
+        !getLocalSignalTierPrizes(config, config.tiers[rarity], store, rarity, rpgEnabled).length)) {
         return { searched: false, reason: "unavailable-prizes", scope };
     }
 
@@ -3100,10 +3798,10 @@ function searchLocalSignals(message, quantity = 1) {
     let progress = getSignalSearchProgress(account, "local");
     for (let index = 0; index < quantity; index++) {
         const { rarity, guarantee } = chooseLocalSignalRarity(config, progress);
-        const prizes = getLocalSignalTierPrizes(config, config.tiers[rarity], workingStore);
+        const prizes = getLocalSignalTierPrizes(config, config.tiers[rarity], workingStore, rarity, rpgEnabled);
         if (!prizes.length) return { searched: false, reason: "unavailable-prizes", scope };
         const prize = pickRandom(prizes);
-        const reward = awardLocalSignalPrize(account, prize, rarity, guarantee, today, workingStore);
+        const reward = await awardLocalSignalPrize(message, account, prize, rarity, guarantee, today, workingStore);
         rewards.push(reward);
         progress.totalPulls += 1;
         progress.pullsSinceRarity = Object.fromEntries(LOCAL_SIGNAL_RARITIES.map(candidate => [
@@ -3224,6 +3922,10 @@ module.exports = {
     MAX_CASINO_PER_DAY,
     MAX_WORKS_PER_DAY,
     MAX_TRANSFERS_PER_DAY,
+    RPG_BATTLE_REWARD_STOCK,
+    RPG_BATTLE_REWARD_MIN,
+    RPG_BATTLE_REWARD_MAX,
+    RPG_BATTLE_RESET_PRICE,
     MIN_TRANSFER_AMOUNT,
     MIN_VAULT_DEPOSIT,
     VAULT_MODES,
@@ -3231,6 +3933,9 @@ module.exports = {
     canWork,
     claimDaily,
     canClaimDaily,
+    getWebTaskState,
+    startWebTask,
+    completeWebTask,
     formatMoney,
     getAccount,
     listAccounts,
@@ -3239,6 +3944,7 @@ module.exports = {
     depositToVault,
     withdrawFromVault,
     getAccountByUser,
+    getRobberyHistory,
     getProfileCosmetics,
     setProfileBackground,
     setProfileOutline,
@@ -3273,13 +3979,17 @@ module.exports = {
     getVaultTaxPreview,
     updateVaultConfig,
     adjustBalance,
+    claimRpgBattleReward,
     getDailyProfits,
+    getDailyTaskStatuses,
     findAccount,
     getRanking,
     getScope,
+    isRpgEnabled,
     invalidateScope,
     getLocalDate,
     isEnabled,
+    getSystemMetadata,
     setEnabled,
     refreshNames,
     LEVEL_UP_REWARD_BASE,
@@ -3301,8 +4011,11 @@ module.exports = {
     canRob,
     getStoreItems,
     buyStoreItem,
+    getMonochromePurchaseTotal,
     SIGNAL_SEARCH_LEVELS,
     SIGNAL_SEARCH_BUNDLES,
+    getSpecializedSignalSearchHighlight,
+    setSpecializedSignalSearchHighlight,
     LOCAL_SIGNAL_RARITIES,
     getSignalSearchState,
     searchSignals,
@@ -3311,12 +4024,15 @@ module.exports = {
     updateLocalSignalSearch,
     updateLocalSignalSearchDraft,
     getCommunityStore,
+    getCommunityMarket,
     getCommunityVip,
+    getCommunityVipMarketItems,
     isCommunityVipActive,
     setCommunityVip,
     removeCommunityVip,
     removeCommunityVipDuration,
     setCommunityVipRole,
+    updateCommunityVipSettings,
     updateCommunityVipCommand,
     upsertCommunityVipOffer,
     removeCommunityVipOffer,

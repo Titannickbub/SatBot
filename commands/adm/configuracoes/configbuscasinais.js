@@ -23,13 +23,16 @@ const TYPE_ALIASES = new Map([
     ["fundo", "background"],
     ["background", "background"],
     ["linha", "outline"],
-    ["outline", "outline"]
+    ["outline", "outline"],
+    ["personagem", "character"],
+    ["character", "character"]
 ]);
 const TYPE_LABELS = {
     bot: "item da Loja do Bot",
     market: "item do Mercado Local",
     background: "fundo de perfil",
-    outline: "outline de perfil"
+    outline: "outline de perfil",
+    character: "personagem RPG"
 };
 
 const DESCRIPTION = `🎛️ Configura a Busca de Sinais Local deste grupo ou servidor.
@@ -58,22 +61,27 @@ Remover a garantia: {prefix}configbuscasinais garantia <raridade> off
 Remover o prêmio em SatCoins: {prefix}configbuscasinais dinheiro <raridade> remover
 
 🎁 Adicionar ou remover prêmios de uma raridade:
-{prefix}configbuscasinais premio add <raridade> <bot|mercado|fundo|linha> <item>
-{prefix}configbuscasinais premio remover <raridade> <bot|mercado|fundo|linha> <item>
+{prefix}configbuscasinais premio add <raridade> <bot|mercado|fundo|linha|personagem> <item>
+{prefix}configbuscasinais premio remover <raridade> <bot|mercado|fundo|linha|personagem> <item>
 Use {prefix}configbuscasinais itens para consultar os nomes e IDs disponíveis.
 
-⭐ Definir até dois prêmios em destaque:
-{prefix}configbuscasinais destaque add <bot|mercado|fundo|linha> <item>
-{prefix}configbuscasinais destaque remover <bot|mercado|fundo|linha> <item>
+⭐ Definir um destaque da Busca Local:
+{prefix}configbuscasinais destaque add <bot|mercado|fundo|linha|personagem> <item>
+{prefix}configbuscasinais destaque remover <bot|mercado|fundo|linha|personagem> <item>
 {prefix}configbuscasinais destaque limpar
+
+👑 Definir o destaque da Busca Especializada (somente superusuário):
+{prefix}configbuscasinais destaque especializada <id-do-personagem|limpar>
 
 ✅ Ativar depois de configurar:
 {prefix}configbuscasinais ativar
 🔕 Pausar as buscas:
 {prefix}configbuscasinais desativar
+🛠️ Permitir ou pausar a Busca Especializada neste grupo:
+{prefix}configbuscasinais especializada ativar|desativar
 
 📌 Regras: as chances devem totalizar 100%; cada raridade com chance precisa ter ao menos um prêmio; garantias só podem ser usadas em raridades com chance maior que zero. Preços e valores aceitam, por exemplo, 250, 250,50 ou 1.000,00.
-A Busca Local só pode ser ativada quando a configuração estiver completa. Se uma alteração for recusada, a resposta informa a regra que falhou e o próximo comando para corrigi-la. Cada alteração salva também indica a próxima configuração sugerida. A loja pertence a este grupo/servidor e não altera as buscas Recruta ou Especializada.`;
+A Busca Local só pode ser ativada quando a configuração estiver completa. Se uma alteração for recusada, a resposta informa a regra que falhou e o próximo comando para corrigi-la. Cada alteração salva também indica a próxima configuração sugerida.`;
 
 module.exports = {
     name: "configbuscasinais",
@@ -83,6 +91,23 @@ module.exports = {
     usage: "{prefix}configbuscasinais help",
 
     async execute(message) {
+        const args = message.args || [];
+        const prefix = message.prefix || "!";
+        const action = normalize(args[0]);
+        if (action === "destaque" && normalize(args[1]) === "especializada") {
+            if (!isOwner(message) && !message.sender?.isOwner) {
+                return message.reply({ text: "❌ Apenas superusuários podem configurar o destaque da Busca Especializada." });
+            }
+            if (args.length !== 3) {
+                return usageError(message, "Use destaque especializada <id-do-personagem|limpar>.");
+            }
+            const featured = ["limpar", "clear"].includes(normalize(args[2]))
+                ? economy.setSpecializedSignalSearchHighlight(null)
+                : economy.setSpecializedSignalSearchHighlight(args[2]);
+            return message.reply({
+                text: `⭐ Destaque da Busca Especializada atualizado: ${featured.name} (${featured.rarity}).`
+            });
+        }
         if (!economy.getScope(message)) {
             return message.reply({ text: "❌ A Busca Local só pode ser configurada em grupos ou servidores." });
         }
@@ -90,9 +115,6 @@ module.exports = {
             return message.reply({ text: "❌ Apenas administradores podem configurar a Busca Local." });
         }
 
-        const args = message.args || [];
-        const prefix = message.prefix || "!";
-        const action = normalize(args[0]);
         if (!action || ["help", "ajuda"].includes(action)) {
             return message.reply({ text: DESCRIPTION.replaceAll("{prefix}", prefix) });
         }
@@ -106,6 +128,7 @@ module.exports = {
 
         const config = {
             enabled: state.enabled,
+            specializedEnabled: state.specializedEnabled,
             price: state.price,
             tiers: state.tiers,
             featured: state.featured
@@ -116,6 +139,20 @@ module.exports = {
             if (args.length !== 1) return usageError(message, "Use configbuscasinais ativar sem argumentos adicionais.");
             config.enabled = true;
             successMessage = "✅ Busca Local ativada.";
+        } else if (action === "especializada") {
+            if (args.length !== 2) {
+                return usageError(message, "Use especializada ativar|desativar.");
+            }
+            const setting = normalize(args[1]);
+            if (["ativar", "on", "enable"].includes(setting)) {
+                config.specializedEnabled = true;
+                successMessage = "✅ Busca Especializada permitida neste grupo.";
+            } else if (["desativar", "off", "disable"].includes(setting)) {
+                config.specializedEnabled = false;
+                successMessage = "🔕 Busca Especializada desativada neste grupo. A Busca Local não foi alterada.";
+            } else {
+                return usageError(message, "Use especializada ativar|desativar.");
+            }
         } else if (["desativar", "off", "disable"].includes(action)) {
             if (args.length !== 1) return usageError(message, "Use configbuscasinais desativar sem argumentos adicionais.");
             config.enabled = false;
@@ -234,7 +271,8 @@ function findCatalogItem(type, selector, state) {
     const catalog = type === "bot" ? state.botItems
         : type === "market" ? state.marketItems
             : type === "background" ? state.backgrounds
-                : state.outlines;
+                : type === "outline" ? state.outlines
+                    : state.characters;
     if (!Array.isArray(catalog)) return null;
     return catalog.find(item =>
         normalize(item.key) === normalized ||
@@ -248,6 +286,8 @@ function findReward(type, selector, state) {
     if (!item) return null;
     return type === "market"
         ? { type, id: item.id }
+        : type === "character"
+            ? { type, id: item.id }
         : { type, key: item.key };
 }
 
@@ -255,11 +295,12 @@ function rewardArray(tier, type) {
     if (type === "bot") return tier.botItems;
     if (type === "market") return tier.marketItems;
     if (type === "background") return tier.backgrounds;
-    return tier.outlines;
+    if (type === "outline") return tier.outlines;
+    return tier.characters;
 }
 
 function rewardValue(reward) {
-    return reward.type === "market" ? reward.id : reward.key;
+    return reward.type === "market" || reward.type === "character" ? reward.id : reward.key;
 }
 
 function sameReward(left, right) {
@@ -273,10 +314,10 @@ function updateTierPrize(config, state, args) {
     const item = findReward(type, args[3], state);
     if (!["add", "adicionar", "remover", "remove", "excluir"].includes(operation) ||
         !rarity || !type || !item || args.length !== 4) {
-        return { error: "Use premio add|remover <raridade> <bot|mercado|fundo|linha> <item>. Consulte a lista com configbuscasinais itens." };
+        return { error: "Use premio add|remover <raridade> <bot|mercado|fundo|linha|personagem> <item>. Consulte a lista com configbuscasinais itens." };
     }
     const items = rewardArray(config.tiers[rarity], type);
-    const index = items.findIndex(value => type === "market" ? value === item.id : value === item.key);
+    const index = items.findIndex(value => value === rewardValue(item));
     if (["add", "adicionar"].includes(operation)) {
         if (index !== -1) return { error: "Esse prêmio já está configurado nessa raridade." };
         items.push(rewardValue(item));
@@ -298,12 +339,12 @@ function updateFeatured(config, state, args) {
     const reward = findReward(type, args[2], state);
     if (!["add", "adicionar", "remover", "remove", "excluir"].includes(operation) ||
         !type || !reward || args.length !== 3) {
-        return { error: "Use destaque add|remover <bot|mercado|fundo|linha> <item> ou destaque limpar." };
+        return { error: "Use destaque add|remover <bot|mercado|fundo|linha|personagem> <item> ou destaque limpar." };
     }
     const index = config.featured.findIndex(item => sameReward(item, reward));
     if (["add", "adicionar"].includes(operation)) {
         if (index !== -1) return { error: "Esse prêmio já está em destaque." };
-        if (config.featured.length >= 2) return { error: "A Busca Local aceita no máximo dois prêmios em destaque." };
+        if (config.featured.length >= 1) return { error: "A Busca Local aceita somente um prêmio em destaque." };
         const isConfigured = Object.values(config.tiers).some(tier => rewardArray(tier, type).includes(rewardValue(reward)));
         if (!isConfigured) return { error: "Configure esse item como prêmio de uma raridade antes de destacá-lo." };
         config.featured.push(reward);
@@ -317,6 +358,7 @@ function updateFeatured(config, state, args) {
 function renderStatus(state, prefix) {
     const lines = [
         `✦ BUSCA DE SINAIS LOCAL · ${state.enabled ? "ATIVADA" : "DESATIVADA"}`,
+        `Busca Especializada: ${state.specializedEnabled ? "permitida" : "desativada neste grupo"}`,
         `Preço: ${economy.formatMoney(state.price)} por busca · x10: ${economy.formatMoney(state.price * 10)}`,
         `Soma das chances: ${economy.LOCAL_SIGNAL_RARITIES.reduce((sum, rarity) => sum + state.tiers[rarity].chance, 0)}%`,
         ""
@@ -335,7 +377,8 @@ function renderStatus(state, prefix) {
     }
     lines.push("", `Destaques: ${state.featured.length ? state.featured.map(item => {
         const type = item.type;
-        const catalogItem = findCatalogItem(type, type === "market" ? item.id : item.key, state);
+        const catalogItem = findCatalogItem(type,
+            type === "market" || type === "character" ? item.id : item.key, state);
         return catalogItem?.name || `${TYPE_LABELS[type]} não encontrado`;
     }).join(", ") : "nenhum"}`);
     lines.push(`Consulte as ações: ${prefix}configbuscasinais help`);
@@ -357,6 +400,8 @@ function renderCatalog(state, prefix) {
         ...section("Fundos de perfil", state.backgrounds, item => `  ${item.key} — ${item.name}`),
         "",
         ...section("Outlines de perfil", state.outlines, item => `  ${item.key} — ${item.name}`),
+        "",
+        ...section("Personagens RPG", state.characters, item => `  ${item.id} — ${item.name} (${RARITY_LABELS[item.rarity] || item.rarity})`),
         "",
         `Use ${prefix}configbuscasinais premio add <raridade> <tipo> <item>.`
     ].join("\n");
@@ -382,7 +427,7 @@ function getDraftValidationError(config, state) {
         if (tier.cashMin !== null && (!Number.isSafeInteger(tier.cashMin) || !Number.isSafeInteger(tier.cashMax) || tier.cashMin < 0 || tier.cashMax < tier.cashMin)) {
             return `Os valores em SatCoins de ${RARITY_LABELS[rarity]} são inválidos. O mínimo deve ser válido e o máximo deve ser igual ou maior; use dinheiro ${rarity} <mínimo> <máximo>.`;
         }
-        for (const type of ["bot", "market", "background", "outline"]) {
+        for (const type of ["bot", "market", "background", "outline", "character"]) {
             const values = rewardArray(tier, type);
             if (!Array.isArray(values)) return `A lista de prêmios ${TYPE_LABELS[type]} de ${RARITY_LABELS[rarity]} está inválida. Consulte itens e adicione o prêmio novamente.`;
             if (new Set(values).size !== values.length) return `${RARITY_LABELS[rarity]} contém prêmios duplicados do tipo ${TYPE_LABELS[type]}. Remova a entrada duplicada e consulte status.`;
@@ -402,19 +447,21 @@ function getDraftValidationError(config, state) {
         for (const rarity of economy.LOCAL_SIGNAL_RARITIES) {
             const tier = config.tiers[rarity];
             if (tier.chance > 0 && !hasConfiguredPrize(tier)) {
-                return `${RARITY_LABELS[rarity]} tem ${tier.chance}% de chance, mas nenhum prêmio configurado. Adicione SatCoins (dinheiro ${rarity} <mínimo> <máximo>) ou um item (premio add ${rarity} <bot|mercado|fundo|linha> <item>), ou desative a busca enquanto configura.`;
+                return `${RARITY_LABELS[rarity]} tem ${tier.chance}% de chance, mas nenhum prêmio configurado. Adicione SatCoins (dinheiro ${rarity} <mínimo> <máximo>) ou um item (premio add ${rarity} <bot|mercado|fundo|linha|personagem> <item>), ou desative a busca enquanto configura.`;
             }
         }
     }
 
-    if (config.featured.length > 2) return "Há mais de dois destaques configurados. Use destaque limpar e adicione no máximo dois prêmios.";
+    if (config.featured.length > 1) return "Há mais de um destaque configurado. Use destaque limpar e escolha apenas um.";
     const featuredKeys = new Set();
     for (const item of config.featured) {
         const type = item.type;
-        const key = type === "market" ? `market:${item.id}` : `${type}:${item.key}`;
+        const key = type === "market" || type === "character"
+            ? `${type}:${item.id}`
+            : `${type}:${item.key}`;
         if (featuredKeys.has(key)) return "O mesmo prêmio foi selecionado mais de uma vez nos destaques. Remova a repetição com destaque remover <tipo> <item>.";
         featuredKeys.add(key);
-        if (!findCatalogItem(type, type === "market" ? item.id : item.key, state)) {
+        if (!findCatalogItem(type, type === "market" || type === "character" ? item.id : item.key, state)) {
             return `Um destaque configurado não existe mais no catálogo de ${TYPE_LABELS[type] || "prêmios"}. Consulte status e itens, depois remova ou substitua o destaque.`;
         }
         const value = rewardValue(item);
@@ -427,7 +474,7 @@ function getDraftValidationError(config, state) {
 
 function hasConfiguredPrize(tier) {
     return tier.cashMin !== null || tier.botItems.length > 0 || tier.marketItems.length > 0 ||
-        tier.backgrounds.length > 0 || tier.outlines.length > 0;
+        tier.backgrounds.length > 0 || tier.outlines.length > 0 || tier.characters.length > 0;
 }
 
 function getNextStep(state, prefix) {

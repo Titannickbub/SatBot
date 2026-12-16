@@ -18,6 +18,7 @@ const platformRegistry = {};
 const functions = {};
 const middlewares = [];
 const COMPONENT_MESSAGE_CONTEXT = Symbol.for("satbot.componentMessageContext");
+const SENSITIVE_COMMAND_NAMES = new Set(["redefinir_senha", "unir_contas"]);
 
 function normalizeCommandName(value) {
     return String(value || "")
@@ -25,6 +26,36 @@ function normalizeCommandName(value) {
         .replace(/[\u0300-\u036f]/g, "")
         .toLocaleLowerCase()
         .trim();
+}
+
+function getIncomingLogScope(message) {
+    if (message?.isPrivate || message?.chatType === "private") return null;
+
+    const raw = message?.raw || {};
+    const platform = String(message?.platform || "");
+    let name;
+    let id;
+
+    if (platform === "whatsapp") {
+        name = message?.groupName || raw?.metadata?.subject || null;
+        id = message?.chatId;
+    } else if (platform === "discord") {
+        name = raw?.guild?.name || raw?.guild?.guild?.name || null;
+        id = raw?.guild?.id || raw?.guildId || message?.guildId;
+    } else if (platform === "telegram") {
+        name = raw?.chat?.title || null;
+        id = raw?.chat?.id || message?.chatId;
+    }
+
+    if (!id) return null;
+    return name ? `${name} (${id})` : String(id);
+}
+
+function formatIncomingLog(message, incomingDescription, mediaType) {
+    const scope = getIncomingLogScope(message);
+    const user = `${message?.username || "desconhecido"} (${message?.userId})`;
+    const media = mediaType ? ` [mídia: ${mediaType}]` : "";
+    return `📩[${message?.platform}]${scope ? ` [${scope}]` : ""} ${user}${media}: ${incomingDescription}`;
 }
 
 function migrateLegacyDataFiles() {
@@ -401,11 +432,33 @@ async function handleMessage(message) {
     const configuredPrefix = config.prefix || "!";
     const incomingText = String(message.text || "");
     const incomingCommand = incomingText.trim().split(/\s+/, 1)[0].toLowerCase();
-    const isSensitiveCommand = incomingCommand === `${configuredPrefix}redefinir_senha`.toLowerCase();
+    const commandPrefix = configuredPrefix.toLowerCase();
+    const incomingCommandName = incomingCommand.startsWith(commandPrefix)
+        ? incomingCommand.slice(commandPrefix.length)
+        : "";
+    const isSensitiveCommand = SENSITIVE_COMMAND_NAMES.has(incomingCommandName);
     message.isSensitiveCommand = isSensitiveCommand;
 
-console.log(
-        `${_ts()} 📩[${message.platform}] ${message.username || "desconhecido"} (${message.userId}): ${isSensitiveCommand ? `${configuredPrefix}redefinir_senha [credenciais ocultas]` : message.text}`
+    const reactionEmoji =
+        message.reaction?.emoji ||
+        message.reaction?.text ||
+        message.raw?.message?.reactionMessage?.text ||
+        null;
+    const mediaType = message.media?.type || null;
+    const hasReaction = Boolean(message.reaction || reactionEmoji);
+    let incomingDescription;
+    if (hasReaction && (message.reaction?.removed || !reactionEmoji)) {
+        incomingDescription = "reação removida";
+    } else if (hasReaction) {
+        incomingDescription = `reação: ${reactionEmoji}`;
+    } else if (isSensitiveCommand) {
+        incomingDescription = `${configuredPrefix}${incomingCommandName} [dados sensíveis ocultos]`;
+    } else {
+        incomingDescription = incomingText || "[sem conteúdo]";
+    }
+
+    console.log(
+        `${_ts()} ${formatIncomingLog(message, incomingDescription, mediaType)}`
     );
 
     const ignoreInitialSeconds = typeof config.ignoreInitialSeconds === "number" ? config.ignoreInitialSeconds : 30;
@@ -493,6 +546,13 @@ console.log(
                 } catch (err) {
                     console.error(`${_ts()} ❌[CORE] Erro ao executar middleware '${middleware.name}':`, err);
                 }
+            }
+        }
+
+        if (message.platform === "whatsapp" && /^\d+(?:\s+\d+)?$/.test(text.trim())) {
+            const handleTurnInput = functions.rpgBattleCommands?.handleWhatsAppTurnInput;
+            if (typeof handleTurnInput === "function" && await handleTurnInput(message)) {
+                return;
             }
         }
 
@@ -673,6 +733,7 @@ async function start() {
 
             const saveAndExit = async () => {
                 try {
+                    functions.rpgBattle?.stop?.();
                     await functions.centralAccounts.stop();
                     process.exit(0);
                 } catch (err) {
@@ -683,6 +744,17 @@ async function start() {
             process.on('SIGTERM', saveAndExit);
         } catch (err) {
             console.error(`${_ts()} ❌[CORE] Falha ao inicializar functions.centralAccounts:`, err);
+        }
+    }
+
+    if (functions.rpgGroupStore && typeof functions.rpgGroupStore.init === "function") {
+        try {
+            await functions.rpgGroupStore.init(
+                path.join(__dirname, "settings", "rpg", "grupos.json")
+            );
+            global.rpgGroupStore = functions.rpgGroupStore;
+        } catch (error) {
+            console.error(`${_ts()} ❌[CORE] Falha ao inicializar dados RPG dos grupos:`, error);
         }
     }
 
@@ -777,6 +849,20 @@ async function start() {
         }
     }
 
+    if (functions.rpgBattle && typeof functions.rpgBattle.init === "function") {
+        try {
+            await functions.rpgBattle.init(
+                path.join(__dirname, "settings", "rpg", "batalhas.json"),
+                functions.centralAccounts,
+                functions.rpgGroupStore,
+                functions.xp
+            );
+            global.rpgBattle = functions.rpgBattle;
+        } catch (error) {
+            console.error(`${_ts()} ❌[CORE] Falha ao inicializar batalhas RPG:`, error);
+        }
+    }
+
     const configuredBotName = typeof functions.config?.getBotName === "function"
         ? functions.config.getBotName()
         : "Sat Bot";
@@ -801,6 +887,12 @@ async function start() {
         require("./functions/rentalHelper").startMaintenance();
     } catch (err) {
         console.error(`${_ts()} ❌[CORE] Falha ao iniciar o controle de aluguéis:`, err.message || err);
+    }
+
+    try {
+        require("./functions/globalVipService").startMaintenance();
+    } catch (err) {
+        console.error(`${_ts()} ❌[CORE] Falha ao iniciar o controle de pagamentos VIP Global:`, err.message || err);
     }
 }
 
@@ -1045,7 +1137,8 @@ async function handleComponentInteraction(interaction) {
         "cosmetic", "details", "discord", "editplan", "extend", "initial", "items",
         "menu", "open", "close", "temporary", "orders", "paid", "permanent", "pixhelp", "cancelorder", "reject", "rejectconfirm", "remove",
         "removeconfirm", "renewal", "select", "setplan", "subscriptions",
-        "telegram", "tc", "tx", "cc", "cx", "accept", "thank", "delete"
+        "telegram", "tc", "tx", "cc", "cx", "accept", "decline", "attack", "target",
+        "surrender", "thank", "delete", "run"
     ]);
     const action = componentParts.slice(1, 4)
         .filter(part => safeActionTokens.has(part))
@@ -1219,7 +1312,7 @@ async function handleComponentInteraction(interaction) {
 
     try {
         interaction[COMPONENT_MESSAGE_CONTEXT] = message;
-        const handled = (await command.handleInteraction(interaction)) !== false;
+        const handled = (await command.handleInteraction(interaction, message)) !== false;
         logComponentInteraction(message, commandName, action, handled ? "processado" : "não reconhecido");
         return handled;
     } catch (error) {
@@ -1245,6 +1338,8 @@ module.exports = {
 
     getCommands,
     normalizeCommandName,
+    getIncomingLogScope,
+    formatIncomingLog,
     getFunctions,
     handleMessage,
     handleComponentInteraction

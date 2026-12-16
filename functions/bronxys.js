@@ -487,7 +487,7 @@ function detectMediaLinkType(url) {
 
     const hostMatches = domain => hostname === domain || hostname.endsWith(`.${domain}`);
 
-    if (hostMatches("youtube.com") || hostMatches("youtu.be")) {
+    if (hostMatches("youtube.com") || hostMatches("youtube-nocookie.com") || hostMatches("youtu.be")) {
         return { platform: 'youtube', type: 'audio' };
     }
 

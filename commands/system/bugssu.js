@@ -140,7 +140,8 @@ function menuPayload(message) {
         `${prefix}bugssu ativar | desativar — controlar recebimento`,
         `${prefix}bugssu canal — usar este chat/tópico como destino`,
         `${prefix}bugssu canal off — remover o destino`,
-        `${prefix}bugssu aceitar|agradecer|recusar|deletar <ID>`
+        `${prefix}bugssu aceitar|agradecer|recusar <ID> [mensagem personalizada]`,
+        `${prefix}bugssu deletar <ID>`
     ];
     const components = menuRows(message.platform);
     if (platform === "discord") {
@@ -242,6 +243,7 @@ async function sendSuggestionMessage(message, payload) {
 
 function formatSuggestion(suggestion, platform) {
     const date = new Date(suggestion.createdAt).toLocaleString("pt-BR");
+    const typeLabel = suggestionService.getSuggestionTypeLabel(suggestion.type);
     const status = {
         pending: "Pendente",
         accepted: "Aceita",
@@ -257,9 +259,10 @@ function formatSuggestion(suggestion, platform) {
         return {
             embed: {
                 color: suggestion.status === "pending" ? 0x5865F2 : 0x57F287,
-                title: `📨 Sugestão #${suggestion.id}`,
+                title: `📨 ${typeLabel} #${suggestion.id}`,
                 description: text,
                 fields: [
+                    { name: "🏷️ Tipo", value: typeLabel, inline: true },
                     { name: "📌 Status", value: status, inline: true },
                     { name: "🌐 Plataforma", value: suggestion.platform, inline: true },
                     { name: "👤 Autor", value: `${author}\nID: ${suggestion.userId}`, inline: false },
@@ -278,7 +281,8 @@ function formatSuggestion(suggestion, platform) {
     if (platform === "telegram") {
         return {
             text: [
-                `<b>📨 Sugestão #${escapeHtml(suggestion.id)}</b>`,
+                `<b>📨 ${escapeHtml(typeLabel)} #${escapeHtml(suggestion.id)}</b>`,
+                `<b>🏷️ Tipo:</b> ${escapeHtml(typeLabel)}`,
                 `<b>📌 Status:</b> ${escapeHtml(status)} · <b>Plataforma:</b> ${escapeHtml(suggestion.platform)}`,
                 `<b>👤 Autor:</b> ${escapeHtml(author)} · <code>${escapeHtml(suggestion.userId)}</code>`,
                 `<b>💬 Origem:</b> ${escapeHtml(origin)} · <code>${escapeHtml(suggestion.chatId)}</code>`,
@@ -291,7 +295,8 @@ function formatSuggestion(suggestion, platform) {
     }
     return {
         text: [
-            `*📨 SUGESTÃO #${suggestion.id}*`,
+            `*📨 ${typeLabel.toLocaleUpperCase("pt-BR")} #${suggestion.id}*`,
+            `*🏷️ Tipo:* ${typeLabel}`,
             `*📌 Status:* ${status} · *Plataforma:* ${suggestion.platform}`,
             `*👤 Autor:* ${author} (${suggestion.userId})`,
             `*💬 Origem:* ${origin} (${suggestion.chatId})`,
@@ -480,7 +485,7 @@ async function showSuggestions(message, requestedPage = 1) {
     }
 }
 
-async function moderate(message, action, id) {
+async function moderate(message, action, id, customMessage = "") {
     const suggestion = suggestionService.get(id);
     if (!suggestion) throw new Error(`Sugestão ${id} não encontrada.`);
     if (action === "delete") {
@@ -498,12 +503,13 @@ async function moderate(message, action, id) {
         recusar: "rejected"
     }[action];
     if (!status) throw new Error("Ação inválida. Use aceitar, agradecer, recusar ou deletar.");
+    const normalizedCustomMessage = suggestionService.normalizeResponseMessage(customMessage);
     if (suggestion.status === status) {
         return `ℹ️ A sugestão #${id} já está marcada como ${status}; nenhuma nova mensagem foi enviada.`;
     }
     suggestionService.setStatus(id, status, message.userId);
     try {
-        await suggestionService.notifyAuthor(suggestion, status);
+        await suggestionService.notifyAuthor(suggestion, status, normalizedCustomMessage);
         return `✅ Ação aplicada à sugestão #${id}; o autor foi avisado no chat de origem.`;
     } catch (error) {
         console.error(`[BUGSSU] Não foi possível avisar o autor da sugestão ${id}:`, error.message || error);
@@ -608,7 +614,7 @@ module.exports = {
     aliases: ["sugestoessu", "reportsu"],
     category: "system/configurações",
     description: "Consulte, modere e configure o recebimento de sugestões.",
-    usage: "{prefix}bugssu [menu|listar [página]|ativar|desativar|canal|aceitar|agradecer|recusar|deletar]",
+    usage: "{prefix}bugssu [menu|listar [página]|ativar|desativar|canal|aceitar|agradecer|recusar <ID> [mensagem]|deletar]",
     platformSupport: {
         whatsapp: "full",
         telegram: "full",
@@ -676,10 +682,12 @@ module.exports = {
             const id = String(args[1] || "");
             if (!id) {
                 return message.reply({
-                    text: `Uso:\n${prefix}bugssu listar [página]\n${prefix}bugssu aceitar|agradecer|recusar|deletar <ID>\n${prefix}bugssu ativar|desativar\n${prefix}bugssu canal [off]`
+                    text: `Uso:\n${prefix}bugssu listar [página]\n${prefix}bugssu aceitar|agradecer|recusar <ID> [mensagem personalizada]\n${prefix}bugssu deletar <ID>\n${prefix}bugssu ativar|desativar\n${prefix}bugssu canal [off]`
                 });
             }
-            return message.reply({ text: await moderate(message, action, id) });
+            return message.reply({
+                text: await moderate(message, action, id, args.slice(2).join(" "))
+            });
         } catch (error) {
             return message.reply({ text: `❌ ${error.message || "Não foi possível concluir a ação."}` });
         }

@@ -13,9 +13,8 @@ pelas categorias e submenus exibidos pelo bot:
 ```
 
 O prefixo dos exemplos é `!`. Se o prefixo do bot foi alterado, substitua-o
-nos exemplos. Casamento e desafio de Setembro são usados em grupos ou
-servidores; ações locais de roleplay também são específicas do chat em que
-foram cadastradas.
+nos exemplos. Casamento é usado em grupos ou servidores; ações locais de
+roleplay também são específicas do chat em que foram cadastradas.
 
 ## 🎲 Porcentagem
 
@@ -31,42 +30,6 @@ avaliada. Sem menção ou resposta a uma mensagem, o resultado é sobre você.
 
 Também é possível responder à mensagem de alguém e usar `!porcentagem tema`.
 Aliases: `!porcent`, `!%` e `!pct`.
-
-## 🔥 Desafio NoFap e ranking de Setembro
-
-### `!nofap` — sua sequência pessoal
-
-As estatísticas ficam vinculadas à sua conta central, não apenas ao chat.
-
-```text
-!nofap iniciar
-!nofap status
-!nofap reset
-!nofap sair
-```
-
-- `iniciar` começa a sequência; `status` (ou somente `!nofap`) mostra o
-  progresso.
-- `reset` zera a sequência atual e registra o reset, preservando o recorde.
-- `sair` pausa a contagem.
-
-Aliases do comando: `!nofapset` e `!semana`.
-
-### `!setembro` — participação e classificação do grupo
-
-O desafio de Setembro mantém uma lista de participantes e um ranking próprio
-para cada grupo ou servidor.
-
-```text
-!setembro entrar
-!setembro rank
-!setembro reset
-!setembro sair
-```
-
-Sem ação informada, `!setembro` mostra o ranking. `entrar` inclui você no
-placar e inicia a contagem; `reset` zera sua sequência; `sair` remove você do
-ranking daquele chat. Aliases: `!setembronofap` e `!ranksetembro`.
 
 ## 💍 Casamento e relacionamentos
 
@@ -168,8 +131,6 @@ mídias e aliases é feita por administradores com `!act_edit`; consulte
 | Comando | Categoria | Para que serve |
 | --- | --- | --- |
 | `!porcentagem` | Diversão | Sorteia uma porcentagem para um tema ou pessoa |
-| `!nofap` | Diversão/RPG | Consulta e gerencia sua sequência pessoal |
-| `!setembro` | Diversão | Participa do desafio e consulta o ranking do chat |
 | `!casar` | Diversão/RPG | Envia e gerencia pedidos de casamento |
 | `!casamento` | Diversão/RPG | Exibe o banner de um relacionamento |
 | `!divorciar` | Diversão/RPG | Encerra o casamento no chat atual |

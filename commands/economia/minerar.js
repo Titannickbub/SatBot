@@ -1,5 +1,6 @@
 const economy = require("../../functions/economy");
 const xp = require("../../functions/xp");
+const economyTaskFlow = require("../../functions/economyTaskFlow");
 const { replyWorkActivity } = require("../../functions/workActivityReply");
 
 const EVENTS = {
@@ -69,12 +70,15 @@ module.exports = {
 📝 1. Execute o comando dentro de um grupo ou servidor:
 {prefix}minerar
 
-O bot sorteia os minerais encontrados e acontecimentos da mina, podendo render bons lucros ou eventuais custos de reparo de equipamento.
+O bot reage com um emoji de mineração e, após 5 segundos, sorteia os minerais encontrados e os acontecimentos da mina. No Telegram e Discord, o resultado inclui um botão para repetir enquanto houver tentativas diárias restantes.
 
 ⏳ Limite de 2 tentativas diárias por usuário. Se esgotar, você pode comprar um reset na {prefix}loja.`,
     usage: "{prefix}minerar",
 
     async execute(message) {
+        if (typeof message.onWebTaskResult !== "function") {
+            return economyTaskFlow.startTask(message, "mineracao");
+        }
         if (!economy.getScope(message)) {
             return message.reply({ text: "❌ A mineração só funciona em grupos ou servidores." });
         }

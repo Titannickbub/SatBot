@@ -33,6 +33,18 @@ while true; do
         echo "[INFO] Dependências verificadas."
     fi
 
+    if ! node -e "require('better-sqlite3')" >/dev/null 2>&1; then
+        echo "[INFO] Binário do better-sqlite3 ausente ou incompatível. Reconstruindo..."
+        if ! npm rebuild better-sqlite3 --no-audit --no-fund; then
+            echo "[ERRO] Não foi possível reconstruir better-sqlite3. Verifique se a hospedagem permite compilar módulos nativos."
+            exit 1
+        fi
+        if ! node -e "require('better-sqlite3')" >/dev/null 2>&1; then
+            echo "[ERRO] better-sqlite3 continua indisponível após a reconstrução."
+            exit 1
+        fi
+    fi
+
     node index.js
     echo ""
     echo "[WATCHER] O processo do bot terminou. Reiniciando em 2 segundos..."

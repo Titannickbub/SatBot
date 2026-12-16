@@ -13,11 +13,21 @@ const DESCRIPTION = `📊 Ativa ou desativa o registro de atividade neste grupo 
 
 Os registros existentes são preservados ao desativar.
 
+📋 Consultar o estado e as datas do contador:
+{prefix}atividade status
+
 ❔ Ajuda:
 {prefix}atividade help`;
 
 function helpText(message) {
     return DESCRIPTION.replaceAll("{prefix}", message.prefix || "!");
+}
+
+function formatDate(value) {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime())
+        ? "desconhecida"
+        : date.toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" });
 }
 
 module.exports = {
@@ -47,8 +57,16 @@ module.exports = {
             activity.configure(message, false);
             return message.reply({ text: "✅ Sistema de atividade desativado. Os registros foram preservados." });
         }
+        if (action === "status") {
+            const data = activity.load(message);
+            return message.reply({
+                text: `📊 Atividade: ${data.enabled ? "ativada" : "desativada"}\n` +
+                    `📅 Contador criado em: ${formatDate(data.createdAt)}\n` +
+                    `🔄 Último reset: ${data.resetAt ? formatDate(data.resetAt) : "nunca resetado"}`
+            });
+        }
         return message.reply({
-            text: `❌ Uso: ${message.prefix}atividade ativar|desativar|help`
+            text: `❌ Uso: ${message.prefix}atividade ativar|desativar|status|help`
         });
     }
 };

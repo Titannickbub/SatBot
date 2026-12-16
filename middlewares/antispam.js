@@ -17,7 +17,7 @@ function removeExpiredEntries(now, durationMs) {
         }
     }
     for (const [key, entry] of componentHistory) {
-        if (now - entry.lastCommandAt >= COMPONENT_COOLDOWN_MS) {
+        if (now - entry.lastCommandAt >= (entry.cooldownMs || COMPONENT_COOLDOWN_MS)) {
             componentHistory.delete(key);
         }
     }
@@ -37,13 +37,22 @@ module.exports = {
         const now = Date.now();
         const key = getUserKey(message);
         if (message.isComponentInteraction) {
+            const cooldownMs = message.command === "tarefas"
+                ? Math.max(COMPONENT_COOLDOWN_MS, config.seconds * 1000)
+                : COMPONENT_COOLDOWN_MS;
             const previous = componentHistory.get(key);
-            if (previous && now - previous.lastCommandAt < COMPONENT_COOLDOWN_MS) {
+            const previousCooldownMs = previous?.cooldownMs || cooldownMs;
+            if (previous && now - previous.lastCommandAt < previousCooldownMs) {
                 if (config.notify && !previous.warned) {
                     previous.warned = true;
+                    const remainingSeconds = Math.ceil(
+                        (previousCooldownMs - (now - previous.lastCommandAt)) / 1000
+                    );
                     try {
                         await message.reply({
-                            text: "⏳ Aguarde um instante antes de usar outro botão."
+                            text: previousCooldownMs > COMPONENT_COOLDOWN_MS
+                                ? `⏳ Aguarde ${formatTimeString(remainingSeconds)} antes de usar outra tarefa.`
+                                : "⏳ Aguarde um instante antes de usar outro botão."
                         });
                     } catch (error) {
                         console.error("[ANTISPAM] Falha ao enviar aviso para interação:", error);
@@ -52,7 +61,7 @@ module.exports = {
                 return false;
             }
 
-            componentHistory.set(key, { lastCommandAt: now, warned: false });
+            componentHistory.set(key, { lastCommandAt: now, warned: false, cooldownMs });
             executionsSinceCleanup += 1;
             if (executionsSinceCleanup >= 256) {
                 removeExpiredEntries(now, config.seconds * 1000);

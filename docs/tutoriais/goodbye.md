@@ -4,8 +4,8 @@
 
 O comando `!goodbye` (também chamado `!despedida` ou `!bye`) configura
 mensagens automáticas que são enviadas quando um membro sai do grupo ou
-servidor. A mensagem pode ser apenas texto ou incluir uma imagem, vídeo
-ou GIF.
+servidor. A mensagem pode ser apenas texto, incluir mídia ou ser enviada como
+um banner personalizado de despedida.
 
 O prefixo nos exemplos é `!`. Se o prefixo do bot foi alterado, substitua-o
 pelo prefixo configurado.
@@ -55,17 +55,21 @@ As variáveis abaixo são substituídas automaticamente quando alguém sai:
 ```text
 !goodbye mode texto
 !goodbye mode media
+!goodbye mode banner
 ```
 
 | Modo | Comportamento |
 | --- | --- |
 | `texto` | Envia apenas a mensagem de texto |
 | `media` | Envia a mensagem junto com uma imagem, vídeo ou GIF configurado |
+| `banner` | Gera uma imagem de despedida com a foto do perfil e o logo do grupo quando disponível. Uma imagem estática configurada serve como fundo desfocado e define as cores de destaque. |
 
 ### 3. Configurar a mídia (opcional)
 
-Se escolher o modo `media`, é necessário configurar qual mídia será enviada.
-Existem três formas de fazer isso:
+No modo `media`, a mídia configurada é enviada junto com o texto. No modo
+`banner`, apenas uma imagem estática é usada como fundo; vídeos e GIFs não
+são aplicados. O logo do grupo é buscado automaticamente quando disponível.
+Existem três formas de configurar a mídia:
 
 #### a) Enviar a mídia diretamente com o comando na legenda
 
@@ -106,8 +110,9 @@ Antes de ativar, confira como a mensagem ficará com:
 !goodbye test
 ```
 
-O bot enviará uma demonstração usando o texto e modo configurados, com dados
-de exemplo.
+O bot enviará uma demonstração usando o texto e o modo configurados. No modo
+`banner`, a prévia mostra a despedida com o nome e a foto de perfil de quem
+executou o comando.
 
 ### 5. Ativar a despedida
 
@@ -166,6 +171,7 @@ Para desativar o sistema e redefinir todas as configurações ao padrão:
 | `!goodbye text <mensagem>` | Define o texto da mensagem de despedida |
 | `!goodbye mode texto` | Define o modo somente texto |
 | `!goodbye mode media` | Define o modo com mídia + texto |
+| `!goodbye mode banner` | Define o modo com banner de despedida |
 | `!goodbye media` | Salva a mídia anexada ou respondida |
 | `!goodbye media <URL>` | Baixa e salva mídia de uma URL |
 | `!goodbye test` | Envia uma prévia da mensagem configurada |

@@ -9,27 +9,107 @@ require("dotenv").config({
 const qrcode = require("qrcode-terminal");
 const QRCode = require("qrcode");
 const baileysPkg = require("@whiskeysockets/baileys");
+const { createZapoWhatsAppClient } = require("../functions/zapoWhatsAppAdapter");
+const zapoPkg = require("zapo-js");
+const { patchAudioStickerProto } = require("../functions/whatsappAudioSticker");
+try {
+  patchAudioStickerProto(baileysPkg.proto);
+} catch (e) {
+  console.warn("[WHATSAPP] Falha ao aplicar patch proto de áudio sticker do Baileys:", e.message || e);
+}
+try {
+  patchAudioStickerProto(zapoPkg.proto);
+} catch (e) {
+  console.warn("[WHATSAPP] Falha ao aplicar patch proto de áudio sticker do Zapo:", e.message || e);
+}
 const groupSettings = require("../functions/groupSettings");
 const welcomeHelper = require("../functions/welcomeHelper");
 const autoAccept = require("../functions/autoAccept");
 const authFlow = require("../functions/authFlow");
 const { detectBufferFormat, convertGifToMp4 } = require("../functions/gifAdapter");
 const { fetchBuffer } = require("../functions/api");
+const whatsappConnection = require("../functions/whatsappConnection");
 
-const makeWASocket = baileysPkg.default || baileysPkg.makeWASocket;
 const areJidsSameUser = baileysPkg.areJidsSameUser;
-const useMultiFileAuthState = baileysPkg.useMultiFileAuthState || baileysPkg.useSingleFileAuthState;
-const DisconnectReason = baileysPkg.DisconnectReason || baileysPkg.DisconnectReasons;
-let makeInMemoryStore = baileysPkg.makeInMemoryStore;
+let activeZapoClient = null;
 
-if (typeof makeInMemoryStore !== 'function') {
-  makeInMemoryStore = () => ({ bind: () => { } });
+class MapTtlCache {
+  constructor(ttlMs = 15 * 60 * 1000, maxSize = 3000) {
+    this.ttlMs = ttlMs;
+    this.maxSize = maxSize;
+    this.map = new Map();
+  }
+  get(key) {
+    const entry = this.map.get(key);
+    if (!entry) return undefined;
+    if (Date.now() > entry.expiry) {
+      this.map.delete(key);
+      return undefined;
+    }
+    return entry.value;
+  }
+  set(key, value) {
+    if (this.map.size >= this.maxSize) {
+      const firstKey = this.map.keys().next().value;
+      if (firstKey) this.map.delete(firstKey);
+    }
+    this.map.set(key, { value, expiry: Date.now() + this.ttlMs });
+  }
+  del(key) {
+    this.map.delete(key);
+  }
 }
 
-const authFolder = path.join(__dirname, "..", "settings", "whatsapp-auth");
+const msgRetryCounterCache = new MapTtlCache(15 * 60 * 1000, 3000);
+
+const zapoAuthDatabase = path.join(__dirname, "..", "settings", "whatsapp-zapo.sqlite");
 const syncedGroups = new Set();
+const GROUP_METADATA_TTL_MS = 5 * 60 * 1000;
 const groupMetadataCache = new Map();
-const FALLBACK_WA_VERSION = [2, 3000, 1044006379];
+const pendingGroupMetadataRequests = new Map();
+
+async function getCachedGroupMetadata(chatId) {
+  const cached = groupMetadataCache.get(chatId);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.data;
+  }
+  return null;
+}
+
+async function getGroupMetadataWithTimeout(sock, chatId, timeoutMs = 8000) {
+  const cachedData = await getCachedGroupMetadata(chatId);
+  if (cachedData) return cachedData;
+
+  if (pendingGroupMetadataRequests.has(chatId)) {
+    return pendingGroupMetadataRequests.get(chatId);
+  }
+
+  const promise = (async () => {
+    try {
+      const metadataPromise = sock.groupMetadata(chatId);
+      const timeoutPromise = new Promise((_, reject) => {
+        setTimeout(() => reject(new Error(`timeout após ${timeoutMs}ms`)), timeoutMs);
+      });
+      const metadata = await Promise.race([metadataPromise, timeoutPromise]);
+      if (metadata) {
+        groupMetadataCache.set(chatId, {
+          data: metadata,
+          expiresAt: Date.now() + GROUP_METADATA_TTL_MS
+        });
+      }
+      return metadata;
+    } catch (err) {
+      const old = groupMetadataCache.get(chatId);
+      if (old?.data) return old.data;
+      throw err;
+    } finally {
+      pendingGroupMetadataRequests.delete(chatId);
+    }
+  })();
+
+  pendingGroupMetadataRequests.set(chatId, promise);
+  return promise;
+}
 
 async function adaptWhatsAppImage(image) {
   let buffer = Buffer.isBuffer(image) ? image : null;
@@ -52,23 +132,6 @@ async function adaptWhatsAppImage(image) {
   return { image: buffer };
 }
 
-async function getGroupMetadataWithTimeout(sock, chatId, timeoutMs = 10000) {
-  const cached = groupMetadataCache.get(chatId);
-  if (cached) return cached;
-
-  const metadataPromise = sock.groupMetadata(chatId)
-    .then((metadata) => {
-      groupMetadataCache.set(chatId, metadata);
-      return metadata;
-    });
-
-  return Promise.race([
-    metadataPromise,
-    new Promise((_, reject) => {
-      setTimeout(() => reject(new Error(`timeout após ${timeoutMs}ms`)), timeoutMs);
-    })
-  ]);
-}
 
 function getLoginTargetAdapter(target) {
   if (!target || !global.platformRegistry) return null;
@@ -99,9 +162,16 @@ function isWhatsAppMediaSizeError(error) {
   return /(?:file|media|payload|content).{0,40}(?:too large|exceed(?:s|ed)?|maximum|size limit)|(?:too large|exceed(?:s|ed)?).{0,40}(?:file|media|payload|content)/i.test(details);
 }
 
-async function sendWhatsAppMedia(sock, chatId, payload, options) {
+async function sendWhatsAppMessage(chatId, payload, options) {
+  return whatsappConnection.sendWhenConnected(
+    (sock) => sock.sendMessage(chatId, payload, options),
+    () => global.whatsappSock
+  );
+}
+
+async function sendWhatsAppMedia(chatId, payload, options) {
   try {
-    return await sock.sendMessage(chatId, payload, options);
+    return await sendWhatsAppMessage(chatId, payload, options);
   } catch (error) {
     if (isWhatsAppMediaSizeError(error)) {
       throw new Error("Arquivo muito grande para whatsapp. O WhatsApp recusou o envio pelo tamanho.");
@@ -110,226 +180,229 @@ async function sendWhatsAppMedia(sock, chatId, payload, options) {
   }
 }
 
-async function getWAVersionFromWPP() {
-  try {
-    const axios = require("axios");
-    const response = await axios.get("https://wppconnect.io/pt-BR/whatsapp-versions/", {
-      headers: {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-        "Accept-Language": "pt-BR,pt;q=0.9"
-      },
-      timeout: 10000
-    });
-
-    const match = String(response.data || "").match(/2\.3000\.(\d+)/);
-    if (!match?.[1]) {
-      console.warn("[VERSION] Não foi possível extrair a versão do WPPConnect.");
-      return null;
-    }
-
-    const version = [2, 3000, Number(match[1])];
-    console.log(`[VERSION] Versão WA Web obtida do WPPConnect: ${JSON.stringify(version)}`);
-    return version;
-  } catch (error) {
-    console.warn(`[VERSION] Erro ao buscar versão do WPPConnect: ${error.message}`);
-    return null;
-  }
-}
-
 async function start(onMessage) {
-  console.log('🔄[WHATSAPP] Inicializando...');
+  if (activeZapoClient) return;
+  whatsappConnection.setConnectionState("connecting");
+  console.log("🔄[WHATSAPP] Inicializando conexão Zapo...");
+
+  const requestedLogin = authFlow.consumeWhatsAppLoginRequest();
+  const login = requestedLogin || global.__whatsappAuthMode || null;
+  global.__whatsappAuthMode = null;
+  const isInitialBootstrap = global.__pendingAuthBootstrapPlatform === "whatsapp";
+  if (!authFlow.isPlatformLoggedIn("whatsapp") && !login && !isInitialBootstrap) {
+    console.log("[WHATSAPP] Nenhuma sessão Zapo encontrada. Login aguardando !su whatsapp qr ou !su whatsapp codigo <número>.");
+    whatsappConnection.setConnectionState("disconnected", "[WHATSAPP] Nenhuma sessão Zapo está conectada.");
+    return;
+  }
+
   try {
-    const requestedLogin = authFlow.consumeWhatsAppLoginRequest();
-    const login = requestedLogin || global.__whatsappAuthMode || null;
-    global.__whatsappAuthMode = null;
-    const resolvedAuth = authFlow.ensureWhatsAppAuthFolder(authFolder);
-    const effectiveAuthFolder = resolvedAuth.authFolder;
-    const authStateInfo = authFlow.inspectWhatsAppAuthState(effectiveAuthFolder);
+    fs.mkdirSync(path.dirname(zapoAuthDatabase), { recursive: true });
+    const sessionId = authFlow.getWhatsAppZapoSessionId();
+    const { client, socket } = createZapoWhatsAppClient({
+      databasePath: zapoAuthDatabase,
+      sessionId,
+      fetchBuffer
+    });
+    activeZapoClient = client;
+    global.whatsappSock = socket;
 
-    console.log('[WHATSAPP] Carregando credenciais de authFolder:', effectiveAuthFolder);
-    if (resolvedAuth.archivePath) {
-      console.log(`[WHATSAPP] Arquivo de credenciais encontrado e preparado: ${resolvedAuth.archivePath}`);
-    }
+    let reconnectAttempts = 0;
+    let reconnectTimer = null;
+    let loggedOut = false;
+    let pairingRequested = false;
 
-    if (authStateInfo.hasAnyData) {
-      if (authStateInfo.likelyValid) {
-        console.log('[WHATSAPP] Credenciais existentes foram detectadas na pasta de auth.');
-      } else {
-        console.warn(`[WHATSAPP] Credenciais encontradas, mas parecem inválidas ou incompletas (${authStateInfo.reason}).`);
-      }
-    } else {
-      const isInitialBootstrap = global.__pendingAuthBootstrapPlatform === "whatsapp";
-      if (!login && !isInitialBootstrap) {
-        console.log('[WHATSAPP] Nenhuma sessão encontrada. Login aguardando !su whatsapp qr ou !su whatsapp codigo <número>.');
-        return;
-      }
-      console.log('[WHATSAPP] Nenhuma credencial válida foi encontrada; aguardando o método de login selecionado.');
-    }
-
-    authFlow.cleanupWhatsAppAuthFolder(effectiveAuthFolder, { keepRecentPreKeys: 50 });
-    const { state, saveCreds } = await useMultiFileAuthState(effectiveAuthFolder);
-    console.log('[WHATSAPP] Credenciais carregadas.');
-    const store = makeInMemoryStore({});
-
-    const version = await getWAVersionFromWPP() || FALLBACK_WA_VERSION;
-    console.log(`[WHATSAPP] Definindo versão do WhatsApp Web ${JSON.stringify(version)}...`);
-
-    const nullLogger = {
-      level: "silent",
-      child: () => nullLogger,
-      trace: () => { },
-      debug: () => { },
-      info: () => { },
-      warn: () => { },
-      error: () => { }
+    const scheduleReconnect = () => {
+      if (reconnectTimer || loggedOut) return;
+      const delay = Math.min(60000, 1000 * (2 ** Math.min(reconnectAttempts, 6)));
+      reconnectAttempts += 1;
+      whatsappConnection.setConnectionState("reconnecting");
+      console.log(`[WHATSAPP] Nova tentativa de conexão em ${Math.round(delay / 1000)}s.`);
+      reconnectTimer = setTimeout(() => {
+        reconnectTimer = null;
+        client.connect().catch((error) => {
+          console.error("[WHATSAPP] Falha ao reconectar pelo Zapo:", error);
+          scheduleReconnect();
+        });
+      }, delay);
     };
 
-    const sock = makeWASocket({
-      auth: state,
-      version,
-      browser: ['Ubuntu', 'Chrome', '20.0.04'],
-      printQRInTerminal: false,
-      logger: nullLogger
-    });
+    client.on("auth_qr", async ({ qr }) => {
+      console.log("[WHATSAPP] QR code gerado.");
+      if (login?.mode === "pairing") {
+        console.log("[WHATSAPP] QR intermediário omitido; aguardando o código de pareamento.");
+      } else {
+        console.log("[WHATSAPP] Escaneie o QR code com o app do WhatsApp:");
+        qrcode.generate(qr, { small: true });
+      }
 
-    let pairingRequested = false;
-    if (login?.mode === "pairing" && login.number && typeof sock.requestPairingCode === "function") {
-      setTimeout(async () => {
+      if (login?.mode === "qr" && login.target) {
         try {
-          const code = await sock.requestPairingCode(login.number);
-          pairingRequested = true;
-          console.log(`[WHATSAPP] Código de pareamento: ${code}`);
-          if (login.target) {
-            const adapter = getLoginTargetAdapter(login.target);
-            if (adapter?.sendText) {
-              await adapter.sendText(login.target.chatId, login.target.threadId, `🔐 Código de pareamento do WhatsApp: ${code}`);
-            }
+          const image = await QRCode.toBuffer(qr, { type: "png", width: 480, margin: 2 });
+          const adapter = getLoginTargetAdapter(login.target);
+          if (adapter?.sendImg) {
+            await adapter.sendImg(login.target.chatId, login.target.threadId, image, "📱 Escaneie este QR Code no WhatsApp.");
           }
         } catch (error) {
-          console.error("[WHATSAPP] Falha ao solicitar código de pareamento:", error);
+          console.error("[WHATSAPP] Falha ao enviar QR Code como imagem:", error);
         }
-      }, 3000);
-    }
+      }
+    });
 
-    global.whatsappSock = sock;
-    store.bind(sock.ev);
-
-    sock.ev.on("creds.update", saveCreds);
-
-    sock.ev.on("groups.update", async (updates) => {
-      for (const update of updates) {
-        if (update.id) {
-          syncedGroups.delete(update.id);
-          groupMetadataCache.delete(update.id);
-          try {
-            const metadata = await sock.groupMetadata(update.id);
-            groupMetadataCache.set(update.id, metadata);
-            const communityId = metadata.linkedParent || null;
-            groupSettings.syncWhatsAppHierarchy(
-              String(update.id),
-              communityId ? String(communityId) : null,
-              metadata?.subject || null,
-              metadata?.subject || null
-            );
-          } catch (err) {
-            console.error("[WHATSAPP_SYNC] Erro ao sincronizar grupo em groups.update:", err);
+    client.on("auth_pairing_required", async () => {
+      if (login?.mode !== "pairing" || !login.number || pairingRequested) return;
+      pairingRequested = true;
+      try {
+        const code = await client.auth.requestPairingCode(login.number);
+        console.log(`[WHATSAPP] Código de pareamento: ${code}`);
+        if (login.target) {
+          const adapter = getLoginTargetAdapter(login.target);
+          if (adapter?.sendText) {
+            await adapter.sendText(login.target.chatId, login.target.threadId, `🔐 Código de pareamento do WhatsApp: ${code}`);
           }
         }
+      } catch (error) {
+        pairingRequested = false;
+        console.error("[WHATSAPP] Falha ao solicitar código de pareamento:", error);
       }
     });
 
-    sock.ev.on("group-participants.update", async (update) => {
-      try {
-        if (update.action === "add") {
-          await welcomeHelper.handleWhatsAppMemberJoin(sock, update);
-        } else if (update.action === "remove" || update.action === "leave") {
-          await welcomeHelper.handleWhatsAppMemberLeave(sock, update);
-        }
-      } catch (err) {
-        console.error("[WHATSAPP] Erro ao processar group-participants.update:", err);
-      }
+    client.on("auth_paired", ({ credentials }) => {
+      authFlow.markWhatsAppZapoSessionPaired(sessionId);
+      console.log(`[WHATSAPP] Zapo pareado como ${credentials.meJid || "número não confirmado"}.`);
     });
 
-    sock.ev.on("group.join-request", async (request) => {
-      try {
-        await autoAccept.approveWhatsApp(sock, request);
-      } catch (err) {
-        console.error("[WHATSAPP] Erro ao processar solicitação de entrada:", err);
-      }
-    });
-
-    sock.ev.on("connection.update", async (update) => {
-      const { connection, lastDisconnect, qr } = update;
-
-      if (qr) {
-        authFlow.cleanupWhatsAppAuthFolder(effectiveAuthFolder, { onQR: true });
-        const authStateInfo = authFlow.inspectWhatsAppAuthState(effectiveAuthFolder);
-        if (authStateInfo.hasAnyData && !authStateInfo.likelyValid) {
-          console.warn(`[WHATSAPP] QR gerado mesmo com credenciais existentes na pasta de auth (${authStateInfo.reason}). Isso normalmente indica uma sessão inválida ou expirada.`);
-        } else if (authStateInfo.hasAnyData) {
-          console.warn(`[WHATSAPP] QR gerado mesmo com credenciais existentes na pasta de auth. A sessão pode estar inválida ou ter sido descartada.`);
-        } else {
-          console.log("[WHATSAPP] QR code gerado.");
+    client.on("connection", (event) => {
+      if (event.status === "open") {
+        authFlow.markWhatsAppZapoSessionPaired(sessionId);
+        whatsappConnection.setConnectionState("open");
+        reconnectAttempts = 0;
+        if (reconnectTimer) {
+          clearTimeout(reconnectTimer);
+          reconnectTimer = null;
         }
-
-        if (login?.mode === "pairing") {
-          console.log("[WHATSAPP] QR intermediário omitido; aguardando o código de pareamento.");
-        } else {
-          console.log("[WHATSAPP] Escaneie o QR code com o app do WhatsApp:");
-          qrcode.generate(qr, { small: true });
-        }
-
-        if (login?.mode === "qr" && login.target) {
-          try {
-            const image = await QRCode.toBuffer(qr, { type: "png", width: 480, margin: 2 });
-            const adapter = getLoginTargetAdapter(login.target);
-            if (adapter?.sendImg) {
-              await adapter.sendImg(login.target.chatId, login.target.threadId, image, "📱 Escaneie este QR Code no WhatsApp.");
-            }
-          } catch (error) {
-            console.error("[WHATSAPP] Falha ao enviar QR Code como imagem:", error);
-          }
-        }
-      }
-
-      if (connection === "close") {
-        const status = lastDisconnect?.error?.output?.statusCode;
-        if (status === DisconnectReason.loggedOut) {
-          console.log("[WHATSAPP] Sessão desconectada. Limpando credenciais antigas...");
-          authFlow.cleanupWhatsAppAuthFolder(effectiveAuthFolder, { all: true });
-        } else {
-          console.log("[WHATSAPP] Conexão fechada, reconectando...");
-          start(onMessage).catch(console.error);
-        }
-      }
-
-      if (connection === "open") {
-        const botId = String(sock.user?.id || "").split("@")[0].split(":")[0];
-        console.log(`🟩[WHATSAPP] Conectado como ${botId || "número não confirmado"}`);
-        authFlow.cleanupWhatsAppAuthFolder(effectiveAuthFolder, { keepRecentPreKeys: 50 });
+        const botId = String(client.getCredentials()?.meJid || "").split("@")[0].split(":")[0];
+        console.log(`🟩[WHATSAPP] Conectado via Zapo como ${botId || "número não confirmado"}`);
         if (global.__pendingAuthBootstrapPlatform === "whatsapp") {
           global.__pendingAuthBootstrapPlatform = null;
           setTimeout(() => process.exit(0), 1000);
         }
-      }
-    });
-
-    sock.ev.on("messages.upsert", async (m) => {
-      const acceptedTypes = new Set(["notify", "append", "before"]);
-      if (!acceptedTypes.has(m.type)) {
-        console.log(`[WHATSAPP] Ignorando evento messages.upsert de tipo: ${m.type || "desconhecido"}`);
+        setImmediate(() => {
+          autoAccept.processWhatsAppPendingGroups(socket).catch((error) => {
+            console.error("[WHATSAPP] Erro ao recuperar solicitações pendentes:", error);
+          });
+        });
         return;
       }
 
-      if (!Array.isArray(m.messages) || !m.messages.length) return;
+      if (event.isLogout) {
+        loggedOut = true;
+        authFlow.markWhatsAppZapoSessionPaired(sessionId, false);
+        whatsappConnection.setConnectionState("disconnected", "[WHATSAPP] Sessão desconectada; é necessário autenticar novamente.");
+        global.whatsappSock = null;
+        console.log("[WHATSAPP] Sessão Zapo desconectada; um novo pareamento é necessário.");
+        return;
+      }
 
-      for (const msg of m.messages) {
-        if (!msg || !msg.key || !msg.message || msg.key.fromMe) continue;
-        if (msg.key?.remoteJid?.endsWith("@broadcast")) continue;
+      whatsappConnection.setConnectionState("reconnecting");
+      console.warn(`[WHATSAPP] Conexão Zapo encerrada (${event.reason || "sem motivo informado"}); reconectando pelo evento nativo.`);
+      scheduleReconnect();
+    });
 
-        let text = "";
-        const messageContent = msg.message;
+    client.on("group", async (event) => {
+      const groupId = event.groupJid || event.chatJid;
+      if (!groupId) return;
+      groupMetadataCache.delete(groupId);
+      syncedGroups.delete(groupId);
+
+      try {
+        const metadata = await getGroupMetadataWithTimeout(socket, groupId);
+        const communityId = metadata.linkedParent || null;
+        groupSettings.syncWhatsAppHierarchy(
+          String(groupId),
+          communityId ? String(communityId) : null,
+          metadata.subject || null,
+          metadata.subject || null
+        );
+      } catch (error) {
+        console.error("[WHATSAPP_SYNC] Erro ao atualizar metadados Zapo do grupo:", error);
+      }
+
+      const participants = (event.participants || [])
+        .map((participant) => participant.jid || participant.phoneJid || participant.lidJid)
+        .filter(Boolean);
+      const action = event.action === "add"
+        ? "add"
+        : event.action === "remove" || event.action === "delete"
+          ? "remove"
+          : null;
+      if (action && participants.length) {
+        const update = { id: String(groupId), action, participants };
+        try {
+          if (action === "add") {
+            await welcomeHelper.handleWhatsAppMemberJoin(socket, update);
+          } else {
+            await welcomeHelper.handleWhatsAppMemberLeave(socket, update);
+          }
+        } catch (error) {
+          console.error("[WHATSAPP] Erro ao processar atualização de participantes Zapo:", error);
+        }
+      }
+
+      if (action === "remove") {
+        try {
+          await autoAccept.processWhatsAppPending(socket, String(groupId));
+        } catch (error) {
+          console.error("[WHATSAPP] Erro ao retomar solicitações pendentes:", error);
+        }
+      }
+
+      if (event.action === "membership_approval_request" || event.action === "created_membership_requests") {
+        for (const request of event.membershipRequests || []) {
+          if (!request.jid) continue;
+          try {
+            await autoAccept.approveWhatsApp(socket, {
+              id: String(groupId),
+              participant: request.jid,
+              authorUsername: request.username
+            });
+          } catch (error) {
+            console.error("[WHATSAPP] Erro ao processar solicitação de entrada Zapo:", error);
+          }
+        }
+      }
+    });
+
+    client.on("message", (event) => {
+      const msg = {
+        key: event.key,
+        message: event.message,
+        messageTimestamp: event.timestampSeconds,
+        pushName: event.pushName,
+        _zapoEvent: event
+      };
+      if (!msg.key || !msg.message || msg.key.fromMe || msg.key.remoteJid?.endsWith("@broadcast")) return;
+      setImmediate(() => {
+        processIncomingMessage(socket, msg, onMessage).catch((error) => {
+          console.error("[WHATSAPP] Erro ao processar mensagem recebida:", error);
+        });
+      });
+    });
+
+    console.log("[WHATSAPP] Conexão Zapo inicializada.");
+    client.connect().catch((error) => {
+      console.error("[WHATSAPP] Falha ao iniciar a conexão Zapo:", error);
+      scheduleReconnect();
+    });
+  } catch (error) {
+    activeZapoClient = null;
+    whatsappConnection.setConnectionState("disconnected", "[WHATSAPP] Falha ao iniciar a conexão Zapo.");
+    console.error("[WHATSAPP] Erro ao inicializar o adapter Zapo:", error);
+  }
+}
+
+async function processIncomingMessage(sock, msg, onMessage) {
+  let text = "";
+  const messageContent = msg.message;
 
         if (messageContent.conversation) {
           text = messageContent.conversation;
@@ -346,12 +419,24 @@ async function start(onMessage) {
           messageContent.videoMessage ||
           messageContent.audioMessage ||
           messageContent.documentMessage ||
-          messageContent.stickerMessage
+          messageContent.stickerMessage ||
+          messageContent.audioStickerMessage ||
+          messageContent.documentWithCaptionMessage ||
+          messageContent.viewOnceMessage ||
+          messageContent.viewOnceMessageV2 ||
+          messageContent.viewOnceMessageV2Extension ||
+          messageContent.ephemeralMessage
         );
+        const reactionMessage =
+          messageContent.reactionMessage ||
+          messageContent.reaction?.reactionMessage ||
+          (messageContent.reaction && typeof messageContent.reaction === "object" ? messageContent.reaction : null) ||
+          null;
+        const hasReaction = !!reactionMessage;
 
-        if (!text && !hasMediaMessage) {
+        if (!text && !hasMediaMessage && !hasReaction) {
           console.log(`[WHATSAPP] Mensagem ignorada sem texto e sem mídia: ${msg.key?.id}`);
-          continue;
+          return;
         }
 
         const chatId = msg.key.remoteJid;
@@ -417,16 +502,26 @@ async function start(onMessage) {
           while (
             iterations < 10 &&
             (current.viewOnceMessage?.message ||
-             current.viewOnceMessageV2?.message ||
-             current.viewOnceMessageV2Extension?.message ||
-             current.ephemeralMessage?.message ||
-             current.documentWithCaptionMessage?.message)
+              current.viewOnceMessageV2?.message ||
+              current.viewOnceMessageV2Extension?.message ||
+              current.ephemeralMessage?.message ||
+              current.documentWithCaptionMessage?.message ||
+              current.editedMessage?.message?.protocolMessage?.editedMessage ||
+              current.templateMessage?.hydratedTemplate ||
+              current.templateMessage?.hydratedFourRowTemplate ||
+              current.interactiveMessage?.header ||
+              current.audioStickerMessage?.message)
           ) {
             current = current.viewOnceMessage?.message ||
               current.viewOnceMessageV2?.message ||
               current.viewOnceMessageV2Extension?.message ||
               current.ephemeralMessage?.message ||
-              current.documentWithCaptionMessage?.message;
+              current.documentWithCaptionMessage?.message ||
+              current.editedMessage?.message?.protocolMessage?.editedMessage ||
+              current.templateMessage?.hydratedTemplate ||
+              current.templateMessage?.hydratedFourRowTemplate ||
+              current.interactiveMessage?.header ||
+              current.audioStickerMessage?.message;
             iterations++;
           }
           return current;
@@ -434,6 +529,12 @@ async function start(onMessage) {
 
         const unwrappedDirect = unwrapMessage(msg.message);
         const isDirectViewOnce = isViewOnceMessage(msg.message);
+        const directReactionMessage =
+          unwrappedDirect.reactionMessage ||
+          unwrappedDirect.reaction?.reactionMessage ||
+          (unwrappedDirect.reaction && typeof unwrappedDirect.reaction === "object" ? unwrappedDirect.reaction : null) ||
+          reactionMessage ||
+          null;
 
         if (unwrappedDirect.conversation) {
           text = unwrappedDirect.conversation;
@@ -483,8 +584,10 @@ async function start(onMessage) {
           else if (qDocument) {
             const docMime = String(qDocument.mimetype || "").toLowerCase();
             const isAudioDocument = docMime.startsWith("audio/") || /(mp3|mpeg|ogg|opus|wav|m4a|aac|amr|mid|flac)/i.test(docMime);
+            const isImageDocument = docMime.startsWith("image/") || /(jpeg|jpg|png|webp)/i.test(docMime);
+            const isVideoDocument = docMime.startsWith("video/") || /(mp4|mkv|mov|avi)/i.test(docMime);
             qMediaKey = qDocument;
-            qMediaType = isAudioDocument ? "audio" : "document";
+            qMediaType = isAudioDocument ? "audio" : (isImageDocument ? "image" : (isVideoDocument ? "video" : "document"));
             qMimeType = qDocument.mimetype;
           }
           else if (qSticker) { qMediaKey = qSticker; qMediaType = "sticker"; qMimeType = qSticker.mimetype || "image/webp"; }
@@ -492,15 +595,25 @@ async function start(onMessage) {
           let qMedia = null;
           if (qMediaKey) {
             let _qCachedBuffer = null;
+            // For audio stickers, preserve the embedded audioMessage from rawQMsg
+            // (Baileys may strip field 26 from stickerMessage during decode, so we
+            // read it from the rawQMsg directly — before unwrapMessage is applied)
+            const rawStickerAudio =
+              rawQMsg.stickerMessage?.audioMessage ||
+              rawQMsg.audioStickerMessage?.message?.stickerMessage?.audioMessage ||
+              qSticker?.audioMessage ||
+              null;
             qMedia = {
               type: qMediaType,
               mimeType: qMimeType,
               isViewOnce: isQuotedViewOnce || Boolean(qMediaKey.viewOnce),
               raw: qMediaKey,
+              rawAudioMessage: rawStickerAudio || undefined,
               getBuffer: async () => {
                 if (_qCachedBuffer) return _qCachedBuffer;
                 const { getFileBuffer } = require("../functions/api");
-                _qCachedBuffer = await getFileBuffer(qMediaKey, qMediaType);
+                const dlType = qDocument && qMediaKey === qDocument ? "document" : qMediaType;
+                _qCachedBuffer = await getFileBuffer(qMediaKey, dlType);
                 return _qCachedBuffer;
               }
             };
@@ -538,6 +651,10 @@ async function start(onMessage) {
           groupName,
           text,
           raw: msg,
+          reaction: directReactionMessage ? {
+            emoji: directReactionMessage.text || "",
+            key: directReactionMessage.key || null
+          } : null,
           messageId: String(msg.key.id),
           createdAt,
           apiPing: null,
@@ -565,7 +682,7 @@ async function start(onMessage) {
                 key.participant = participant || msg.key.participant || userId;
               }
 
-              await sock.sendMessage(chatId, { delete: key });
+              await sendWhatsAppMessage(chatId, { delete: key });
               return true;
             } catch (err) {
               console.error("[WHATSAPP] Falha ao deletar mensagem:", err);
@@ -589,8 +706,10 @@ async function start(onMessage) {
             else if (documentMsg) {
               const docMime = String(documentMsg.mimetype || "").toLowerCase();
               const isAudioDocument = docMime.startsWith("audio/") || /(mp3|mpeg|ogg|opus|wav|m4a|aac|amr|mid|flac)/i.test(docMime);
+              const isImageDocument = docMime.startsWith("image/") || /(jpeg|jpg|png|webp)/i.test(docMime);
+              const isVideoDocument = docMime.startsWith("video/") || /(mp4|mkv|mov|avi)/i.test(docMime);
               mediaKey = documentMsg;
-              mediaType = isAudioDocument ? "audio" : "document";
+              mediaType = isAudioDocument ? "audio" : (isImageDocument ? "image" : (isVideoDocument ? "video" : "document"));
               mimeType = documentMsg.mimetype;
             }
             else if (stickerMsg) { mediaKey = stickerMsg; mediaType = "sticker"; mimeType = stickerMsg.mimetype || "image/webp"; }
@@ -606,7 +725,8 @@ async function start(onMessage) {
               getBuffer: async () => {
                 if (_cachedBuffer) return _cachedBuffer;
                 const { getFileBuffer } = require("../functions/api");
-                _cachedBuffer = await getFileBuffer(mediaKey, mediaType);
+                const dlType = documentMsg && mediaKey === documentMsg ? "document" : mediaType;
+                _cachedBuffer = await getFileBuffer(mediaKey, dlType);
                 return _cachedBuffer;
               }
             };
@@ -614,7 +734,11 @@ async function start(onMessage) {
           reply: async function (data) {
             if (typeof data === "object" && data !== null && (data.image || data.photo || data.file || data.url || data.media?.buffer || data.media?.url)) {
               const image = data.image || data.photo || data.file || data.url || data.media?.buffer || data.media?.url;
-              return await this.replyImg({ image, caption: data.caption || data.text || "" });
+              return await this.replyImg({
+                image,
+                caption: data.caption || data.text || "",
+                ...(Array.isArray(data.mentions) && data.mentions.length ? { mentions: data.mentions } : {})
+              });
             }
             const options = { quoted: msg };
             if (Array.isArray(data?.mentions) && data.mentions.length) {
@@ -627,10 +751,10 @@ async function start(onMessage) {
               payload.mentions = data.mentions;
               payload.contextInfo = { mentionedJid: data.mentions };
             }
-            await sock.sendMessage(chatId, payload, options);
+            await sendWhatsAppMessage(chatId, payload, options);
           },
           react: async function (emoji, add = true) {
-            await sock.sendMessage(chatId, {
+            await sendWhatsAppMessage(chatId, {
               react: {
                 text: add ? emoji : "",
                 key: msg.key
@@ -655,7 +779,7 @@ async function start(onMessage) {
 
             Object.assign(messagePayload, await adaptWhatsAppImage(image));
 
-            await sock.sendMessage(chatId, messagePayload, { quoted: msg });
+            await sendWhatsAppMessage(chatId, messagePayload, { quoted: msg });
           },
           replyVideo: async function (data) {
             const caption = data.caption || data.text || "";
@@ -696,7 +820,7 @@ async function start(onMessage) {
               throw new Error("[WHATSAPP] Formato de vídeo inválido.");
             }
 
-            await sendWhatsAppMedia(sock, chatId, messagePayload, { quoted: msg });
+            await sendWhatsAppMedia(chatId, messagePayload, { quoted: msg });
           },
           replyAudio: async function (data) {
             const caption = data.caption || data.text || "";
@@ -739,7 +863,7 @@ async function start(onMessage) {
               throw new Error("[WHATSAPP] Formato de áudio inválido.");
             }
 
-            await sendWhatsAppMedia(sock, chatId, messagePayload, { quoted: msg });
+            await sendWhatsAppMedia(chatId, messagePayload, { quoted: msg });
           },
           replyFile: async function (data) {
             const caption = data.caption || data.text || "";
@@ -776,7 +900,7 @@ async function start(onMessage) {
             messagePayload.mimetype = data.mimetype || "application/octet-stream";
             messagePayload.fileName = data.filename || data.fileName || "document";
 
-            await sock.sendMessage(chatId, messagePayload, { quoted: msg });
+            await sendWhatsAppMessage(chatId, messagePayload, { quoted: msg });
           },
           replySticker: async function (sticker) {
             if (!sticker) {
@@ -793,73 +917,75 @@ async function start(onMessage) {
             } else {
               stickerPayload = sticker;
             }
-            await sock.sendMessage(chatId, { sticker: stickerPayload }, { quoted: msg });
+            await sendWhatsAppMessage(chatId, { sticker: stickerPayload }, { quoted: msg });
           },
           replyAudioSticker: async function (data) {
             if (!Buffer.isBuffer(data?.sticker) || !Buffer.isBuffer(data?.audio)) {
               throw new Error("[WHATSAPP] replyAudioSticker precisa dos buffers do sticker e do áudio.");
             }
-            if (typeof sock.waUploadToServer !== "function" || typeof sock.relayMessage !== "function") {
-              throw new Error("[WHATSAPP] A conexão Baileys atual não permite enviar figurinhas com áudio.");
-            }
+            await whatsappConnection.sendWhenConnected(async (activeSock) => {
+              const zapoClient = activeSock.client;
+              if (!zapoClient?.message?.upload || !zapoClient?.message?.send) {
+                throw new Error("[WHATSAPP] A conexão Zapo atual não permite enviar figurinhas com áudio.");
+              }
 
-            const prepareWAMessageMedia = baileysPkg.prepareWAMessageMedia;
-            if (typeof prepareWAMessageMedia !== "function") {
-              throw new Error("[WHATSAPP] prepareWAMessageMedia não está disponível nesta versão do Baileys.");
-            }
+              const { getStickerFirstFrameLength } = require("../functions/whatsappAudioSticker");
+              const firstFrameLength = getStickerFirstFrameLength(data.sticker, data.firstFrameLength);
+              if (data.isAnimated && firstFrameLength === null) {
+                throw new Error("[WHATSAPP] Não foi possível identificar o primeiro frame do WebP animado.");
+              }
 
-            const [stickerMedia, audioMedia] = await Promise.all([
-              prepareWAMessageMedia({ sticker: data.sticker }, { upload: sock.waUploadToServer }),
-              prepareWAMessageMedia({
-                audio: data.audio,
+              const [stickerMedia, audioMedia] = await Promise.all([
+                zapoClient.message.upload(data.sticker, {
+                  type: "sticker",
+                  mimetype: "image/webp",
+                  ...(firstFrameLength !== null ? { firstFrameLength } : {})
+                }),
+                zapoClient.message.upload(data.audio, {
+                  type: "audio",
+                  mimetype: "audio/ogg; codecs=opus",
+                  sidecar: false
+                })
+              ]);
+
+              const stickerMessage = {
+                ...stickerMedia,
+                width: data.width,
+                height: data.height,
+                isAnimated: data.isAnimated === true,
+                isLottie: false,
+                contextInfo: {
+                stanzaId: msg.key.id,
+                ...(msg.key.participant ? { participant: msg.key.participant } : {}),
+                quotedMessage: msg.message
+                }
+              };
+              const audioMessage = {
+                ...audioMedia,
                 mimetype: "audio/ogg; codecs=opus",
-                ptt: true
-              }, { upload: sock.waUploadToServer })
-            ]);
-            const stickerMessage = stickerMedia.stickerMessage;
-            const audioMessage = audioMedia.audioMessage;
-            if (!stickerMessage || !audioMessage) {
-              throw new Error("[WHATSAPP] O Baileys não preparou o sticker ou o áudio.");
-            }
+                seconds: data.durationSeconds,
+                waveform: data.waveform
+              };
 
-            stickerMessage.width = data.width;
-            stickerMessage.height = data.height;
-            stickerMessage.isAnimated = data.isAnimated === true;
-            stickerMessage.isLottie = false;
-            stickerMessage.contextInfo = {
-              stanzaId: msg.key.id,
-              ...(msg.key.participant ? { participant: msg.key.participant } : {}),
-              quotedMessage: msg.message
-            };
-            audioMessage.mimetype = "audio/ogg; codecs=opus";
-            audioMessage.ptt = true;
-            audioMessage.seconds = data.durationSeconds;
-            audioMessage.waveform = data.waveform;
-
-            const { createAudioStickerMessage, relayAudioSticker } = require("../functions/whatsappAudioSticker");
-            const payload = createAudioStickerMessage(
-              baileysPkg.proto,
-              { sticker: data.sticker, audio: data.audio, stickerMessage, audioMessage },
-              crypto.randomBytes(32)
-            );
-            await relayAudioSticker(sock, chatId, payload);
+              const { createAudioStickerMessage } = require("../functions/whatsappAudioSticker");
+              const payload = createAudioStickerMessage(
+                zapoPkg.proto,
+                { sticker: data.sticker, audio: data.audio, stickerMessage, audioMessage },
+                crypto.randomBytes(32)
+              );
+              await zapoClient.message.send(chatId, payload);
+            }, () => global.whatsappSock);
           }
 
         };
 
-        // Marcar mensagem como lida
-        try {
-          await sock.readMessages([msg.key]);
-        } catch (err) {
-          console.warn(`[WHATSAPP] Falha ao marcar mensagem como lida: ${msg.key.id}`, err.message || err);
-        }
+    // Marcar mensagem como lida apenas se for PV ou comando (evita flood no WebSocket em grupos movimentados)
+    const isCmd = Boolean(text && (text.startsWith("!") || text.startsWith("/") || text.startsWith("+")));
+    if (chatType === "private" || isCmd) {
+      sock.readMessages([msg.key]).catch(() => { });
+    }
 
-        await onMessage(message);
-      }
-    });
-  } catch (err) {
-    console.error('[WHATSAPP] Erro ao inicializar o adapter:', err);
-  }
+    await onMessage(message);
 }
 
 async function sendText(
@@ -868,21 +994,12 @@ async function sendText(
   text,
   mentions = undefined
 ) {
-
-  if (!global.whatsappSock) {
-
-    throw new Error(
-      "[WHATSAPP] Socket não iniciado."
-    );
-
-  }
-
   const payload = { text };
   if (Array.isArray(mentions) && mentions.length) {
     payload.mentions = mentions;
   }
 
-  const result = await global.whatsappSock.sendMessage(chatId, payload);
+  const result = await sendWhatsAppMessage(chatId, payload);
 
   return String(result.key.id);
 
@@ -892,30 +1009,22 @@ async function sendImg(
   chatId,
   threadId,
   image,
-  caption
+  caption,
+  sendOptions = {}
 ) {
-
-  if (!global.whatsappSock) {
-
-    throw new Error(
-      "[WHATSAPP] Socket não iniciado."
-    );
-
-  }
-
   const payload = {
 
     caption:
       caption || ""
 
   };
+  if (Array.isArray(sendOptions?.mentions) && sendOptions.mentions.length) {
+    payload.mentions = sendOptions.mentions;
+  }
 
   Object.assign(payload, await adaptWhatsAppImage(image));
 
-  const result = await global.whatsappSock.sendMessage(
-    chatId,
-    payload
-  );
+  const result = await sendWhatsAppMessage(chatId, payload);
 
   return String(result.key.id);
 
@@ -927,15 +1036,6 @@ async function sendVideo(
   video,
   caption
 ) {
-
-  if (!global.whatsappSock) {
-
-    throw new Error(
-      "[WHATSAPP] Socket não iniciado."
-    );
-
-  }
-
   const payload = {
 
     caption:
@@ -976,7 +1076,6 @@ async function sendVideo(
   }
 
   const result = await sendWhatsAppMedia(
-    global.whatsappSock,
     chatId,
     payload
   );
@@ -991,15 +1090,6 @@ async function sendAudio(
   audio,
   caption
 ) {
-
-  if (!global.whatsappSock) {
-
-    throw new Error(
-      "[WHATSAPP] Socket não iniciado."
-    );
-
-  }
-
   const payload = {
     caption: caption || "Áudio recebido",
     mimetype: "audio/mpeg",
@@ -1039,7 +1129,6 @@ async function sendAudio(
   }
 
   const result = await sendWhatsAppMedia(
-    global.whatsappSock,
     chatId,
     payload
   );
@@ -1056,12 +1145,6 @@ async function sendFile(
   filename,
   mimetype
 ) {
-  if (!global.whatsappSock) {
-    throw new Error(
-      "[WHATSAPP] Socket não iniciado."
-    );
-  }
-
   const payload = {
     caption: caption || ""
   };
@@ -1093,10 +1176,7 @@ async function sendFile(
   payload.mimetype = mimetype || "application/octet-stream";
   payload.fileName = filename || "document";
 
-  const result = await global.whatsappSock.sendMessage(
-    chatId,
-    payload
-  );
+  const result = await sendWhatsAppMessage(chatId, payload);
 
   return String(result.key.id);
 }
@@ -1149,10 +1229,6 @@ async function setChatOpen(chatId, isOpen) {
   }
 
   const metadata = await sock.groupMetadata(chatId);
-  if (metadata.isCommunity || metadata.isCommunityAnnounce) {
-    throw new Error("[WHATSAPP] O controle de abertura não está disponível em comunidades.");
-  }
-
   const isCurrentlyOpen = !metadata.announce;
   if (isCurrentlyOpen === Boolean(isOpen)) return false;
 
@@ -1167,17 +1243,13 @@ async function getChatOpen(chatId) {
     throw new Error("[WHATSAPP] A consulta do estado só funciona em grupos.");
   }
   const metadata = await sock.groupMetadata(chatId);
-  if (metadata.isCommunity || metadata.isCommunityAnnounce) {
-    throw new Error("[WHATSAPP] O controle de abertura não está disponível em comunidades.");
-  }
   return !metadata.announce;
 }
 
 async function checkChatControlSupport(chatId) {
   const sock = global.whatsappSock;
   if (!sock || !String(chatId).endsWith("@g.us")) return false;
-  const metadata = await sock.groupMetadata(chatId);
-  return !metadata.isCommunity && !metadata.isCommunityAnnounce;
+  return true;
 }
 
 /**
@@ -1213,7 +1285,6 @@ async function checkUserPermission(chatId, userId, action) {
 }
 
 async function sendSticker(chatId, threadId, sticker) {
-  if (!global.whatsappSock) throw new Error("[WHATSAPP] Socket não iniciado.");
   let stickerPayload;
   if (Buffer.isBuffer(sticker)) {
     stickerPayload = sticker;
@@ -1225,7 +1296,7 @@ async function sendSticker(chatId, threadId, sticker) {
   } else {
     stickerPayload = sticker;
   }
-  const result = await global.whatsappSock.sendMessage(chatId, { sticker: stickerPayload });
+  const result = await sendWhatsAppMessage(chatId, { sticker: stickerPayload });
   return String(result.key.id);
 }
 

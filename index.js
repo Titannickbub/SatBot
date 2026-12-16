@@ -24,6 +24,9 @@ function scheduleRestart(file) {
 }
 
 const watcher = fs.watch(rootDir, { recursive: true }, (eventType, filename) => {
+  if (global.__manualUpdateInProgress) {
+    return;
+  }
   if (!filename || path.extname(filename) !== ".js") {
     return;
   }
@@ -51,6 +54,17 @@ process.env.TZ = config.getTimezone() || "America/Sao_Paulo";
 require("./functions/webServer").start();
 
 const { checkAndUpdate } = require("./functions/autoUpdate");
+const restartNotice = require("./functions/restartNotice");
+
+async function startCoreAndNotify() {
+  const core = require("./core");
+  await core.start();
+  try {
+    await restartNotice.notifyPending();
+  } catch (error) {
+    console.error("[RESTART-NOTICE] Falha ao avisar no chat de origem:", error.message || error);
+  }
+}
 
 checkAndUpdate()
   .then((updated) => {
@@ -58,11 +72,9 @@ checkAndUpdate()
       process.exit(0);
       return;
     }
-    const core = require("./core");
-    return core.start();
+    return startCoreAndNotify();
   })
   .catch((error) => {
     console.error("[AUTO-UPDATE] Falha inesperada:", error);
-    const core = require("./core");
-    return core.start();
+    return startCoreAndNotify();
   });

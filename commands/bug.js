@@ -23,7 +23,8 @@ module.exports = {
 
     async execute(message) {
         try {
-            const suggestion = await suggestionService.submit(message);
+            const type = message.command === "sugestao" ? "suggestion" : "bug";
+            const suggestion = await suggestionService.submit(message, type);
             let deliveryWarning = "";
             try {
                 await suggestionService.deliver(suggestion);
@@ -31,8 +32,11 @@ module.exports = {
                 deliveryWarning = " A sugestão foi salva, mas não consegui enviá-la ao canal configurado.";
                 console.error(`[BUG] Falha ao encaminhar sugestão ${suggestion.id}:`, error.message || error);
             }
+            const confirmation = type === "suggestion"
+                ? "A sugestão foi registrada"
+                : "O bug foi registrado";
             return message.reply({
-                text: `✅ Sua sugestão foi registrada com o ID #${suggestion.id}.${deliveryWarning}`
+                text: `✅ ${confirmation} com o ID #${suggestion.id}.${deliveryWarning}`
             });
         } catch (error) {
             return message.reply({

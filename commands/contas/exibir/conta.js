@@ -50,11 +50,11 @@ O bot exibe o nome central, ID global, status VIP, data de criação, última at
             ...links,
             "",
             "⚙️ COMANDOS DE CONTA",
-            `• ${message.prefix}perfil — conta atual, NoFap e satcoins`,
+            `• ${message.prefix}perfil — conta atual e satcoins`,
             `• ${message.prefix}conta — exibe esta conta global`,
             `• ${message.prefix}nomecentral <nome> — altera o nome central`,
-            `• ${message.prefix}unir_contas codigo — gera código para vincular uma conta`,
-            `• ${message.prefix}unir_contas login <código> — confirma a união de contas`
+            `• ${message.prefix}unir_contas código — gera código para vincular uma conta (somente no privado)`,
+            `• ${message.prefix}unir_contas login <código> — confirma a união de contas (somente no privado)`
         ];
 
         return message.reply({ text: lines.join("\n") });

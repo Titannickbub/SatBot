@@ -1125,79 +1125,22 @@ function getManualPixKeyMessage(platform, pixKey) {
     return `📋 **Chave Pix para copiar**\n\`\`\`\n${pixKey}\n\`\`\``;
 }
 
-function getAutomaticPixMessage(platform, order, ticketUrl, expiresAt, isGroup) {
+function getAutomaticPixQrCaption(platform, order, ticketUrl, expiresAt) {
     const orderId = displayId(order.id, "AL");
-    const requester = String(order.creatorName || order.creatorId);
-    const requesterLabel = isGroup
-        ? platform === "discord"
-            ? `<@${order.creatorId}>`
-            : platform === "telegram"
-                ? `<a href="tg://user?id=${encodeURIComponent(order.creatorId)}">${escapeTelegramHtml(requester)}</a>`
-                : `@${String(order.creatorId).split("@")[0]}`
-        : requester;
-    if (platform === "telegram") {
-        return [
-            `<b>💠 Pix automático · ${escapeTelegramHtml(orderId)}</b>`,
-            "",
-            `👤 <b>Solicitante:</b> ${requesterLabel}`,
-            `📦 <b>Plano:</b> ${escapeTelegramHtml(order.planName)}`,
-            `💰 <b>Valor:</b> ${escapeTelegramHtml(formatPrice(order.priceCents))}`,
-            ...(ticketUrl ? [`🧾 <b>Link de pagamento:</b> ${escapeTelegramHtml(ticketUrl)}`] : []),
-            "📲 Escaneie o QR Code enviado em seguida ou copie o código Pix da próxima mensagem.",
-            "",
-            `⏳ <b>Prazo:</b> até ${escapeTelegramHtml(new Date(expiresAt).toLocaleString("pt-BR"))}`,
-            `✅ <b>Após pagar:</b> use o botão ou <code>${escapeTelegramHtml(config.getPrefix())}alugar paguei ${escapeTelegramHtml(orderId)}</code>`,
-            `❌ <b>Para cancelar:</b> use o botão ou <code>${escapeTelegramHtml(config.getPrefix())}alugar cancelar ${escapeTelegramHtml(orderId)}</code>`
-        ].join("\n");
-    }
+    const details = [
+        `Plano: ${order.planName}`,
+        `Valor: ${formatPrice(order.priceCents)}`,
+        `Prazo: até ${new Date(expiresAt).toLocaleString("pt-BR")}`,
+        ...(ticketUrl ? [`Link de pagamento: ${ticketUrl}`] : []),
+        `Após pagar, use ${config.getPrefix()}alugar paguei ${orderId}.`
+    ];
     if (platform === "whatsapp") {
-        return [
-            `💠 *PIX AUTOMÁTICO · ${orderId}*`,
-            "",
-            `👤 *Solicitante:* ${requesterLabel}`,
-            `📦 *Plano:* ${order.planName}`,
-            `💰 *Valor:* ${formatPrice(order.priceCents)}`,
-            ...(ticketUrl ? [`🧾 *Link de pagamento:* ${ticketUrl}`] : []),
-            "📲 Escaneie o QR Code enviado em seguida ou copie o código Pix da próxima mensagem.",
-            "",
-            `⏳ *Prazo:* até ${new Date(expiresAt).toLocaleString("pt-BR")}`,
-            `✅ *Após pagar:* use o botão ou o comando abaixo`,
-            `\`\`\`${config.getPrefix()}alugar paguei ${orderId}\`\`\``,
-            `❌ *Para cancelar:* use o botão ou o comando abaixo`,
-            `\`\`\`${config.getPrefix()}alugar cancelar ${orderId}\`\`\``
-        ].join("\n");
+        return `📲 *QR CODE PIX · ${orderId}*\n${details.join("\n")}\nEscaneie pelo aplicativo do seu banco.`;
     }
-    return [
-        `💠 **Pix automático · ${orderId}**`,
-        "",
-        `👤 **Solicitante:** ${requesterLabel}`,
-        `📦 **Plano:** ${order.planName}`,
-        `💰 **Valor:** ${formatPrice(order.priceCents)}`,
-        ...(ticketUrl ? [`🧾 **Link de pagamento:** ${ticketUrl}`] : []),
-        "📲 Escaneie o QR Code enviado em seguida ou copie o código Pix da próxima mensagem.",
-        "",
-        `⏳ **Prazo:** até ${new Date(expiresAt).toLocaleString("pt-BR")}`,
-        `✅ **Após pagar:** use o botão ou \`${config.getPrefix()}alugar paguei ${orderId}\``,
-        `❌ **Para cancelar:** use o botão ou \`${config.getPrefix()}alugar cancelar ${orderId}\``
-    ].join("\n");
-}
-
-function getAutomaticPixCodeMessage(platform, order, pixCode) {
-    const orderId = displayId(order.id, "AL");
-    if (platform === "telegram") {
-        return `<b>📋 Pix copia e cola · ${escapeTelegramHtml(orderId)}</b>\n<pre>${escapeTelegramHtml(pixCode)}</pre>`;
+    if (platform === "discord") {
+        return `📲 **QR Code Pix · ${orderId}**\n${details.join("\n")}\nEscaneie pelo aplicativo do seu banco.`;
     }
-    if (platform === "whatsapp") {
-        return `📋 *PIX COPIA E COLA · ${orderId}*\n\n\`\`\`${pixCode}\`\`\``;
-    }
-    return `📋 **Pix copia e cola · ${orderId}**\n\`\`\`\n${pixCode}\n\`\`\``;
-}
-
-function getAutomaticPixQrCaption(platform, order) {
-    const orderId = displayId(order.id, "AL");
-    if (platform === "whatsapp") return `📲 *QR CODE PIX · ${orderId}*\nEscaneie pelo aplicativo do seu banco.`;
-    if (platform === "discord") return `📲 **QR Code Pix · ${orderId}** — escaneie pelo aplicativo do seu banco.`;
-    return `QR Code Pix · ${orderId}. Escaneie pelo aplicativo do seu banco.`;
+    return `QR Code Pix · ${orderId}\n${details.join("\n")}\nEscaneie pelo aplicativo do seu banco.`;
 }
 
 function getDiscordPaymentEmbed(order, { automatic, expiresAt, ticketUrl, isGroup }) {
@@ -1482,17 +1425,16 @@ async function sendAutomaticPix(platform, orderId, actorId) {
                 item.mercadoPagoPaymentId = payment.paymentId;
                 item.mercadoPagoQrCode = payment.qrCode;
                 item.mercadoPagoTicketUrl = payment.ticketUrl;
-                item.mercadoPagoDelivery = { privateSent: false, groupSent: false };
+                item.mercadoPagoDelivery = { privateSent: true, groupSent: false };
                 item.mercadoPagoDeliveryWarning = null;
                 return clone(item);
             });
         }
 
-        const delivery = current.mercadoPagoDelivery || { privateSent: false, groupSent: false };
-        const destinations = [
-            { key: "privateSent", chatId: current.creatorId, threadId: null, isGroup: false },
-            { key: "groupSent", chatId: current.chatId, threadId: current.threadId || null, isGroup: true }
-        ].filter(destination => !delivery[destination.key]);
+        const delivery = current.mercadoPagoDelivery || { privateSent: true, groupSent: false };
+        const destinations = delivery.groupSent
+            ? []
+            : [{ key: "groupSent", chatId: current.chatId, threadId: current.threadId || null, isGroup: true }];
         const qrCodeImage = destinations.length
             ? await QRCode.toBuffer(current.mercadoPagoQrCode, {
                 type: "png",
@@ -1503,51 +1445,16 @@ async function sendAutomaticPix(platform, orderId, actorId) {
             : null;
         const attempts = await Promise.all(destinations.map(async destination => {
             try {
-                await sendPlatformText(
-                    normalized,
-                    destination.chatId,
-                    getAutomaticPixMessage(
-                        normalized,
-                        current,
-                        current.mercadoPagoTicketUrl,
-                        current.paymentExpiresAt,
-                        destination.isGroup
-                    ),
-                    getPaymentActionOptions(
-                        normalized,
-                        current,
-                        destination.isGroup,
-                        normalized === "discord"
-                            ? getDiscordPaymentEmbed(current, {
-                                automatic: true,
-                                expiresAt: current.paymentExpiresAt,
-                                ticketUrl: current.mercadoPagoTicketUrl,
-                                isGroup: destination.isGroup
-                            })
-                            : undefined
-                    ),
-                    destination.threadId
-                );
-                await sendPlatformText(
-                    normalized,
-                    destination.chatId,
-                    getAutomaticPixCodeMessage(
-                        normalized,
-                        current,
-                        current.mercadoPagoQrCode
-                    ),
-                    getPaymentCopyOptions(
-                        normalized,
-                        `Pix copia e cola · ${displayId(current.id, "AL")}`,
-                        current.mercadoPagoQrCode
-                    ),
-                    destination.threadId
-                );
                 await sendPlatformImage(
                     normalized,
                     destination.chatId,
                     qrCodeImage,
-                    getAutomaticPixQrCaption(normalized, current),
+                    getAutomaticPixQrCaption(
+                        normalized,
+                        current,
+                        current.mercadoPagoTicketUrl,
+                        current.paymentExpiresAt
+                    ),
                     destination.threadId
                 );
                 return { ...destination, sent: true };
@@ -1555,7 +1462,7 @@ async function sendAutomaticPix(platform, orderId, actorId) {
                 return { ...destination, sent: false, error };
             }
         }));
-        const updatedDelivery = { ...delivery };
+        const updatedDelivery = { ...delivery, privateSent: true };
         for (const attempt of attempts) {
             if (attempt.sent) updatedDelivery[attempt.key] = true;
         }

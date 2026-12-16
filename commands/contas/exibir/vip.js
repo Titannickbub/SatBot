@@ -1,46 +1,289 @@
 const vipHelper = require("../../../functions/vipHelper");
 const economy = require("../../../functions/economy");
 const communityVip = require("../../../functions/communityVip");
+const globalVipService = require("../../../functions/globalVipService");
+const QRCode = require("qrcode");
 
 function localVipStatus(message, userId) {
     if (!economy.getScope(message)) return "Consulte em um grupo ou servidor para ver o VIP local.";
     const vip = economy.getCommunityVip(message);
     const member = vip?.members[String(userId)];
     if (!economy.isCommunityVipActive(message, userId)) return "Inativo";
-    return member.permanent
-        ? "Permanente"
-        : `Ativo até ${vipHelper.formatDateTimeDetailed(member.expiresAt)}`;
+    if (member?.permanent) return "Permanente";
+    if (member?.expiresAt && new Date(member.expiresAt).getTime() > Date.now()) {
+        return `Ativo até ${vipHelper.formatDateTimeDetailed(member.expiresAt)}`;
+    }
+    return "Ativo via VIPG global";
+}
+function tutorialLines(prefix) {
+    const lines = [
+        "📘 *Tutorial do VIP*",
+        "",
+        "1️⃣ *Status*",
+        `• Consulte seu status: ${prefix}vip`,
+        "",
+        "2️⃣ *VIP local*",
+        "• É um benefício somente deste grupo ou servidor.",
+        "• As ofertas ficam junto dos outros produtos no Mercado Local.",
+        "• Para comprar por SatCoins, use o ID exibido no Mercado Local:",
+        `  ${prefix}vip comprar <id>`,
+        `• Para criar um pedido manual em reais: ${prefix}vip pedido <id>`
+    ];
+    lines.push(
+        "",
+        "⚠️ *Renovação e vencimento*",
+        "• O bot não envia avisos automáticos quando o VIP termina.",
+        "• Acompanhe a expiração e renove por conta própria, assim como os prazos de pagamento.",
+        "• Esquecer de renovar não gera multa ou penalidade; apenas os benefícios VIP definidos em cada lugar deixam de valer."
+    );
+    lines.push(
+        "",
+        "3️⃣ *VIP Global da Conta Central*",
+        "• Vale nas plataformas vinculadas à mesma Conta Central.",
+        `• Consulte os planos: ${prefix}vipg`,
+        `• Contrate por número ou ID: ${prefix}vipg <1|2|3|ID>`,
+        `• Consulte pedidos: ${prefix}vipg status [ID-do-pedido]`
+    );
+    lines.push(
+        "",
+        "4️⃣ *Assinatura/aluguel do bot*",
+        "• É diferente do VIP: libera o uso do bot no grupo ou servidor.",
+        `• Ver planos: ${prefix}alugar`,
+        `• Consultar assinatura ou pedido: ${prefix}alugar status`
+    );
+    return lines;
 }
 
-function offerLines(vip) {
-    const lines = [];
-    if (vip.shopOffers.length) {
-        lines.push("🪙 *Loja VIP local (SatCoins):*");
-        for (const offer of vip.shopOffers) {
-            lines.push(`• #${offer.id} — ${vipHelper.formatDurationText(offer.durationMs)} — ${economy.formatMoney(offer.price)}`);
+function formatGlobalPlan(plan, index) {
+    const duration = plan.permanent
+        ? "Permanente"
+        : vipHelper.formatDurationText(plan.durationMs);
+    return [
+        `• ${index + 1}. ${plan.name} — ${plan.id}`,
+        `  Valor: R$ ${(plan.priceCents / 100).toFixed(2).replace(".", ",")}`,
+        `  Duração: ${duration}`
+    ].join("\n");
+}
+
+function resolveGlobalPlan(plans, selection) {
+    const value = String(selection || "").trim();
+    if (!value) return null;
+    const numeric = Number(value);
+    if (Number.isInteger(numeric) && numeric >= 1 && numeric <= plans.length) {
+        return plans[numeric - 1];
+    }
+    return plans.find(plan => String(plan.id).toLowerCase() === value.toLowerCase()) || null;
+}
+
+function formatGlobalOrder(order) {
+    const status = order.status === "approved"
+        ? "Aprovado"
+        : order.status === "pending"
+            ? "Aguardando o SU enviar a chave Pix"
+        : order.status === "awaiting_payment"
+            ? order.paymentReportedAt ? "Pagamento informado; aguardando confirmação" : "Aguardando pagamento"
+            : order.status === "payment_error"
+                ? "Falha ao gerar o Pix"
+                : order.status === "expired"
+                    ? "Expirado"
+                    : order.status;
+    return [
+        `Pedido ${order.id} — ${order.planName}`,
+        `Status: ${status}`,
+        `Valor: R$ ${(order.priceCents / 100).toFixed(2).replace(".", ",")}`
+    ];
+}
+
+async function executeGlobalVip(message, args) {
+    const centralStore = message.functions?.centralAccounts || global.centralAccounts;
+    const central = centralStore?.findByPlatform?.(message.platform, String(message.userId));
+    if (!central) {
+        return message.reply({ text: "❌ Nenhuma Conta Central foi encontrada para este usuário." });
+    }
+
+    const action = String(args[0] || "planos").toLowerCase();
+    const prefix = message.prefix || "!";
+    if (action === "email") {
+        const email = String(args.slice(1).join(" ") || "").trim();
+        if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+            return message.reply({ text: `❌ Uso: ${prefix}vip global email <seu-email>` });
+        }
+        if (typeof centralStore.setEmail !== "function") {
+            return message.reply({ text: "❌ Não foi possível salvar o e-mail agora." });
+        }
+        await centralStore.setEmail(central.id, email);
+        return message.reply({ text: "✅ E-mail salvo na Conta Central para pagamentos automáticos do VIP Global." });
+    }
+
+    let data;
+    try {
+        data = globalVipService.getUserData(central.id);
+    } catch (error) {
+        return message.reply({ text: `❌ ${error.message || "Não foi possível consultar o VIP Global."}` });
+    }
+    if (action === "planos" || action === "lista") {
+        const lines = [
+            "👑 *VIP Global da Conta Central*",
+            `Status: ${data.vipStatus.permanent ? "Permanente" : data.vipStatus.active ? data.vipStatus.remainingText : "Inativo"}`,
+            "",
+            "Planos disponíveis:"
+        ];
+        lines.push(...(data.plans.length
+            ? data.plans.flatMap((plan, index) =>
+                index === 0 ? [formatGlobalPlan(plan, index)] : ["", formatGlobalPlan(plan, index)]
+            )
+            : ["Nenhum plano disponível no momento."]));
+        lines.push(
+            "",
+            `Contratar: ${prefix}vipg comprar <1|2|3|ID>`,
+            `Atalho: ${prefix}vipg <1|2|3|ID>`,
+            `Status: ${prefix}vipg status [ID-do-pedido]`,
+            `Informar pagamento manual: ${prefix}vipg paguei <ID-do-pedido>`,
+            `Salvar e-mail automático: ${prefix}vipg email <seu-email>`
+        );
+        return message.reply({ text: lines.join("\n") });
+    }
+
+    if (action === "comprar" || action === "contratar") {
+        const planSelection = String(args[1] || "").trim();
+        if (!planSelection) {
+            return message.reply({ text: `❌ Uso: ${prefix}vipg comprar <1|2|3|ID>` });
+        }
+        const plan = resolveGlobalPlan(data.plans, planSelection);
+        if (!plan) return message.reply({ text: "❌ Plano VIP Global não encontrado." });
+        const email = String(args.slice(2).join(" ") || "").trim();
+        try {
+            const order = await globalVipService.createOrder({
+                centralId: central.id,
+                planId: plan.id,
+                email
+            });
+            const lines = [
+                `✅ Pedido VIP Global ${order.id} criado.`,
+                `Plano: ${order.planName}`,
+                `Valor: R$ ${(order.priceCents / 100).toFixed(2).replace(".", ",")}`
+            ];
+            if (order.paymentProvider === "manual") {
+                lines.push(
+                    "Aguarde o SU enviar a chave Pix pelo painel.",
+                    `Consulte o andamento: ${prefix}vipg status ${order.id}`
+                );
+            } else if (order.qrCode) {
+                const caption = [
+                    `💠 Pix automático · ${order.id}`,
+                    `Plano: ${order.planName}`,
+                    `Valor: R$ ${(order.priceCents / 100).toFixed(2).replace(".", ",")}`,
+                    ...(order.ticketUrl ? [`Link de pagamento: ${order.ticketUrl}`] : []),
+                    `Após pagar: ${prefix}vipg paguei ${order.id}`
+                ].join("\n");
+                if (typeof message.replyImg === "function") {
+                    const image = await QRCode.toBuffer(order.qrCode, {
+                        type: "png",
+                        width: 512,
+                        margin: 2,
+                        errorCorrectionLevel: "M"
+                    });
+                    return message.replyImg({
+                        image,
+                        caption,
+                        fileName: `vip-global-${order.id}.png`
+                    });
+                }
+                lines.push(caption);
+            } else {
+                lines.push("O Pix está sendo gerado. Consulte novamente com:");
+                lines.push(`${prefix}vipg status ${order.id}`);
+            }
+            return message.reply({ text: lines.filter(Boolean).join("\n") });
+        } catch (error) {
+            const reason = String(error?.message || "");
+            if (/e-mail/i.test(reason)) {
+                return message.reply({
+                    text: `❌ ${reason}\nCadastre com:\n${prefix}vip global email <seu-email>`
+                });
+            }
+            return message.reply({ text: `❌ ${reason || "Não foi possível criar o pedido."}` });
         }
     }
-    if (vip.manualOffers.length) {
-        lines.push("🧾 *Pedidos VIP locais:*");
-        for (const offer of vip.manualOffers) {
-            lines.push(`• #${offer.id} — ${vipHelper.formatDurationText(offer.durationMs)} — R$ ${(offer.priceCents / 100).toFixed(2).replace(".", ",")}`);
+
+    if (action === "status") {
+        const orderId = String(args[1] || "").trim();
+        const order = orderId
+            ? data.orders.find(item => item.id === orderId)
+            : data.orders[0];
+        if (!order) {
+            return message.reply({ text: "❌ Pedido VIP Global não encontrado." });
+        }
+        return message.reply({ text: formatGlobalOrder(order).join("\n") });
+    }
+
+    if (action === "paguei" || action === "informarpagamento") {
+        const orderId = String(args[1] || data.orders.find(order =>
+            order.paymentProvider === "manual" && order.status === "awaiting_payment"
+        )?.id || "").trim();
+        if (!orderId) {
+            return message.reply({ text: `❌ Uso: ${prefix}vipg paguei [ID-do-pedido]` });
+        }
+        try {
+            globalVipService.reportPayment(central.id, orderId);
+            return message.reply({ text: `✅ Pagamento do pedido ${orderId} informado. Aguarde a confirmação da equipe.` });
+        } catch (error) {
+            return message.reply({ text: `❌ ${error.message || "Não foi possível informar o pagamento."}` });
         }
     }
-    return lines;
+
+    if (action === "retry" || action === "reenviar") {
+        const orderId = String(args[1] || "").trim();
+        if (!orderId) {
+            return message.reply({ text: `❌ Uso: ${prefix}vip global retry <ID-do-pedido>` });
+        }
+        try {
+            const order = await globalVipService.retryPayment(central.id, orderId);
+            return message.reply({
+                text: order.qrCode
+                    ? `Pix copia e cola: ${order.qrCode}${order.ticketUrl ? `\nLink: ${order.ticketUrl}` : ""}`
+                    : `Pedido ${order.id} atualizado. Consulte o status novamente.`
+            });
+        } catch (error) {
+            return message.reply({ text: `❌ ${error.message || "Não foi possível gerar outro Pix."}` });
+        }
+    }
+
+    if (action && resolveGlobalPlan(data.plans, action)) {
+        return executeGlobalVip(message, ["comprar", action]);
+    }
+
+    return message.reply({
+        text: `❌ Ação inválida. Use ${prefix}vipg, comprar, status, paguei, retry ou email.`
+    });
 }
 
 module.exports = {
     name: "vip",
-    aliases: ["premium"],
+    aliases: ["premium", "vipg"],
     category: "contas/exibir",
     description: `Consulta o VIP local deste grupo e o VIPG global da Conta Central.
 
-Use {prefix}vip comprar <oferta> para comprar com SatCoins ou {prefix}vip pedido <oferta> para criar um pedido manual.`,
-    usage: "{prefix}vip [comprar|pedido] <id da oferta>",
+Use {prefix}vip ajuda para abrir o tutorial.
+Use {prefix}vipg para consultar os planos VIPG ou {prefix}vipg <1|2|3|ID> para contratar.
+Use {prefix}vip comprar <oferta> para comprar VIP local com SatCoins.
+
+O bot não envia avisos automáticos quando o VIP termina. Acompanhe a expiração e renove por conta própria, assim como os prazos de pagamento. Esquecer de renovar não gera multa ou penalidade; apenas os benefícios VIP definidos em cada lugar deixam de valer.`,
+    usage: "{prefix}vip [ajuda|planos|comprar|pedido] [ação|id]",
 
     async execute(message) {
         const args = String(message.text || "").trim().split(/\s+/).slice(1);
         const action = String(args[0] || "").toLowerCase();
+        if (message.command === "vipg" || action === "global") {
+            const globalArgs = message.command === "vipg" ? args : args.slice(1);
+            return executeGlobalVip(message, globalArgs);
+        }
+        if (["planos", "lista"].includes(action)) {
+            return executeGlobalVip(message, ["planos"]);
+        }
+        if (["ajuda", "help", "tutorial"].includes(action)) {
+            return message.reply({ text: tutorialLines(message.prefix || "!").join("\n") });
+        }
         const local = economy.getCommunityVip(message);
 
         if (action === "comprar") {
@@ -96,15 +339,7 @@ Use {prefix}vip comprar <oferta> para comprar com SatCoins ou {prefix}vip pedido
         if (central && globalStatus.expiresAt) {
             lines.push(`Expiração VIPG: ${vipHelper.formatDateTimeDetailed(globalStatus.expiresAt)}`);
         }
-        if (local) lines.push("", ...offerLines(local));
-        if (economy.getScope(message)) {
-            const ownOrders = (economy.getCommunityVipOrders(message, "pending") || [])
-                .filter(order => String(order.userId) === String(message.userId));
-            if (ownOrders.length) {
-                lines.push("", `🕒 Pedidos pendentes: ${ownOrders.map(order => `#${order.id}`).join(", ")}`);
-            }
-        }
-        lines.push("", `Use ${message.prefix || "!"}vip comprar <id> ou ${message.prefix || "!"}vip pedido <id> para escolher uma oferta.`);
+        lines.push("", `Use ${message.prefix || "!"}vip ajuda para ver o tutorial e os comandos.`);
         return message.reply({ text: lines.join("\n") });
     }
 };

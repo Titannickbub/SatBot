@@ -1,11 +1,10 @@
 const fs = require('fs').promises;
 const path = require('path');
 const crypto = require('crypto');
-
 class CentralAccountsStore {
   constructor() {
     this.filePath = null;
-    this.data = { centralAccounts: {}, mergeCodes: {} };
+    this.data = { centralAccounts: {}, mergeCodes: {}, centralAccountAliases: {} };
     this.dirty = false;
     this.saving = false;
     this.credentialSetupInFlight = new Set();
@@ -20,11 +19,29 @@ class CentralAccountsStore {
       this.data = JSON.parse(txt || '{}');
       if (!this.data.centralAccounts) this.data.centralAccounts = {};
       if (!this.data.mergeCodes) this.data.mergeCodes = {};
+      if (!this.data.centralAccountAliases || typeof this.data.centralAccountAliases !== 'object') {
+        this.data.centralAccountAliases = {};
+      }
     } catch (err) {
       if (err.code !== 'ENOENT') throw err;
-      this.data = { centralAccounts: {}, mergeCodes: {} };
+      this.data = { centralAccounts: {}, mergeCodes: {}, centralAccountAliases: {} };
       await this._ensureDirForFile();
       await this._atomicWrite(JSON.stringify(this.data, null, 2));
+    }
+    let removedLegacyData = false;
+    for (const central of Object.values(this.data.centralAccounts)) {
+      if (central && Object.prototype.hasOwnProperty.call(central, 'rpg')) {
+        delete central.rpg;
+        removedLegacyData = true;
+      }
+      if (central && Object.prototype.hasOwnProperty.call(central, 'nofap')) {
+        delete central.nofap;
+        removedLegacyData = true;
+      }
+    }
+    if (removedLegacyData) {
+      this._markDirty();
+      await this.saveNow();
     }
     return this;
   }
@@ -73,6 +90,7 @@ class CentralAccountsStore {
   stopCleanup() { if (!this._cleanupHandle) return; clearInterval(this._cleanupHandle); this._cleanupHandle = null; }
 
   _markDirty() { this.dirty = true; }
+  markDirty() { this._markDirty(); }
 
   async _persistSensitiveUpdate() {
     while (this.saving) {
@@ -82,7 +100,20 @@ class CentralAccountsStore {
     await this.saveNow();
   }
 
-  getCentralById(id) { return this.data.centralAccounts[id] || null; }
+  getCentralById(id) {
+    const centralId = String(id || '');
+    const direct = this.data.centralAccounts[centralId];
+    if (direct) return direct;
+    const currentId = this.data.centralAccountAliases?.[centralId];
+    return currentId ? this.data.centralAccounts[currentId] || null : null;
+  }
+
+  getCentralIdAliases(id) {
+    const centralId = String(id || '');
+    return Object.entries(this.data.centralAccountAliases || {})
+      .filter(([, currentId]) => currentId === centralId)
+      .map(([alias]) => alias);
+  }
 
   getAllCentralAccounts() { return Object.values(this.data.centralAccounts || {}); }
 
@@ -123,6 +154,26 @@ class CentralAccountsStore {
     this._markDirty();
     await this._persistSensitiveUpdate();
     return removedAccount;
+  }
+
+  cachePlatformGroups(centralId, platform, groups) {
+    const central = this.getCentralById(centralId);
+    if (!central) throw new Error('central not found');
+    if (!Array.isArray(groups)) throw new TypeError('platform groups must be an array');
+
+    const platformAccount = (central.platformAccounts || []).find(account => account.platform === platform);
+    if (!platformAccount) throw new Error('platform not linked');
+
+    platformAccount.cachedGroups = groups
+      .filter(group => group && typeof group.id === 'string' && group.id)
+      .map(group => ({
+        id: group.id,
+        name: typeof group.name === 'string' && group.name ? group.name : group.id,
+        type: group.type === 'server' ? 'server' : 'group'
+      }));
+    platformAccount.cachedGroupsAt = this._nowISO();
+    this._markDirty();
+    return platformAccount.cachedGroups;
   }
 
   async updateCentralName(centralId, name) {
@@ -459,8 +510,28 @@ class CentralAccountsStore {
       if (targetPlatforms.includes(platform)) throw new Error('conflict-platform-' + platform);
     }
 
+    const vipHelper = require('./vipHelper');
+    const sourceVip = vipHelper.getVipStatus(source.id);
+    const targetVip = vipHelper.getVipStatus(target.id);
+    if (sourceVip.permanent && !targetVip.permanent) {
+      vipHelper.setPermanentVip(target.id);
+    } else if (sourceVip.active && !targetVip.permanent) {
+      vipHelper.addVipDuration(target.id, sourceVip.remainingMs);
+    }
+
+    target.vipGlobalPurchaseOrderIds = [...new Set([
+      ...(Array.isArray(target.vipGlobalPurchaseOrderIds) ? target.vipGlobalPurchaseOrderIds : []),
+      ...(Array.isArray(source.vipGlobalPurchaseOrderIds) ? source.vipGlobalPurchaseOrderIds : [])
+    ])];
+    delete target.rpg;
     target.platformAccounts = [...(target.platformAccounts || []), ...(source.platformAccounts || [])];
     target.lastActivityAt = this._nowISO();
+    const aliases = this.data.centralAccountAliases || (this.data.centralAccountAliases = {});
+    for (const [alias, currentId] of Object.entries(aliases)) {
+      if (currentId === source.id) aliases[alias] = target.id;
+    }
+    aliases[source.id] = target.id;
+    delete aliases[target.id];
     delete this.data.centralAccounts[source.id];
     delete this.data.mergeCodes[code];
     for (const [pendingCode, pendingEntry] of Object.entries(this.data.mergeCodes)) {
@@ -482,35 +553,12 @@ class CentralAccountsStore {
 
   async cleanupMergeCodes() { const now = Date.now(); let removed = 0; for (const [code, entry] of Object.entries(this.data.mergeCodes)) { if (new Date(entry.expiresAt).getTime() < now) { delete this.data.mergeCodes[code]; removed++; } } if (removed) this._markDirty(); return removed; }
 
-  getNofap(centralId) {
-    const central = this.getCentralById(centralId);
-    return central?.nofap || null;
-  }
-
-  async setNofap(centralId, nofapData) {
-    const central = this.getCentralById(centralId);
-    if (!central) throw new Error('central not found');
-    central.nofap = { ...(central.nofap || {}), ...(nofapData || {}) };
-    central.lastActivityAt = this._nowISO();
-    this._markDirty();
-    return central.nofap;
-  }
-
   async setLastInteraction(centralId, timestamp = null) {
     const central = this.getCentralById(centralId);
     if (!central) return null;
     const iso = timestamp ? new Date(timestamp).toISOString() : this._nowISO();
     central.lastInteractionAt = iso;
     central.lastActivityAt = iso;
-    this._markDirty();
-    return central;
-  }
-
-  async resetNofap(centralId) {
-    const central = this.getCentralById(centralId);
-    if (!central) throw new Error('central not found');
-    central.nofap = null;
-    central.lastActivityAt = this._nowISO();
     this._markDirty();
     return central;
   }

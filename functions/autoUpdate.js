@@ -56,15 +56,25 @@ function isEnabled() {
     return config.getAutoUpdateEnabled();
 }
 
-function runUpdater() {
-    const script = process.platform === "win32" ? "update.bat" : "update.sh";
+function runUpdater(channel = "main") {
+    const scripts = {
+        main: process.platform === "win32" ? "update.bat" : "update.sh",
+        beta: process.platform === "win32" ? "update_beta.bat" : "update_beta.sh"
+    };
+    const script = scripts[channel];
+    if (!script) throw new Error(`canal de atualização inválido: ${channel}`);
     const scriptPath = path.join(rootDir, script);
     if (!fs.existsSync(scriptPath)) throw new Error(`${script} não encontrado`);
-    const command = process.platform === "win32" ? scriptPath : "bash";
-    const args = process.platform === "win32" ? [] : [scriptPath];
+    const command = process.platform === "win32" ? (process.env.ComSpec || "cmd.exe") : "bash";
+    const args = process.platform === "win32"
+        ? ["/d", "/s", "/c", `call "${scriptPath}"`]
+        : [scriptPath];
     const result = spawnSync(command, args, { cwd: rootDir, stdio: "inherit" });
     if (result.error) throw result.error;
-    if (result.status !== 0) throw new Error(`atualizador terminou com código ${result.status}`);
+    if (result.status !== 0) {
+        const status = result.status === null ? `sinal ${result.signal || "desconhecido"}` : `código ${result.status}`;
+        throw new Error(`atualizador terminou com ${status}`);
+    }
 }
 
 async function checkAndUpdate() {
@@ -111,4 +121,4 @@ async function getVersionStatus(local = readLocalPackage()) {
     return { comparison, localVersion: local.version, remoteVersion: remote.version };
 }
 
-module.exports = { checkAndUpdate, getVersionStatus, isEnabled, readLocalPackage };
+module.exports = { checkAndUpdate, getVersionStatus, isEnabled, readLocalPackage, runUpdater };

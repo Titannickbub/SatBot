@@ -82,7 +82,7 @@ O bot extrai o áudio na melhor qualidade disponível e envia o arquivo diretame
             let targetUrl = input;
             let videoInfo = null;
 
-            const isYouTube = /youtube\.com|youtu\.be/i.test(input);
+            const isYouTube = detected?.platform === "youtube";
             const shouldSearch = !isUrl || isYouTube;
 
             if (shouldSearch) {

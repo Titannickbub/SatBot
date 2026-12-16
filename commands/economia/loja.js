@@ -12,7 +12,9 @@ const ITEM_EMOJIS = {
     transfer: "💸",
     robbery: "🥷",
     all: "🔄",
-    shield: "🛡️"
+    shield: "🛡️",
+    monocromo: "🎟️",
+    rpg_battle: "⚔️"
 };
 
 const RARITY_LABELS = {
@@ -27,12 +29,12 @@ module.exports = {
     name: "loja",
     aliases: ["shop", "store"],
     category: "economia/loja",
-    description: `🛒 Exibe o catálogo de itens e resets disponíveis para compra com satcoins na economia local.
+    description: `🛒 Exibe o catálogo de itens, resets e Monocromos disponíveis para compra com SatCoins na economia local.
 
 📝 1. Consulte os itens disponíveis e seus preços:
 {prefix}loja
 
-O bot lista todos os resets (trabalho, pesca, mineração, roubo, cassino) e itens de proteção como o Escudo Anti-Roubo.
+O bot lista resets de atividades e batalhas RPG, além de itens de proteção como o Escudo Anti-Roubo.
 
 🛍️ Para comprar qualquer item listado, utilize o comando {prefix}comprar <número|nome>.`,
     usage: "{prefix}loja",
@@ -43,14 +45,19 @@ O bot lista todos os resets (trabalho, pesca, mineração, roubo, cassino) e ite
         }
 
         const items = economy.getStoreItems();
-        const itemLines = items.map(item =>
-            `${ITEM_EMOJIS[item.key] || "🔹"} ${item.position}. ${item.name} — ${economy.formatMoney(item.price)} · ${RARITY_LABELS[item.rarity] || "Item"}`
-        );
+        const itemLines = items.flatMap((item, index) => [
+            `${ITEM_EMOJIS[item.key] || "🔹"} ${item.position}. ${item.name}`,
+            `Preço: ${economy.formatMoney(item.price)}`,
+            `Raridade: ${RARITY_LABELS[item.rarity] || "Item"}`,
+            ...(index < items.length - 1 ? [""] : [])
+        ]);
         const prefix = message.prefix || "!";
         const purchaseInstructions = [
             "⏳ Resets só podem ser comprados quando o limite correspondente acabar.",
+            "⚔️ O reset de batalha libera mais 5 recompensas e pode ser comprado novamente após esgotá-las. Bônus não acumulam para o dia seguinte.",
             "🔄 O reset todos exige que trabalho, pesca, mineração e roubo estejam no limite.",
             "🛡️ O escudo exige saldo mínimo de 500,00💷 e só pode ser comprado sem outro escudo ativo.",
+            `🎟️ Compre Monocromos em qualquer quantidade: ${prefix}comprar monocromos <quantidade>. Comprando 10 ou mais, ganhe 10% de desconto.`,
             `🎨 Cosméticos de perfil: consulte fundos, outlines, círculos e efeitos com ${prefix}cosmeticos.`
         ];
 
@@ -62,7 +69,7 @@ O bot lista todos os resets (trabalho, pesca, mineração, roubo, cassino) e ite
                     description: [
                         "Use satcoins para comprar resets e itens nesta comunidade.",
                         "",
-                        ...itemLines.map(line => `**${line}**`)
+                        ...itemLines.map(line => line ? `**${line}**` : "")
                     ].join("\n"),
                     fields: [
                         {
@@ -89,7 +96,9 @@ O bot lista todos os resets (trabalho, pesca, mineração, roubo, cassino) e ite
             "━━━━━━━━━━━━━━━━━━━━━━",
             "",
             message.platform === "telegram" ? "✨ <b>Itens disponíveis</b>" : "*✨ Itens disponíveis*",
-            ...itemLines.map(line => message.platform === "telegram" ? escapeHtml(line) : `*${escapeMarkdown(line)}*`),
+            ...itemLines.map(line => line
+                ? message.platform === "telegram" ? escapeHtml(line) : `*${escapeMarkdown(line)}*`
+                : ""),
             "",
             message.platform === "telegram" ? "🧾 <b>COMO COMPRAR</b>" : "*🧾 COMO COMPRAR*",
             message.platform === "telegram"
@@ -103,7 +112,9 @@ O bot lista todos os resets (trabalho, pesca, mineração, roubo, cassino) e ite
                 : `🏷️ Nome: \`${escapeMarkdown(prefix)}comprar resetar trabalho\``,
             "",
             message.platform === "telegram" ? "📌 <b>REGRAS</b>" : "*📌 REGRAS*",
-            ...purchaseInstructions
+            ...purchaseInstructions.map(line =>
+                message.platform === "telegram" ? escapeHtml(line) : line
+            )
         ];
 
         return message.reply({

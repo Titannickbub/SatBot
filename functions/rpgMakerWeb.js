@@ -1,13 +1,27 @@
+const rpgMaker = require("./rpgMaker");
+
 function renderPage(platform) {
     const safePlatform = JSON.stringify(platform);
+    const rarityOptions = rpgMaker.CHARACTER_RARITIES
+        .map(rarity => `<option value="${rarity}">${rpgMaker.RARITY_LABELS[rarity]}</option>`)
+        .join("");
+    const sexOptions = rpgMaker.CHARACTER_SEXES
+        .map(sex => `<option value="${sex}">${rpgMaker.SEX_LABELS[sex]}</option>`)
+        .join("");
     const characterForm = (id, edit = false) => `
       <form id="${id}" class="character-form">
         ${edit ? '<label>Personagem<select name="id" data-window-target="characters" required><option value="">Selecione um personagem</option></select></label>' : ""}
-        <div class="grid"><label>Nome<input name="nome" maxlength="80" required></label><label>Imagem (opcional na edição; PNG, JPEG, GIF ou WebP, até 8 MB)<input name="imagem" type="file" accept="image/png,image/jpeg,image/gif,image/webp" ${edit ? "" : "required"}></label></div>
+        <div class="grid"><label>Nome<input name="nome" maxlength="80" required></label><label>Base/obra de origem<input name="base" maxlength="80" placeholder="Ex.: Naruto, REZERO" required></label></div>
+        <label>Sexo<select name="sexo" required><option value="">Selecione</option>${sexOptions}</select></label>
+        <label>Imagem (opcional na edição; PNG, JPEG, GIF ou WebP, até 8 MB)<input name="imagem" type="file" accept="image/png,image/jpeg,image/gif,image/webp" ${edit ? "" : "required"}></label>
+        <label>Raridade<select name="raridade" required>${rarityOptions}</select><span class="hint">Personagens comuns podem ser escolhidos como personagem inicial gratuito.</span></label>
         <div class="grid"><label>HP inicial<input name="hp" type="number" min="1" step="1" required></label><label>Mana inicial<input name="mana" type="number" min="0" step="1" required></label></div>
         <div class="grid"><label>Stamina inicial<input name="stamina" type="number" min="0" step="1" required></label><label>Agilidade inicial<input name="agilidade" type="number" min="0" step="1" required></label></div>
         <div class="grid"><label>Fraquezas<select name="fraquezas" multiple required></select></label><label>Afinidades (opcional)<select name="afinidades" multiple></select></label></div>
+        <label>Efeitos de presença<select name="efeitosPresenca" multiple></select><span class="hint">Afetam os adversários no fim da rodada enquanto este personagem estiver vivo; o mesmo efeito não acumula. Use Ctrl/Cmd para selecionar.</span></label>
         <label class="check"><input name="clonador" type="checkbox"> Pode clonar golpes (ganha Clone Travado, que não pode ser esquecido)</label>
+        <div class="grid"><label class="check"><input name="respawn" type="checkbox"> Respawn habilitado</label><label>Nível mínimo para respawn<input name="respawnNivel" type="number" min="1" step="1"></label></div>
+        <label>Nome do respawn no catálogo<input name="respawnNome" maxlength="40" value="Respawn"><span class="hint">Será exibido entre os golpes no nível configurado.</span></label>
         <label>Golpes permanentes<select name="golpes" multiple></select><span class="hint">Obrigatório para personagens que não clonam. O limite total inclui golpes permanentes e clonados.</span></label>
         <div class="grid"><label>Limite total de golpes<input name="limite" type="number" min="0" step="1" required></label><label class="check"><input name="ilimitado" type="checkbox"> Sem limite de golpes</label></div>
         <button class="primary" type="submit">${edit ? "Salvar alterações" : "Criar personagem"}</button>
@@ -64,13 +78,13 @@ function renderPage(platform) {
     <div class="action-pane" data-action-pane="attributes:create">
       <div class="columns">
         <form id="attributeCreateForm"><h2>Novo atributo</h2><label>Nome<input name="nome" maxlength="40" required placeholder="Ex.: Fogo"></label><button class="primary" type="submit">Criar atributo</button></form>
-        <form id="effectCreateForm"><h2>Novo efeito</h2><label>Nome<input name="nome" maxlength="40" required placeholder="Ex.: Congelado"></label><button type="submit">Criar efeito</button></form>
+        <form id="effectCreateForm"><h2>Novo efeito</h2><label>Nome<input name="nome" maxlength="40" required placeholder="Ex.: Congelado"></label><label>Tipo de afinidade<select name="afinidadeId"></select></label><label>Dano passivo por rodada<input name="danoPassivoPorRodada" type="number" min="0" step="1" value="0" required></label><button type="submit">Criar efeito</button></form>
       </div>
     </div>
     <div class="action-pane" data-action-pane="attributes:edit" hidden>
       <div class="columns">
         <form id="attributeEditForm"><h2>Editar atributo</h2><label>Atributo<select name="id" data-window-target="attributes" required><option value="">Selecione um atributo</option></select></label><label>Novo nome<input name="nome" maxlength="40" required></label><button class="primary" type="submit">Salvar atributo</button></form>
-        <form id="effectEditForm"><h2>Editar efeito</h2><label>Efeito<select name="id" data-window-target="attributes" required><option value="">Selecione um efeito</option></select></label><label>Novo nome<input name="nome" maxlength="40" required></label><button type="submit">Salvar efeito</button></form>
+        <form id="effectEditForm"><h2>Editar efeito</h2><label>Efeito<select name="id" data-window-target="attributes" required><option value="">Selecione um efeito</option></select></label><label>Novo nome<input name="nome" maxlength="40" required></label><label>Tipo de afinidade<select name="afinidadeId"></select></label><label>Dano passivo por rodada<input name="danoPassivoPorRodada" type="number" min="0" step="1" required></label><button type="submit">Salvar efeito</button></form>
       </div>
     </div>
     <div class="action-pane" data-action-pane="attributes:list" hidden>
@@ -89,7 +103,11 @@ function renderPage(platform) {
       <div class="grid"><label>Nome<input name="nome" maxlength="60" required></label><label>Dano base<input name="dano" type="number" min="0" step="1" required></label></div>
       <div class="grid"><label>Custo de mana<input name="mana" type="number" min="0" step="1" value="0" required></label><label>Custo de stamina<input name="stamina" type="number" min="0" step="1" value="0" required></label></div>
       <div class="grid"><label>Custo de HP<input name="hp" type="number" min="0" step="1" value="0" required></label><label>Nível de desbloqueio<input name="nivel" type="number" min="0" step="1" value="1" required></label></div>
+      <label>Personagem secundário obrigatório<select name="personagemSecundario"></select><span class="hint">Deixe vazio para um golpe normal.</span></label>
+      <div class="grid"><label>Custo de mana do secundário<input name="secundarioMana" type="number" min="0" step="1" value="0" required></label><label>Custo de stamina do secundário<input name="secundarioStamina" type="number" min="0" step="1" value="0" required></label></div>
+      <label>Custo de HP do secundário<input name="secundarioHp" type="number" min="0" step="1" value="0" required></label>
       <label>Tipo do golpe<select name="tipo"></select></label>
+      <label>Ação do golpe<select name="tipoAcao"><option value="ataque">Ataque</option><option value="cura">Cura</option></select></label>
       <label>Frases (uma por linha; placeholders: {personagem}, {alvo})<textarea name="frases" required></textarea></label>
       <label>Efeitos<select name="efeitos" multiple></select><span class="hint">Use Ctrl/Cmd para selecionar mais de um. Pode deixar vazio.</span></label>
       <button class="primary" type="submit">Criar golpe</button>
@@ -99,7 +117,11 @@ function renderPage(platform) {
       <div class="grid"><label>Nome<input name="nome" maxlength="60" required></label><label>Dano base<input name="dano" type="number" min="0" step="1" required></label></div>
       <div class="grid"><label>Custo de mana<input name="mana" type="number" min="0" step="1" required></label><label>Custo de stamina<input name="stamina" type="number" min="0" step="1" required></label></div>
       <div class="grid"><label>Custo de HP<input name="hp" type="number" min="0" step="1" required></label><label>Nível de desbloqueio<input name="nivel" type="number" min="0" step="1" required></label></div>
+      <label>Personagem secundário obrigatório<select name="personagemSecundario"></select><span class="hint">Deixe vazio para um golpe normal.</span></label>
+      <div class="grid"><label>Custo de mana do secundário<input name="secundarioMana" type="number" min="0" step="1" required></label><label>Custo de stamina do secundário<input name="secundarioStamina" type="number" min="0" step="1" required></label></div>
+      <label>Custo de HP do secundário<input name="secundarioHp" type="number" min="0" step="1" required></label>
       <label>Tipo do golpe<select name="tipo"></select></label>
+      <label>Ação do golpe<select name="tipoAcao"><option value="ataque">Ataque</option><option value="cura">Cura</option></select></label>
       <label>Frases (uma por linha; placeholders: {personagem}, {alvo})<textarea name="frases" required></textarea></label>
       <label>Efeitos<select name="efeitos" multiple></select><span class="hint">Use Ctrl/Cmd para selecionar mais de um.</span></label>
       <button class="primary" type="submit">Salvar alterações</button>
@@ -193,14 +215,35 @@ function fillMoveForm(form,item){
   form.elements.stamina.value=item.custo.stamina;
   form.elements.hp.value=item.custo.hp;
   form.elements.nivel.value=item.nivelDesbloqueio;
+  form.elements.personagemSecundario.value=item.personagemSecundarioId===null||item.personagemSecundarioId===undefined?"":String(item.personagemSecundarioId);
+  form.elements.secundarioMana.value=item.custoSecundario?.mana||0;
+  form.elements.secundarioStamina.value=item.custoSecundario?.stamina||0;
+  form.elements.secundarioHp.value=item.custoSecundario?.hp||0;
   form.elements.tipo.value=item.tipoFraquezaId===null?"":String(item.tipoFraquezaId);
+  form.elements.tipoAcao.value=item.tipoAcao==="cura"?"cura":"ataque";
+  form.elements.frases.value=item.frases.join("\\n");
   setSelected(form.elements.efeitos,item.efeitos);
+}
+function fillEffectForm(form,item){
+  form.elements.nome.value=item.nome;
+  form.elements.afinidadeId.value=item.afinidadeId===null?"":String(item.afinidadeId);
+  form.elements.danoPassivoPorRodada.value=item.danoPassivoPorRodada;
+}
+function effectPayload(form){
+  return {
+    nome:form.elements.nome.value,
+    afinidadeId:form.elements.afinidadeId.value===""?null:Number(form.elements.afinidadeId.value),
+    danoPassivoPorRodada:Number(form.elements.danoPassivoPorRodada.value)
+  };
 }
 function movePayload(form){
   return {
     nome:form.elements.nome.value,dano:Number(form.elements.dano.value),
     custo:{mana:Number(form.elements.mana.value),stamina:Number(form.elements.stamina.value),hp:Number(form.elements.hp.value)},
+    personagemSecundarioId:form.elements.personagemSecundario.value=== ""?null:Number(form.elements.personagemSecundario.value),
+    custoSecundario:{mana:Number(form.elements.secundarioMana.value),stamina:Number(form.elements.secundarioStamina.value),hp:Number(form.elements.secundarioHp.value)},
     tipoFraquezaId:form.elements.tipo.value===""?null:Number(form.elements.tipo.value),
+    tipoAcao:form.elements.tipoAcao.value,
     nivelDesbloqueio:Number(form.elements.nivel.value),
     frases:String(form.elements.frases.value).split(/\\r?\\n/).map(line=>line.trim()).filter(Boolean),
     efeitos:selectedValues(form.elements.efeitos)
@@ -208,13 +251,20 @@ function movePayload(form){
 }
 function fillCharacterForm(form,item){
   form.elements.nome.value=item.nome;
+  form.elements.base.value=item.base;
+  form.elements.sexo.value=item.sexo;
+  form.elements.raridade.value=item.raridade;
   form.elements.hp.value=item.hp;
   form.elements.mana.value=item.mana;
   form.elements.stamina.value=item.stamina;
   form.elements.agilidade.value=item.agilidade;
   setSelected(form.elements.fraquezas,item.fraquezas);
   setSelected(form.elements.afinidades,item.afinidades||[]);
+  setSelected(form.elements.efeitosPresenca,item.efeitosPresenca||[]);
   form.elements.clonador.checked=item.podeClonarGolpes;
+  form.elements.respawn.checked=item.respawnLevel!==null;
+  form.elements.respawnNivel.value=item.respawnLevel===null?"":item.respawnLevel;
+  form.elements.respawnNome.value=item.respawnName||"Respawn";
   setSelected(form.elements.golpes,item.golpesPermanentes||[]);
   form.elements.ilimitado.checked=item.limiteGolpesAprendidos===null;
   form.elements.limite.value=item.limiteGolpesAprendidos===null?"":item.limiteGolpesAprendidos;
@@ -223,6 +273,10 @@ function fillCharacterForm(form,item){
 function syncCharacterOptions(form){
   form.elements.golpes.disabled=form.elements.clonador.checked;
   form.elements.limite.disabled=form.elements.ilimitado.checked;
+  form.elements.respawnNivel.disabled=!form.elements.respawn.checked;
+  form.elements.respawnNivel.required=form.elements.respawn.checked;
+  form.elements.respawnNome.disabled=!form.elements.respawn.checked;
+  form.elements.respawnNome.required=form.elements.respawn.checked;
 }
 async function load(){
   const result=await api("GET");catalog=result.catalog;
@@ -231,36 +285,55 @@ async function load(){
     const pill=document.createElement("span");pill.className="pill";pill.textContent=label+": "+count;summary.append(pill);
   });
   document.querySelectorAll('select[name="tipo"]').forEach(select=>setOptions(select,catalog.fraquezas,"Sem tipo"));
+  document.querySelectorAll('select[name="afinidadeId"]').forEach(select=>setOptions(select,catalog.fraquezas,"Sem tipo"));
   document.querySelectorAll('select[name="efeitos"]').forEach(select=>setOptions(select,catalog.efeitos));
+  document.querySelectorAll('select[name="efeitosPresenca"]').forEach(select=>setOptions(select,catalog.efeitos));
   document.querySelectorAll('select[name="fraquezas"],select[name="afinidades"]').forEach(select=>setOptions(select,catalog.fraquezas));
   document.querySelectorAll('select[name="golpes"]').forEach(select=>setOptions(select,catalog.golpes));
+  document.querySelectorAll('select[name="personagemSecundario"]').forEach(select=>setOptions(select,catalog.personagens,"Nenhum"));
   setOptions(document.querySelector("#attributeEditForm select[name=id]"),catalog.fraquezas,"Selecione um atributo");
   setOptions(document.querySelector("#effectEditForm select[name=id]"),catalog.efeitos,"Selecione um efeito");
   setOptions(document.querySelector("#moveEditForm select[name=id]"),catalog.golpes.filter(move=>move.podeEsquecer!==false&&move.nome!=="Clone Travado"),"Selecione um golpe");
   document.querySelectorAll(".character-form select[name=id]").forEach(select=>setOptions(select,catalog.personagens,"Selecione um personagem"));
+  const weaknessName=id=>catalog.fraquezas.find(item=>item.id===id)?.nome||String(id);
+  const effectName=id=>catalog.efeitos.find(item=>item.id===id)?.nome||String(id);
   renderList(document.getElementById("attributeList"),catalog.fraquezas,()=> "Usado em fraquezas, afinidades e tipos de golpes.",item=>{
     const form=document.getElementById("attributeEditForm");selectForEdit(form.elements.id,item,()=>{form.elements.nome.value=item.nome});
   });
-  renderList(document.getElementById("effectList"),catalog.efeitos,()=> "Efeito global.",item=>{
-    const form=document.getElementById("effectEditForm");selectForEdit(form.elements.id,item,()=>{form.elements.nome.value=item.nome});
+  renderList(document.getElementById("effectList"),catalog.efeitos,item=>
+    "Tipo "+(item.afinidadeId===null?"sem afinidade":weaknessName(item.afinidadeId))+
+    " · Dano passivo por rodada "+item.danoPassivoPorRodada,
+    item=>{
+    const form=document.getElementById("effectEditForm");selectForEdit(form.elements.id,item,()=>fillEffectForm(form,item));
   });
-  const weaknessName=id=>catalog.fraquezas.find(item=>item.id===id)?.nome||String(id);
-  const effectName=id=>catalog.efeitos.find(item=>item.id===id)?.nome||String(id);
   renderList(document.getElementById("moveList"),catalog.golpes,item=>
     "Dano "+item.dano+" · Mana "+item.custo.mana+" · Stamina "+item.custo.stamina+" · HP "+item.custo.hp+
+    (item.personagemSecundarioId===null||item.personagemSecundarioId===undefined
+      ?""
+      :" · Secundário "+(catalog.personagens.find(character=>character.id===item.personagemSecundarioId)?.nome||item.personagemSecundarioId)+
+        " · Mana secundária "+(item.custoSecundario?.mana||0)+" · Stamina secundária "+(item.custoSecundario?.stamina||0)+" · HP secundário "+(item.custoSecundario?.hp||0))+
     " · Tipo "+(item.tipoFraquezaId===null?"sem tipo":weaknessName(item.tipoFraquezaId))+
+    " · Ação "+(item.tipoAcao==="cura"?"cura":"ataque")+
     " · Nível "+item.nivelDesbloqueio+" · Efeitos "+(item.efeitos.map(effectName).join(", ")||"nenhum"),
     item=>{
       const form=document.getElementById("moveEditForm");selectForEdit(form.elements.id,item,()=>fillMoveForm(form,item));
     },item=>item.podeEsquecer!==false&&item.nome!=="Clone Travado");
   renderList(document.getElementById("characterList"),catalog.personagens,item=>
-    "HP "+item.hp+" · Mana "+item.mana+" · Stamina "+item.stamina+" · Agilidade "+item.agilidade+
+    "Base "+item.base+" · "+rpgSexLabel(item.sexo)+" · "+rpgRarityLabel(item.raridade)+" · HP "+item.hp+" · Mana "+item.mana+" · Stamina "+item.stamina+" · Agilidade "+item.agilidade+
     " · Fraquezas "+item.fraquezas.map(weaknessName).join(", ")+
     " · Afinidades "+((item.afinidades||[]).map(weaknessName).join(", ")||"nenhuma")+
-    " · "+(item.podeClonarGolpes?"clonador":"não clonador")+" · Limite "+(item.limiteGolpesAprendidos===null?"ilimitado":item.limiteGolpesAprendidos),
+    " · Efeitos de presença "+((item.efeitosPresenca||[]).map(effectName).join(", ")||"nenhum")+
+    " · "+(item.podeClonarGolpes?"clonador":"não clonador")+" · Respawn "+(item.respawnLevel===null?"desabilitado":(item.respawnName||"Respawn")+" nível "+item.respawnLevel)+
+    " · Limite "+(item.limiteGolpesAprendidos===null?"ilimitado":item.limiteGolpesAprendidos),
     item=>{
       const form=document.getElementById("characterEditForm");selectForEdit(form.elements.id,item,()=>fillCharacterForm(form,item));
     });
+}
+function rpgRarityLabel(rarity){
+  return ${JSON.stringify(rpgMaker.RARITY_LABELS)}[rarity]||rarity;
+}
+function rpgSexLabel(sex){
+  return ${JSON.stringify(rpgMaker.SEX_LABELS)}[sex]||sex;
 }
 async function submitForm(form,action,build){
   form.addEventListener("submit",async event=>{
@@ -275,14 +348,17 @@ async function submitForm(form,action,build){
   });
 }
 submitForm(document.getElementById("attributeCreateForm"),"attribute",fd=>({nome:fd.get("nome")}));
-submitForm(document.getElementById("effectCreateForm"),"effect",fd=>({nome:fd.get("nome")}));
+submitForm(document.getElementById("effectCreateForm"),"effect",(_fd,form)=>effectPayload(form));
 submitForm(document.getElementById("attributeEditForm"),"attribute.update",fd=>({id:Number(fd.get("id")),nome:fd.get("nome")}));
-submitForm(document.getElementById("effectEditForm"),"effect.update",fd=>({id:Number(fd.get("id")),nome:fd.get("nome")}));
+submitForm(document.getElementById("effectEditForm"),"effect.update",(fd,form)=>({id:Number(fd.get("id")),...effectPayload(form)}));
 submitForm(document.getElementById("moveCreateForm"),"move",(_fd,form)=>movePayload(form));
 submitForm(document.getElementById("moveEditForm"),"move.update",(fd,form)=>({id:Number(fd.get("id")),...movePayload(form)}));
 document.querySelectorAll(".move-form select[name=id]").forEach(select=>select.addEventListener("change",()=>{
   const item=catalog?.golpes.find(move=>move.id===Number(select.value));if(item)fillMoveForm(select.form,item);
 }));
+document.querySelector("#effectEditForm select[name=id]").addEventListener("change",event=>{
+  const item=catalog?.efeitos.find(effect=>effect.id===Number(event.target.value));if(item)fillEffectForm(event.target.form,item);
+});
 async function readImage(file){
   if(file.size>8*1024*1024)throw new Error("A imagem deve ter até 8 MB.");
   return new Promise((resolve,reject)=>{
@@ -292,9 +368,13 @@ async function readImage(file){
 }
 function characterPayload(form){
   return {
-    nome:form.elements.nome.value,hp:Number(form.elements.hp.value),mana:Number(form.elements.mana.value),
+    nome:form.elements.nome.value,base:form.elements.base.value,sexo:form.elements.sexo.value,hp:Number(form.elements.hp.value),mana:Number(form.elements.mana.value),
+    raridade:form.elements.raridade.value,
+    respawnLevel:form.elements.respawn.checked?Number(form.elements.respawnNivel.value):null,
+    respawnName:form.elements.respawnNome.value.trim()||"Respawn",
     stamina:Number(form.elements.stamina.value),agilidade:Number(form.elements.agilidade.value),
     fraquezas:selectedValues(form.elements.fraquezas),afinidades:selectedValues(form.elements.afinidades),
+    efeitosPresenca:selectedValues(form.elements.efeitosPresenca),
     podeClonarGolpes:form.elements.clonador.checked,golpesPermanentes:selectedValues(form.elements.golpes),
     limiteGolpesAprendidos:form.elements.ilimitado.checked?null:Number(form.elements.limite.value)
   };
@@ -317,10 +397,12 @@ submitCharacter(document.getElementById("characterEditForm"),"character.update")
 document.querySelectorAll(".character-form").forEach(form=>{
   form.elements.clonador.addEventListener("change",()=>syncCharacterOptions(form));
   form.elements.ilimitado.addEventListener("change",()=>syncCharacterOptions(form));
+  form.elements.respawn.addEventListener("change",()=>syncCharacterOptions(form));
   form.elements.id?.addEventListener("change",()=>{
     const item=catalog?.personagens.find(character=>character.id===Number(form.elements.id.value));
     if(item)fillCharacterForm(form,item);
   });
+  syncCharacterOptions(form);
 });
 load().catch(error=>setFeedback(error.message,true));
 </script></body></html>`;

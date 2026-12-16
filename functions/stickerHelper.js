@@ -8,7 +8,7 @@ const config = require("./config");
 
 const execFileAsync = promisify(execFile);
 const WHATSAPP_STATIC_STICKER_LIMIT = 100 * 1024;
-const WHATSAPP_ANIMATED_STICKER_LIMIT = 5 * 1024 * 1024;
+const WHATSAPP_ANIMATED_STICKER_LIMIT = 500 * 1024;
 const WHATSAPP_ANIMATED_STICKER_DURATION_LIMIT = 10;
 const TELEGRAM_VIDEO_STICKER_LIMIT = 256 * 1024;
 const TELEGRAM_VIDEO_STICKER_DURATION_LIMIT = 3;
@@ -37,37 +37,176 @@ function getResizeFilter(mode, size = 512) {
     return `scale=${size}:${size}:force_original_aspect_ratio=decrease,pad=${size}:${size}:(ow-iw)/2:(oh-ih)/2:color=0x00000000`;
 }
 
-async function convertAnimatedToWebp(inputBuffer, mode, maxSizeBytes) {
+async function probeVideoDuration(inputPath) {
+    try {
+        const { stdout } = await execFileAsync(getFfmpegPath(), [
+            "-v", "error",
+            "-select_streams", "v:0",
+            "-show_entries", "stream=duration",
+            "-of", "default=noprint_wrappers=1:nokey=1",
+            "-i", inputPath
+        ], { timeout: 15000, windowsHide: true }).catch(() => ({ stdout: "" }));
+        // ffmpeg probe via -i e stderr parse como fallback
+        const dur = parseFloat(stdout.trim());
+        if (Number.isFinite(dur) && dur > 0) return dur;
+    } catch {}
+    // Fallback: tenta via stderr do ffmpeg -i
+    try {
+        const ffprobeLike = await execFileAsync(getFfmpegPath(), [
+            "-v", "quiet", "-print_format", "json",
+            "-show_streams", "-i", inputPath
+        ], { timeout: 15000, windowsHide: true }).catch(e => ({ stderr: e.stderr || "" }));
+        const durationMatch = (ffprobeLike.stderr || "").match(/Duration:\s*([\d:.]+)/);
+        if (durationMatch) {
+            const parts = durationMatch[1].split(":").map(Number);
+            return (parts[0] || 0) * 3600 + (parts[1] || 0) * 60 + (parts[2] || 0);
+        }
+    } catch {}
+    return null;
+}
+
+async function probeVideoFps(inputPath) {
+    try {
+        const { stdout, stderr } = await execFileAsync(getFfmpegPath(), [
+            "-i", inputPath
+        ], { timeout: 15000, windowsHide: true }).catch(err => ({
+            stdout: err.stdout || "",
+            stderr: err.stderr || ""
+        }));
+        const combined = String(stderr || "") + "\n" + String(stdout || "");
+        const match = combined.match(/,\s*([\d.]+)\s*fps/) || combined.match(/,\s*([\d.]+)\s*tbr/);
+        if (match) {
+            const parsed = parseFloat(match[1]);
+            if (Number.isFinite(parsed) && parsed > 0) {
+                return parsed;
+            }
+        }
+    } catch {}
+    return null;
+}
+
+/**
+ * Substitui placeholders em textos de pacote, autor ou descrição da figurinha.
+ * Placeholders suportados:
+ * {user} - Nome do usuário que gerou a figurinha
+ * {n_user} - Número do usuário quando aplicável
+ * {name_bot} - Nome configurado do bot
+ * {n_bot} - Número conectado ao bot
+ * {namechat} - Número do grupo que gerou a figurinha (ou {n_chat})
+ * {name_chat} / {group} - Nome do grupo quando disponível
+ *
+ * @param {string} text 
+ * @param {Object} [message={}] 
+ * @param {string} [botNameFallback] 
+ * @returns {string}
+ */
+function formatStickerPlaceholders(text, message = {}, botNameFallback = null) {
+    if (typeof text !== "string" || !text) return text || "";
+
+    // Normaliza quebras de linha e converte literais \n em quebras reais
+    text = text
+        .replace(/\r\n/g, "\n")
+        .replace(/\r/g, "\n")
+        .replace(/\\r\\n/g, "\n")
+        .replace(/\\n/g, "\n");
+
+    const botName = botNameFallback || (typeof config.getBotName === "function" ? config.getBotName() : "Sat Bot");
+
+    // {user}: nome do usuário que fez a figurinha
+    const user = message.displayName ||
+        message.username ||
+        message.raw?.pushName ||
+        message.sender?.name ||
+        "Usuário";
+
+    // {n_user}: número do usuário quando aplicável
+    let nUser = "";
+    const rawUserId = String(
+        message.userId ||
+        message.sender?.id ||
+        message.raw?.key?.participant ||
+        ""
+    );
+    if (rawUserId) {
+        nUser = rawUserId.split("@")[0].split(":")[0].replace(/\D/g, "");
+    }
+
+    // {name_bot}: nome configurado do bot
+    const nameBot = botName || "Sat Bot";
+
+    // {n_bot}: número conectado ao bot
+    let nBot = "";
+    if (message.botNumber) {
+        nBot = String(message.botNumber).replace(/\D/g, "");
+    } else if (message.botId) {
+        nBot = String(message.botId).split("@")[0].split(":")[0].replace(/\D/g, "");
+    } else if (global.whatsappSock?.user?.id) {
+        nBot = String(global.whatsappSock.user.id).split("@")[0].split(":")[0].replace(/\D/g, "");
+    }
+
+    // {namechat}: número do grupo que gerou a figurinha
+    let namechat = "";
+    const isGroup = message.chatType === "group" ||
+        String(message.chatId || "").endsWith("@g.us") ||
+        Boolean(message.groupId);
+    if (isGroup) {
+        const rawChatId = String(message.chatId || message.groupId || "");
+        namechat = rawChatId.split("@")[0].replace(/^-100/, "").replace(/^-/, "").replace(/\D/g, "");
+    }
+
+    const groupName = message.groupName || message.chatName || namechat || "";
+
+    return text
+        .replace(/\{user\}/gi, user)
+        .replace(/\{n_user\}/gi, nUser)
+        .replace(/\{name_bot\}/gi, nameBot)
+        .replace(/\{n_bot\}/gi, nBot)
+        .replace(/\{namechat\}/gi, namechat)
+        .replace(/\{n_chat\}/gi, namechat)
+        .replace(/\{name_chat\}/gi, groupName)
+        .replace(/\{group\}/gi, groupName);
+}
+
+async function convertAnimatedToWebp(inputBuffer, mode, maxSizeBytes, durationLimitSeconds) {
     const tempId = `sticker_${process.pid}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     const tempDir = os.tmpdir();
     const inputPath = path.join(tempDir, `${tempId}.media`);
     const outputPath = path.join(tempDir, `${tempId}.webp`);
-    const attempts = [
-        { size: 512, fps: 15, quality: 70 },
-        { size: 512, fps: 12, quality: 60 },
-        { size: 512, fps: 10, quality: 50 },
-        { size: 512, fps: 8, quality: 40 },
-        { size: 512, fps: 6, quality: 30 },
-        { size: 448, fps: 10, quality: 35 },
-        { size: 448, fps: 8, quality: 30 },
-        { size: 384, fps: 10, quality: 30 },
-        { size: 384, fps: 8, quality: 25 },
-        { size: 320, fps: 10, quality: 25 },
-        { size: 320, fps: 8, quality: 20 },
-        { size: 256, fps: 8, quality: 20 },
-        { size: 256, fps: 6, quality: 15 }
-    ];
 
     try {
         fs.writeFileSync(inputPath, inputBuffer);
+
+        // Detecta o FPS da mídia original e preserva sem reduzir o framerate
+        // Capped em no máximo 20 fps para manter suavidade sem gerar arquivos gigantes
+        const detectedFps = await probeVideoFps(inputPath);
+        const targetFps = detectedFps
+            ? Math.min(Math.max(Math.round(detectedFps), 8), 20)
+            : 18;
+
+        // Reduz a resolução e a qualidade nas tentativas sucessivas sem perder o FPS
+        const attempts = [
+            { size: 512, quality: 40 },
+            { size: 400, quality: 30 },
+            { size: 320, quality: 25 },
+            { size: 256, quality: 20 },
+            { size: 200, quality: 15 },
+            { size: 160, quality: 10 },
+            { size: 128, quality: 10 }
+        ];
+
+        // Se o vídeo for maior que o limite (10s no WhatsApp), usa os 10 primeiros segundos automaticamente
+        const tArgs = durationLimitSeconds != null
+            ? ["-t", String(durationLimitSeconds)]
+            : [];
 
         for (const attempt of attempts) {
             try {
                 await execFileAsync(getFfmpegPath(), [
                     "-y",
                     "-i", inputPath,
+                    ...tArgs,
                     "-an",
-                    "-vf", `fps=${attempt.fps},${getResizeFilter(mode, attempt.size)}`,
+                    "-vf", `fps=${targetFps},${getResizeFilter(mode, attempt.size)}`,
                     "-c:v", "libwebp",
                     "-loop", "0",
                     "-lossless", "0",
@@ -203,10 +342,17 @@ async function createStaticWebp(inputBuffer, mode, maxSizeBytes) {
             background: mode === "contain" ? { r: 0, g: 0, b: 0, alpha: 0 } : undefined
         };
 
-    for (const quality of [80, 65, 50, 35, 20]) {
+    // Reduz a qualidade de cara para compactar rápido
+    const attempts = [
+        { size: 512, quality: 50 },
+        { size: 512, quality: 25 },
+        { size: 384, quality: 15 }
+    ];
+
+    for (const attempt of attempts) {
         const result = await image.clone()
-            .resize(512, 512, resizeOptions)
-            .webp({ quality })
+            .resize(attempt.size, attempt.size, resizeOptions)
+            .webp({ quality: attempt.quality })
             .toBuffer();
         if (result.length <= maxSizeBytes) return result;
     }
@@ -237,14 +383,7 @@ async function createStickerBuffer(inputBuffer, options = {}) {
     const whatsappLimits = options.platform === "whatsapp";
     const durationSeconds = Number(options.durationSeconds);
 
-    if (whatsappLimits &&
-        Number.isFinite(durationSeconds) &&
-        durationSeconds > WHATSAPP_ANIMATED_STICKER_DURATION_LIMIT) {
-        throw createStickerError(
-            `GIFs e vídeos para figurinhas do WhatsApp podem ter no máximo ${WHATSAPP_ANIMATED_STICKER_DURATION_LIMIT} segundos.`,
-            "STICKER_DURATION_LIMIT"
-        );
-    }
+    // Não bloqueia aqui — a duração real é checada dentro de convertAnimatedToWebp via probe do ffmpeg.
 
     const isVideo = mediaType === "video" || mimeType.startsWith("video/");
     const isGif = mediaType === "gif" || mimeType.includes("gif");
@@ -268,18 +407,13 @@ async function createStickerBuffer(inputBuffer, options = {}) {
         ? maxSizeBytes - 512
         : maxSizeBytes;
 
-    if (whatsappLimits && isGif && inputMetadata) {
-        const duration = getAnimationDurationSeconds(inputMetadata);
-        if (duration > WHATSAPP_ANIMATED_STICKER_DURATION_LIMIT) {
-            throw createStickerError(
-                `GIFs e vídeos para figurinhas do WhatsApp podem ter no máximo ${WHATSAPP_ANIMATED_STICKER_DURATION_LIMIT} segundos.`,
-                "STICKER_DURATION_LIMIT"
-            );
-        }
-    }
+    // Para WhatsApp: GIFs e vídeos de mais de 10s usam automaticamente os primeiros 10 segundos
+    const durationLimit = (whatsappLimits && isAnimated)
+        ? WHATSAPP_ANIMATED_STICKER_DURATION_LIMIT
+        : null;
 
     let webpResult = isAnimated
-        ? await convertAnimatedToWebp(inputBuffer, mode, conversionMaxSizeBytes)
+        ? await convertAnimatedToWebp(inputBuffer, mode, conversionMaxSizeBytes, durationLimit)
         : await createStaticWebp(inputBuffer, mode, conversionMaxSizeBytes);
 
     if (!Buffer.isBuffer(webpResult) || webpResult.length < 16) {
@@ -290,22 +424,20 @@ async function createStickerBuffer(inputBuffer, options = {}) {
     if (resultMetadata.format !== "webp" || !resultMetadata.width || !resultMetadata.height) {
         throw new Error("A conversão não gerou um WebP válido para figurinha.");
     }
-    if (whatsappLimits && isAnimated && getAnimationDurationSeconds(
-        await sharp(webpResult, { animated: true, failOn: "none" }).metadata()
-    ) > WHATSAPP_ANIMATED_STICKER_DURATION_LIMIT) {
-        throw createStickerError(
-            `GIFs e vídeos para figurinhas do WhatsApp podem ter no máximo ${WHATSAPP_ANIMATED_STICKER_DURATION_LIMIT} segundos.`,
-            "STICKER_DURATION_LIMIT"
-        );
-    }
 
-    // EXIF é opt-in porque alguns clientes do WhatsApp podem renderizar stickers com metadados incorretamente.
+    // EXIF é aplicado via node-webpmux garantindo integridade de cabeçalho VP8X para fotos e vídeos
+    const messageContext = options.message || {};
+    const resolvedPack = formatStickerPlaceholders(options.packName || config.getBotName(), messageContext);
+    const resolvedAuthor = formatStickerPlaceholders(options.authorName || config.getBotName(), messageContext);
+    const resolvedDesc = formatStickerPlaceholders(options.description, messageContext);
+
     const stickerBuffer = options.addMetadata === true
-        ? addExifToWebp(
+        ? await addExifToWebp(
             webpResult,
-            options.packName || config.getBotName(),
-            options.authorName || config.getBotName(),
-            options.description
+            resolvedPack,
+            resolvedAuthor,
+            resolvedDesc,
+            messageContext
         )
         : webpResult;
     const stickerMetadata = await sharp(stickerBuffer, { failOn: "none" }).metadata();
@@ -326,6 +458,11 @@ async function createTelegramSticker(inputBuffer, options = {}) {
     if (!Buffer.isBuffer(inputBuffer) || inputBuffer.length === 0) {
         throw new Error("Buffer de imagem/vídeo inválido ou vazio.");
     }
+
+    const messageContext = options.message || {};
+    const resolvedPack = formatStickerPlaceholders(options.packName, messageContext);
+    const resolvedAuthor = formatStickerPlaceholders(options.authorName, messageContext);
+    const resolvedDesc = formatStickerPlaceholders(options.description, messageContext);
 
     const mimeType = String(options.mimeType || "").toLowerCase();
     const mediaType = String(options.type || "").toLowerCase();
@@ -349,92 +486,74 @@ async function createTelegramSticker(inputBuffer, options = {}) {
     }
 
     return {
-        buffer: await createStickerBuffer(inputBuffer, { ...options, platform: "telegram" }),
+        buffer: await createStickerBuffer(inputBuffer, {
+            ...options,
+            packName: resolvedPack,
+            authorName: resolvedAuthor,
+            description: resolvedDesc,
+            platform: "telegram"
+        }),
         format: "static"
     };
 }
 
 /**
  * Injeta ou substitui o bloco de metadados EXIF do pacote em um Buffer de figurinha WebP.
+ * Utiliza o node-webpmux (padrão oficial libwebp) garantindo cabeçalho VP8X válido para fotos e vídeos,
+ * evitando que figurinhas saiam quebradas ou deixem de exibir a mídia em clientes WhatsApp.
  * @param {Buffer} buffer 
  * @param {string} packName 
  * @param {string} authorName 
- * @returns {Buffer}
+ * @param {string} description 
+ * @param {Object} [messageContext={}]
+ * @returns {Promise<Buffer>}
  */
-function addExifToWebp(
+async function addExifToWebp(
     buffer,
     packName = config.getBotName(),
     authorName = config.getBotName(),
-    description = config.getStickerConfig?.().description
+    description = config.getStickerConfig?.().description,
+    messageContext = {}
 ) {
     if (!Buffer.isBuffer(buffer) || buffer.length < 12) return buffer;
 
-    const json = JSON.stringify({
-        "sticker-pack-id": "com.satela.bot",
-        "sticker-pack-name": String(packName || "Sat Bot"),
-        "sticker-pack-publisher": String(authorName || config.getBotName()),
-        "sticker-pack-description": String(description || ""),
-        "emojis": ["📌"]
-    });
+    try {
+        const webpmux = require("node-webpmux");
+        const img = new webpmux.Image();
+        await img.load(buffer);
 
-    const jsonBuffer = Buffer.from(json, "utf8");
+        const finalPack = formatStickerPlaceholders(packName || config.getBotName(), messageContext);
+        const finalAuthor = formatStickerPlaceholders(authorName || config.getBotName(), messageContext);
+        const finalDesc = formatStickerPlaceholders(description, messageContext);
 
-    const exifHeader = Buffer.from([
-        0x45, 0x78, 0x69, 0x66, 0x00, 0x00, // Exif\0\0
-        0x49, 0x49, 0x2A, 0x00, 0x08, 0x00, 0x00, 0x00, // TIFF header
-        0x01, 0x00, // 1 tag
-        0x41, 0x57, // Tag 0x5741 ("WA")
-        0x07, 0x00  // Type 7
-    ]);
-    const countBuffer = Buffer.alloc(4);
-    countBuffer.writeUInt32LE(jsonBuffer.length, 0);
+        const json = JSON.stringify({
+            "sticker-pack-id": "com.satela.bot",
+            "sticker-pack-name": String(finalPack || "Sat Bot"),
+            "sticker-pack-publisher": String(finalAuthor || config.getBotName()),
+            "sticker-pack-description": String(finalDesc || ""),
+            "emojis": ["📌"]
+        });
 
-    const offsetBuffer = Buffer.from([0x1A, 0x00, 0x00, 0x00]); // 26 bytes a partir do início da TIFF
-    const nextIfdBuffer = Buffer.from([0x00, 0x00, 0x00, 0x00]);
+        const exifAttr = Buffer.from([
+            0x49, 0x49, 0x2a, 0x00, 0x08, 0x00, 0x00, 0x00,
+            0x01, 0x00, 0x41, 0x57, 0x07, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x16, 0x00, 0x00, 0x00
+        ]);
+        const jsonBuffer = Buffer.from(json, "utf8");
+        exifAttr.writeUIntLE(jsonBuffer.length, 14, 4);
+        img.exif = Buffer.concat([exifAttr, jsonBuffer]);
 
-    const exifData = Buffer.concat([exifHeader, countBuffer, offsetBuffer, nextIfdBuffer, jsonBuffer]);
-
-    const exifChunkHeader = Buffer.alloc(8);
-    exifChunkHeader.write("EXIF", 0);
-    exifChunkHeader.writeUInt32LE(exifData.length, 4);
-
-    const padding = exifData.length % 2 !== 0 ? Buffer.from([0x00]) : Buffer.alloc(0);
-    const fullExifChunk = Buffer.concat([exifChunkHeader, exifData, padding]);
-
-    const riffHeader = buffer.slice(0, 4).toString("ascii");
-    const webpHeader = buffer.slice(8, 12).toString("ascii");
-
-    if (riffHeader !== "RIFF" || webpHeader !== "WEBP") {
+        return await img.save(null);
+    } catch (err) {
+        console.warn("[STICKER_HELPER] Falha ao adicionar EXIF via webpmux:", err.message || err);
         return buffer;
     }
-
-    let pos = 12;
-    const chunks = [];
-    while (pos < buffer.length) {
-        if (pos + 8 > buffer.length) break;
-        const fourcc = buffer.slice(pos, pos + 4).toString("ascii");
-        const chunkSize = buffer.readUInt32LE(pos + 4);
-        const totalChunkSize = 8 + chunkSize + (chunkSize % 2);
-
-        if (fourcc !== "EXIF") {
-            chunks.push(buffer.slice(pos, Math.min(pos + totalChunkSize, buffer.length)));
-        }
-        pos += totalChunkSize;
-    }
-
-    chunks.push(fullExifChunk);
-
-    const bodyBuffer = Buffer.concat(chunks);
-    const newRiffHeader = Buffer.alloc(12);
-    newRiffHeader.write("RIFF", 0);
-    newRiffHeader.writeUInt32LE(bodyBuffer.length + 4, 4);
-    newRiffHeader.write("WEBP", 8);
-
-    return Buffer.concat([newRiffHeader, bodyBuffer]);
 }
 
 module.exports = {
     createStickerBuffer,
     createTelegramSticker,
-    addExifToWebp
+    addExifToWebp,
+    formatStickerPlaceholders,
+    probeVideoFps
 };

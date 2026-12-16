@@ -135,6 +135,11 @@ programação cadastrada, ela continuará ativa normalmente.
 
 ## Solução de problemas comuns
 
+Se uma ação agendada falhar por uma queda temporária da conexão, o bot tentará
+novamente após voltar. Nas rotinas do `!autoabrir`, ele aplica o estado esperado
+para o horário atual, evitando reproduzir uma abertura antiga depois que o
+período já deveria ter fechado.
+
 1. **"Cadastre ao menos uma faixa antes de ativar":** você precisa usar
    `!autoabrir add` para definir pelo menos uma programação antes de executar
    `!autoabrir on`.

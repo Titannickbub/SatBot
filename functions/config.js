@@ -26,7 +26,7 @@ const DEFAULT_CONFIG = {
     sticker: {
         packName: "Sat Bot",
         authorName: "Sat Bot",
-        description: "venha pro SatBot https://titannickbub.neocities.org/"
+        description: "venha pro SatBot\nhttps://titannickbub.neocities.org/"
     },
     botInfo: {
         description: "Um bot multi-plataforma para facilitar sua comunidade.",
@@ -43,7 +43,8 @@ const DEFAULT_CONFIG = {
         enabled: false,
         seconds: 10,
         notify: true
-    }
+    },
+    showIncompatibleMenuCommands: false
 };
 
 function isValidTimezone(tz) {
@@ -114,7 +115,8 @@ function normalizeConfig(data) {
                 ? source.antispam.seconds
                 : DEFAULT_CONFIG.antispam.seconds,
             notify: source.antispam?.notify !== false
-        }
+        },
+        showIncompatibleMenuCommands: source.showIncompatibleMenuCommands === true
     };
 
     if (typeof normalized.prefix !== "string" || !normalized.prefix.trim()) {
@@ -888,6 +890,24 @@ function getDefaultOnlyChatsConfig() {
     };
 }
 
+function getOnlyChatsItemId(item, key) {
+    const rawId = typeof item === "object" && item !== null ? item.id : item;
+    if (rawId === undefined || rawId === null) return "";
+    const id = String(rawId).trim();
+    return key === "commands" ? id.toLowerCase().replace(/^!/, "") : id;
+}
+
+function dedupeOnlyChatsItems(items, key) {
+    const seen = new Set();
+    return items.filter(item => {
+        const id = getOnlyChatsItemId(item, key);
+        if (!id) return true;
+        if (seen.has(id)) return false;
+        seen.add(id);
+        return true;
+    });
+}
+
 function getOnlyChatsConfig() {
     const data = load();
     const defaults = getDefaultOnlyChatsConfig();
@@ -896,17 +916,28 @@ function getOnlyChatsConfig() {
         save(data);
         return data.onlychats;
     }
-    return {
+    let removedDuplicates = false;
+    const whitelist = {};
+    for (const key of Object.keys(defaults.whitelist)) {
+        const list = Array.isArray(data.onlychats?.whitelist?.[key])
+            ? data.onlychats.whitelist[key]
+            : [];
+        whitelist[key] = dedupeOnlyChatsItems(list, key);
+        if (whitelist[key].length !== list.length) {
+            removedDuplicates = true;
+        }
+    }
+
+    const onlyChatsConfig = {
         ...defaults,
         ...data.onlychats,
-        whitelist: {
-            servers: Array.isArray(data.onlychats?.whitelist?.servers) ? data.onlychats.whitelist.servers : [],
-            categories: Array.isArray(data.onlychats?.whitelist?.categories) ? data.onlychats.whitelist.categories : [],
-            chats: Array.isArray(data.onlychats?.whitelist?.chats) ? data.onlychats.whitelist.chats : [],
-            topics: Array.isArray(data.onlychats?.whitelist?.topics) ? data.onlychats.whitelist.topics : [],
-            commands: Array.isArray(data.onlychats?.whitelist?.commands) ? data.onlychats.whitelist.commands : []
-        }
+        whitelist
     };
+    if (removedDuplicates) {
+        data.onlychats = onlyChatsConfig;
+        save(data);
+    }
+    return onlyChatsConfig;
 }
 
 function setOnlyChatsEnabled(enabled) {
@@ -958,10 +989,7 @@ function addOnlyChatsItem(type, id, name) {
     data.onlychats = getOnlyChatsConfig();
 
     const list = data.onlychats.whitelist[key];
-    const index = list.findIndex(item => {
-        const existingId = typeof item === "object" && item !== null ? String(item.id) : String(item);
-        return existingId === itemId;
-    });
+    const index = list.findIndex(item => getOnlyChatsItemId(item, key) === itemId);
 
     const newItem = { id: itemId, name: name ? String(name).trim() : itemId };
 
@@ -989,10 +1017,7 @@ function removeOnlyChatsItem(type, id) {
 
     const list = data.onlychats.whitelist[key];
     const initialLen = list.length;
-    data.onlychats.whitelist[key] = list.filter(item => {
-        const existingId = typeof item === "object" && item !== null ? String(item.id) : String(item);
-        return existingId !== itemId;
-    });
+    data.onlychats.whitelist[key] = list.filter(item => getOnlyChatsItemId(item, key) !== itemId);
 
     if (data.onlychats.whitelist[key].length !== initialLen) {
         save(data);
@@ -1096,10 +1121,21 @@ function getStickerConfig() {
     };
 }
 
+function _normalizeStickerText(val) {
+    if (typeof val !== "string" || !val) return "";
+    return val
+        .replace(/\r\n/g, "\n")
+        .replace(/\r/g, "\n")
+        .replace(/\\r\\n/g, "\n")
+        .replace(/\\n/g, "\n")
+        .trim();
+}
+
 function setStickerPack(packName) {
     const data = load();
     data.sticker = getStickerConfig();
-    data.sticker.packName = packName ? String(packName).trim() : getBotName();
+    const cleanPack = _normalizeStickerText(packName);
+    data.sticker.packName = cleanPack || getBotName();
     save(data);
     return data.sticker;
 }
@@ -1107,7 +1143,8 @@ function setStickerPack(packName) {
 function setStickerAuthor(authorName) {
     const data = load();
     data.sticker = getStickerConfig();
-    data.sticker.authorName = authorName ? String(authorName).trim() : getBotName();
+    const cleanAuthor = _normalizeStickerText(authorName);
+    data.sticker.authorName = cleanAuthor || getBotName();
     save(data);
     return data.sticker;
 }
@@ -1115,7 +1152,7 @@ function setStickerAuthor(authorName) {
 function setStickerDescription(description) {
     const data = load();
     data.sticker = getStickerConfig();
-    const cleanDescription = typeof description === "string" ? description.trim() : "";
+    const cleanDescription = _normalizeStickerText(description);
     data.sticker.description = cleanDescription || DEFAULT_CONFIG.sticker.description;
     save(data);
     return data.sticker;
@@ -1125,13 +1162,13 @@ function setStickerConfig(packName, authorName, description) {
     const data = load();
     data.sticker = getStickerConfig();
     if (typeof packName === "string" && packName.trim()) {
-        data.sticker.packName = packName.trim();
+        data.sticker.packName = _normalizeStickerText(packName);
     }
     if (typeof authorName === "string" && authorName.trim()) {
-        data.sticker.authorName = authorName.trim();
+        data.sticker.authorName = _normalizeStickerText(authorName);
     }
     if (typeof description === "string") {
-        const cleanDescription = description.trim();
+        const cleanDescription = _normalizeStickerText(description);
         data.sticker.description = cleanDescription || DEFAULT_CONFIG.sticker.description;
     }
     save(data);
@@ -1175,6 +1212,13 @@ function setAntiSpamConfig(newConfig) {
     };
     save(data);
     return getAntiSpamConfig();
+}
+
+function setShowIncompatibleMenuCommands(enabled) {
+    const data = load();
+    data.showIncompatibleMenuCommands = enabled === true;
+    save(data);
+    return data.showIncompatibleMenuCommands;
 }
 
 module.exports = {
@@ -1231,6 +1275,7 @@ module.exports = {
     setBotInfo,
     getDefaultOnlyChatsConfig,
     getOnlyChatsConfig,
+    dedupeOnlyChatsItems,
     isOnlyChatsContextWhitelisted,
     setOnlyChatsEnabled,
     setOnlyChatsMode,
@@ -1246,5 +1291,6 @@ module.exports = {
     getGlobalBlockcmd,
     setGlobalBlockcmd,
     getAntiSpamConfig,
-    setAntiSpamConfig
+    setAntiSpamConfig,
+    setShowIncompatibleMenuCommands
 };

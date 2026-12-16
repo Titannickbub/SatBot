@@ -1,104 +1,267 @@
-const { createStickerBuffer, createTelegramSticker } = require("../../functions/stickerHelper");
+const { createStickerBuffer, createTelegramSticker, formatStickerPlaceholders } = require("../../functions/stickerHelper");
+const { resolveStickerConfig } = require("../../functions/stickerConfigResolver");
 const telegramStickerHelper = require("../../functions/telegramStickerHelper");
+
+const AUDIO_CONTAIN_ALIASES = [
+    "sa", "saudio", "figa", "figaudio", "sfiga", "sfigurinhaa", "figurinhaaudio", "sasticker", "stickeraudio"
+];
+const AUDIO_FILL_ALIASES = [
+    "fa", "faudio", "ffiga", "ffigaudio", "ffigurinhaa", "ffigurinhaaudio", "fasticker", "fastickeraudio", "fstickeraudio"
+];
+const AUDIO_COVER_ALIASES = [
+    "ra", "raudio", "rfiga", "rfigaudio", "rfigurinhaa", "rfigurinhaaudio", "rasticker", "rastickeraudio", "rstickeraudio"
+];
+const ALL_AUDIO_ALIASES = [
+    ...AUDIO_CONTAIN_ALIASES,
+    ...AUDIO_FILL_ALIASES,
+    ...AUDIO_COVER_ALIASES
+];
+const STICKER_COMMAND_ALIASES = [
+    "s", "fig", "figurinha",
+    "f", "fsticker", "ffig", "ffigurinha",
+    "r", "rsticker", "rfig", "rfigurinha",
+    ...ALL_AUDIO_ALIASES
+];
+const STICKER_WORKFLOW_TTL_MS = 30 * 60 * 1000;
+const MAX_STICKER_WORKFLOWS = 2000;
+const stickerWorkflows = new Map();
+
+function getStickerWorkflow(message) {
+    const key = `${message.platform}:${message.chatId || ""}:${message.userId || ""}`;
+    let workflow = stickerWorkflows.get(key);
+    if (workflow && Date.now() - workflow.updatedAt > STICKER_WORKFLOW_TTL_MS) {
+        stickerWorkflows.delete(key);
+        workflow = null;
+    }
+
+    if (!workflow) {
+        if (stickerWorkflows.size >= MAX_STICKER_WORKFLOWS) {
+            const oldestKey = stickerWorkflows.keys().next().value;
+            if (oldestKey) stickerWorkflows.delete(oldestKey);
+        }
+        workflow = { lastMode: null, pendingMedia: null, updatedAt: Date.now() };
+        stickerWorkflows.set(key, workflow);
+    }
+
+    workflow.updatedAt = Date.now();
+    return workflow;
+}
+
+function getStickerMode(commandName, lastMode) {
+    if (["f", "fsticker", "ffig", "ffigurinha", ...AUDIO_FILL_ALIASES].includes(commandName)) {
+        return "fill";
+    }
+    if (["r", "rsticker", "rfig", "rfigurinha", ...AUDIO_COVER_ALIASES].includes(commandName)) {
+        return "cover";
+    }
+    if (["fig", "figurinha", "sticker"].includes(commandName)) {
+        return lastMode || "contain";
+    }
+    return "contain";
+}
+
+function isAudioMedia(media) {
+    return Boolean(media && (
+        String(media.type || "").toLowerCase() === "audio" ||
+        String(media.mimeType || "").toLowerCase().startsWith("audio/")
+    ));
+}
+
+function isVideoMedia(media) {
+    return Boolean(media && (
+        String(media.type || "").toLowerCase() === "video" ||
+        String(media.mimeType || "").toLowerCase().startsWith("video/")
+    ));
+}
+
+function isVisualMedia(media) {
+    return Boolean(media && (
+        ["image", "video", "gif", "sticker"].includes(String(media.type || "").toLowerCase()) ||
+        /^(image|video)\//i.test(String(media.mimeType || ""))
+    ));
+}
 
 module.exports = {
     name: "sticker",
-    aliases: [
-        "s", "fig", "figurinha",
-        "f", "fsticker", "ffig", "ffigurinha",
-        "r", "rsticker", "rfig", "rfigurinha",
-        "sa", "fa", "ra"
-    ],
-    description: `🖼️ Converte fotos, imagens, GIFs ou vídeos curtos em figurinhas (stickers) para WhatsApp e Telegram. No WhatsApp, sa/fa/ra criam figurinhas com áudio.
+    aliases: STICKER_COMMAND_ALIASES,
+    description: `🎨 Como utilizar?
 
-📝 1. Crie a figurinha mantendo a proporção original:
-{prefix}s
-{prefix}fig
-{prefix}sticker
+Atalhos: ${["sticker", ...STICKER_COMMAND_ALIASES].map(alias => `{prefix}${alias}`).join(", ")}
 
-Envie uma foto ou vídeo com o comando na legenda, ou responda à mensagem de mídia com o comando.
+🎬 A partir de um vídeo
 
-📐 2. Modos alternativos de ajuste:
-• {prefix}f / {prefix}fsticker — Estica a imagem para preencher toda a figurinha.
-• {prefix}r / {prefix}rsticker — Recorta a imagem em formato quadrado centralizado.
-• No WhatsApp: {prefix}sa cria com proporção original; {prefix}fa estica; {prefix}ra recorta. Use em vídeo com som ou combine imagem/vídeo e áudio.
+Marque um vídeo para gerar uma figurinha baseada na imagem e no áudio dele.
 
-📌 Observações:
-• Suporta fotos, imagens, GIFs e vídeos curtos (até 10 segundos).
-• No WhatsApp, o teto experimental para figurinhas animadas é 5 MB; a compressão reduz FPS e resolução quando necessário.
-• No Discord, utilize {prefix}dsticker para figurinhas de servidor ou {prefix}emoji para emojis.`,
+🖼️ Imagem + áudio
+
+Marque uma foto, GIF ou figurinha com um comando de áudio e depois marque o áudio com o mesmo comando (ou faça na ordem inversa). Também é possível responder diretamente a uma das mídias com a outra.
+
+Ao marcar somente um áudio ou uma mídia visual, ela fica selecionada temporariamente por até 30 minutos, sem ser baixada. Depois, marque a outra mídia com o mesmo comando. Vídeos geram a figurinha diretamente; se houver um áudio marcado, ele substitui o som do vídeo.
+
+⚙️ Comandos de ajuste
+
+Os comandos abaixo permitem escolher como a mídia será adaptada ao formato quadrado da figurinha:
+
+"{prefix}s" — Gera a figurinha em tamanho normal, utilizando fundo transparente para ajustar o tamanho da mídia.
+
+"{prefix}r" — Faz um recorte quadrado no centro da mídia, ocupando toda a extensão da figurinha.
+
+"{prefix}f" — Estica a mídia para preencher o formato quadrado, sem realizar recortes.
+
+🔊 Com áudio (somente WhatsApp):
+
+"{prefix}sa" — Gera a figurinha em tamanho normal, utilizando fundo transparente ou preto para ajustar o tamanho da mídia.
+
+"{prefix}ra" — Faz um recorte quadrado no centro da mídia, ocupando toda a extensão da figurinha.
+
+"{prefix}fa" — Estica a mídia para preencher o formato quadrado, sem realizar recortes.
+
+📏 Limites e detalhes:
+• No WhatsApp, GIFs/vídeos podem ter até 10 segundos (vídeos mais longos usam automaticamente os 10 primeiros segundos). A figurinha animada pode ter até 500 KB (o bot comprime automaticamente). Se preferir outro trecho, use {prefix}cortar.
+• O áudio da figurinha sonora é recortado automaticamente para os primeiros 30 segundos.
+• {prefix}renomear ou {prefix}rename <pacote> / <autor> — altera as informações de uma figurinha citada (somente WhatsApp).
+• {prefix}stickerconfig — define seu autor e descrição padrão para figurinhas no WhatsApp.
+
+📦 PACOTES PESSOAIS — somente Telegram
+• {prefix}delfig ou {prefix}delsticker — responda à figurinha para removê-la do seu pacote.
+• {prefix}delpack, {prefix}deletarpacote ou {prefix}limparpacote — exclui o pacote inteiro.
+
+🛠️ FIGURINHAS E EMOJIS DO SERVIDOR — somente Discord
+• {prefix}dsticker, {prefix}ds, {prefix}dfig ou {prefix}dfigurinha — cria uma figurinha do servidor ({prefix}fdsticker, {prefix}fds, {prefix}fdfig, {prefix}fdfigurinha estica; {prefix}rdsticker, {prefix}rds, {prefix}rdfig, {prefix}rdfigurinha recorta).
+• {prefix}emoji, {prefix}e, {prefix}semoji ou {prefix}addemoji — cria um emoji ({prefix}femoji, {prefix}fe estica; {prefix}remoji, {prefix}re recorta).`,
     category: "sticker",
     platformSupport: {
         whatsapp: "full",
         telegram: "full",
         discord: "none"
     },
-    usage: "{prefix}sticker @mensagem\n{prefix}fsticker @mensagem\n{prefix}rsticker @mensagem",
+    usage: `{prefix}sticker`,
     examples: [
-        "{prefix}sticker / {prefix}s / {prefix}fig / {prefix}figurinha (manter proporção)",
-        "{prefix}f / {prefix}fsticker / {prefix}ffig / {prefix}ffigurinha (esticar total)",
-        "{prefix}r / {prefix}rsticker / {prefix}rfig / {prefix}rfigurinha (cortar centro)",
-        "{prefix}sa / {prefix}fa / {prefix}ra (figurinhas com áudio no WhatsApp)"
+        "{prefix}s (com foto/vídeo anexado ou respondendo à mídia)",
+        "{prefix}r (recorta a mídia em quadrado pelo centro)",
+        "{prefix}f (estica a mídia para preencher o quadrado)",
+        "{prefix}sa (com áudio no WhatsApp: vídeo com som ou imagem respondendo ao áudio)",
+        "{prefix}ra (com áudio recortado pelo centro)",
+        "{prefix}fa (com áudio esticado)"
     ],
 
     async execute(message) {
         if (!["whatsapp", "telegram"].includes(message.platform)) {
             if (message.platform === "discord") {
-                return message.reply({ text: "📌 No Discord, use `!dsticker <nome>` para criar figurinhas do servidor ou `!emoji <nome>` para emojis." });
+                const prefix = message.prefix || "!";
+                return message.reply({ text: `📌 No Discord, use \`${prefix}dsticker <nome>\` para criar figurinhas do servidor ou \`${prefix}emoji <nome>\` para emojis.` });
             }
             return message.reply({ text: "❌ O comando de figurinha está disponível para WhatsApp e Telegram." });
         }
 
         const commandName = (message.command || "sticker").toLowerCase();
-        const isAudioSticker = ["sa", "fa", "ra"].includes(commandName);
+        const isAudioSticker = ALL_AUDIO_ALIASES.includes(commandName);
         if (isAudioSticker && message.platform !== "whatsapp") {
             return message.reply({ text: "❌ Figurinhas com áudio estão disponíveis apenas no WhatsApp." });
         }
         const currentMedia = message.media;
         const quotedMedia = message.quoted && message.quoted.media;
-        const isAudio = media => media && (
-            String(media.type || "").toLowerCase() === "audio" ||
-            String(media.mimeType || "").toLowerCase().startsWith("audio/")
-        );
-        const isVisual = media => media && (
-            ["image", "video", "gif", "sticker"].includes(String(media.type || "").toLowerCase()) ||
-            /^(image|video)\//i.test(String(media.mimeType || ""))
-        );
+        const workflow = getStickerWorkflow(message);
+        const mode = getStickerMode(commandName, workflow.lastMode);
+        workflow.lastMode = mode;
         let mediaObj = currentMedia || quotedMedia;
         let audioMedia = null;
 
         if (isAudioSticker) {
-            if (isVisual(currentMedia) && isAudio(quotedMedia)) {
-                mediaObj = currentMedia;
-                audioMedia = quotedMedia;
-            } else if (isAudio(currentMedia) && isVisual(quotedMedia)) {
-                mediaObj = quotedMedia;
-                audioMedia = currentMedia;
-            } else if (String(currentMedia?.type || "").toLowerCase() === "video") {
-                mediaObj = currentMedia;
-                audioMedia = currentMedia;
-            } else if (String(quotedMedia?.type || "").toLowerCase() === "video") {
-                mediaObj = quotedMedia;
-                audioMedia = quotedMedia;
-            } else {
+            const currentAudio = isAudioMedia(currentMedia) ? currentMedia : null;
+            const quotedAudio = isAudioMedia(quotedMedia) ? quotedMedia : null;
+            const currentVisual = isVisualMedia(currentMedia) ? currentMedia : null;
+            const quotedVisual = isVisualMedia(quotedMedia) ? quotedMedia : null;
+            const markedAudio = currentAudio || quotedAudio;
+            const markedVisual = currentVisual || quotedVisual;
+            const markedVideo = [currentVisual, quotedVisual].find(isVideoMedia) || null;
+
+            if (markedVisual && markedAudio) {
+                mediaObj = markedVisual;
+                audioMedia = markedAudio;
+                workflow.pendingMedia = null;
+            } else if (markedVideo && workflow.pendingMedia?.kind === "audio") {
+                mediaObj = markedVideo;
+                audioMedia = workflow.pendingMedia.media;
+                workflow.pendingMedia = null;
+            } else if (markedVideo) {
+                mediaObj = markedVideo;
+                audioMedia = markedVideo;
+                workflow.pendingMedia = null;
+            } else if (markedVisual && workflow.pendingMedia?.kind === "audio") {
+                mediaObj = markedVisual;
+                audioMedia = workflow.pendingMedia.media;
+                workflow.pendingMedia = null;
+            } else if (markedAudio && workflow.pendingMedia?.kind === "visual") {
+                mediaObj = workflow.pendingMedia.media;
+                audioMedia = markedAudio;
+                workflow.pendingMedia = null;
+            } else if (markedAudio) {
+                workflow.pendingMedia = { kind: "audio", media: markedAudio, mode };
                 return message.reply({
-                    text: `⚠️ Para criar figurinha com áudio, use ${message.prefix || "!"}sa em um vídeo com som, ou combine uma imagem/vídeo com um áudio respondendo a uma das mídias. Use fa para esticar ou ra para recortar. O áudio é limitado a 30 segundos.`
+                    text: `✅ Áudio marcado. Agora marque uma foto, GIF, figurinha ou vídeo com \`${message.prefix || "!"}${commandName}\` para criar a figurinha sonora. Se marcar um vídeo, o áudio marcado será usado no lugar do som original.`
+                });
+            } else if (markedVisual) {
+                workflow.pendingMedia = { kind: "visual", media: markedVisual, mode };
+                return message.reply({
+                    text: `✅ Mídia marcada. Agora marque um áudio com \`${message.prefix || "!"}${commandName}\` para juntar os dois e criar a figurinha sonora.`
+                });
+            } else {
+                const p = message.prefix || "!";
+                return message.reply({
+                    text: `🎨 Como utilizar?
+
+🎬 A partir de um vídeo
+
+Marque um vídeo para gerar uma figurinha baseada na imagem e no áudio dele.
+
+🖼️ Imagem + áudio
+
+Responda a uma mensagem de áudio com uma imagem e coloque o comando na legenda. A figurinha será criada usando a imagem enviada e o áudio selecionado.
+
+⚙️ Comandos de ajuste
+
+Os comandos abaixo permitem escolher como a mídia será adaptada ao formato quadrado da figurinha:
+
+"${p}sa" — Gera a figurinha em tamanho normal, utilizando fundo transparente ou preto para ajustar o tamanho da mídia.
+
+"${p}ra" — Faz um recorte quadrado no centro da mídia, ocupando toda a extensão da figurinha.
+
+"${p}fa" — Estica a mídia para preencher o formato quadrado, sem realizar recortes.`
                 });
             }
         }
 
         if (!mediaObj || typeof mediaObj.getBuffer !== "function") {
-            const whatsappLimits = message.platform === "whatsapp"
-                ? "\n\n📏 *Limites experimentais do WhatsApp:* imagem até 100 KB; figurinha animada até 5 MB e GIF/vídeo de até 10 segundos. O limite de KB/MB é da figurinha gerada, não do arquivo enviado."
-                : "";
+            const p = message.prefix || "!";
             return message.reply({
-                text: "⚠️ Envie a foto/vídeo com o comando *" + (message.prefix || "!") + "sticker* na legenda, ou responda/marque uma imagem/vídeo com o comando!\n\n" +
-                      "📌 *Modos disponíveis:*\n" +
-                      "• `!sticker` / `!s` / `!fig` / `!figurinha` — Proporção original\n" +
-                      "• `!f` / `!fsticker` / `!ffig` / `!ffigurinha` — Esticar total\n" +
-                      "• `!r` / `!rsticker` / `!rfig` / `!rfigurinha` — Cortar quadrado no centro\n" +
-                      (message.platform === "whatsapp" ? "• `!sa` / `!fa` / `!ra` — Figurinha com áudio (áudio até 30 segundos)\n" : "") +
-                      whatsappLimits
+                text: `🎨 Como utilizar?
+
+🎬 A partir de um vídeo
+
+Marque um vídeo para gerar uma figurinha baseada na imagem e no áudio dele.
+
+🖼️ Imagem + áudio
+
+Responda a uma mensagem de áudio com uma imagem e coloque o comando na legenda. A figurinha será criada usando a imagem enviada e o áudio selecionado.
+
+⚙️ Comandos de ajuste
+
+Os comandos abaixo permitem escolher como a mídia será adaptada ao formato quadrado da figurinha:
+
+"${p}s" — Gera a figurinha em tamanho normal, utilizando fundo transparente para ajustar o tamanho da mídia.
+
+"${p}r" — Faz um recorte quadrado no centro da mídia, ocupando toda a extensão da figurinha.
+
+"${p}f" — Estica a mídia para preencher o formato quadrado, sem realizar recortes.
+
+🔊 Com áudio (somente WhatsApp):
+
+"${p}sa" — Gera a figurinha em tamanho normal, utilizando fundo transparente ou preto para ajustar o tamanho da mídia.
+
+"${p}ra" — Faz um recorte quadrado no centro da mídia, ocupando toda a extensão da figurinha.
+
+"${p}fa" — Estica a mídia para preencher o formato quadrado, sem realizar recortes.`
             });
         }
 
@@ -110,33 +273,34 @@ Envie uma foto ou vídeo com o comando na legenda, ou responda à mensagem de m�
                 return message.reply({ text: "❌ Não foi possível baixar a mídia da mensagem." });
             }
 
-            let mode = "contain";
-            if (["f", "fsticker", "ffig", "ffigurinha", "fa"].includes(commandName)) {
-                mode = "fill";
-            } else if (["r", "rsticker", "rfig", "rfigurinha", "ra"].includes(commandName)) {
-                mode = "cover";
-            }
-
             const configFn = message.functions?.config || require("../../functions/config");
-            const stickerConfig = typeof configFn.getStickerConfig === "function"
+            const baseStickerConfig = typeof configFn.getStickerConfig === "function"
                 ? configFn.getStickerConfig()
                 : {
                     packName: configFn.getBotName?.() || "Sat Bot",
                     authorName: configFn.getBotName?.() || "Sat Bot",
-                    description: "venha pro SatBot https://titannickbub.neocities.org/"
+                    description: "venha pro SatBot\nhttps://titannickbub.neocities.org/"
                 };
+            const stickerConfig = resolveStickerConfig(message, baseStickerConfig);
+
+            const packName = formatStickerPlaceholders(stickerConfig.packName, message, configFn.getBotName?.());
+            const authorName = formatStickerPlaceholders(stickerConfig.authorName, message, configFn.getBotName?.());
+            const description = formatStickerPlaceholders(stickerConfig.description, message, configFn.getBotName?.());
 
             const telegramSticker = message.platform === "telegram"
                 ? await createTelegramSticker(buffer, {
                     mimeType: mediaObj.mimeType,
                     type: mediaObj.type,
                     mode,
-                    packName: stickerConfig.packName,
-                    authorName: stickerConfig.authorName,
-                    description: stickerConfig.description
+                    packName,
+                    authorName,
+                    description,
+                    message
                 })
                 : null;
-            const stickerBuffer = telegramSticker
+            const stickerBuffer = isAudioSticker && String(mediaObj.type || "").toLowerCase() === "sticker"
+                ? buffer
+                : telegramSticker
                 ? telegramSticker.buffer
                 : await createStickerBuffer(buffer, {
                     mimeType: mediaObj.mimeType,
@@ -144,10 +308,11 @@ Envie uma foto ou vídeo com o comando na legenda, ou responda à mensagem de m�
                     platform: message.platform,
                     durationSeconds: mediaObj.raw?.seconds,
                     mode,
-                    packName: stickerConfig.packName,
-                    authorName: stickerConfig.authorName,
-                    description: stickerConfig.description,
-                    addMetadata: message.platform === "whatsapp"
+                    packName,
+                    authorName,
+                    description,
+                    addMetadata: message.platform === "whatsapp",
+                    message
                 });
 
             if (isAudioSticker) {
@@ -155,6 +320,7 @@ Envie uma foto ou vídeo com o comando na legenda, ou responda à mensagem de m�
                 const audioBuffer = audioMedia === mediaObj
                     ? buffer
                     : await audioMedia.getBuffer();
+
                 const audio = await createAudioStickerAudio(audioBuffer);
                 const metadata = await require("sharp")(stickerBuffer, { animated: true, failOn: "none" }).metadata();
                 await message.replyAudioSticker({
@@ -162,6 +328,7 @@ Envie uma foto ou vídeo com o comando na legenda, ou responda à mensagem de m�
                     audio: audio.buffer,
                     durationSeconds: audio.durationSeconds,
                     waveform: audio.waveform,
+                    firstFrameLength: mediaObj.raw?.firstFrameLength,
                     width: metadata.width || 512,
                     height: metadata.pageHeight || metadata.height || 512,
                     isAnimated: (Number(metadata.pages) || 1) > 1
@@ -246,17 +413,19 @@ Envie uma foto ou vídeo com o comando na legenda, ou responda à mensagem de m�
             console.error("[COMANDO STICKER] Erro ao converter figurinha:", err.message || err);
             await message.react("❌").catch(() => {});
             if (err.code === "STICKER_DURATION_LIMIT") {
-                return message.reply({ text: "❌ No WhatsApp, GIFs/vídeos para figurinhas podem ter no máximo 10 segundos." });
+                const prefix = message.prefix || "!";
+                return message.reply({ text: `❌ No WhatsApp, GIFs/vídeos para figurinhas podem ter no máximo 10 segundos.\n\nUse \`${prefix}cortar\` para selecionar o trecho do vídeo que quer usar na figurinha, depois tente novamente.` });
             }
             if (err.code === "STICKER_SIZE_LIMIT") {
                 const limit = mediaObj.type === "video" || mediaObj.type === "gif" ||
                     String(mediaObj.mimeType || "").toLowerCase().includes("gif")
-                    ? "5 MB (limite experimental) para figurinhas animadas"
+                    ? "500 KB para figurinhas animadas"
                     : "100 KB para figurinhas estáticas";
-                return message.reply({ text: `❌ A figurinha gerada excedeu o limite do WhatsApp de ${limit}. Tente uma mídia mais simples ou curta.` });
+                const prefix = message.prefix || "!";
+                return message.reply({ text: `❌ A figurinha gerada excedeu o limite do WhatsApp de ${limit} mesmo após a compressão.\n\nTente usar \`${prefix}cortar\` para selecionar um trecho menor do vídeo.` });
             }
             const whatsappLimits = message.platform === "whatsapp"
-                ? " No WhatsApp: GIFs/vídeos até 10 segundos; figurinha final até 5 MB (limite experimental) se animada ou 100 KB se estática."
+                ? ` No WhatsApp: GIFs/vídeos até 10 segundos; figurinha animada até 500 KB (comprimida automaticamente) ou 100 KB se estática. Vídeos mais longos: use \`${message.prefix || "!"}cortar\` para selecionar o trecho.`
                 : "";
             return message.reply({ text: `❌ Falha ao criar a figurinha. Envie uma imagem, GIF ou vídeo válido.${whatsappLimits}` });
         }

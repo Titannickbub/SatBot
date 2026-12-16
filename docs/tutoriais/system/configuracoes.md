@@ -56,13 +56,15 @@ manualmente:
 
 ```text
 !su onlychats list
-!su nofap @usuario 01/09/2026 12:00
+!su mi on
+!su inc off
 !su atualizar_chats confirmar
 ```
 
 - `onlychats` encaminha ao comando de lista de chats permitidos.
-- `nofap` corrige a data de início da sequência de um participante no
-  grupo/servidor atual. Informe uma data passada válida; a hora é opcional.
+- `mi`/`inc` exibem ou ocultam no menu comandos incompatíveis com a plataforma
+  atual. Por padrão, eles ficam ocultos; use `on` para mostrar comandos de todas
+  as plataformas e `off` para voltar ao filtro.
 - `atualizar_chats confirmar` verifica grupos e servidores salvos que o bot
   deixou e remove dados órfãos confirmados. É uma operação destrutiva: confira
   o aviso antes de confirmar. Falhas de verificação preservam os dados não

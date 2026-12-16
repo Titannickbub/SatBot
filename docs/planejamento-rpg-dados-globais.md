@@ -1,7 +1,6 @@
 # Planejamento — Dados do criador de personagens
 
-**Status:** rascunho do catálogo global de personagens, fraquezas, golpes e
-efeitos. As fórmulas são sugestões iniciais para balanceamento.
+**Status:** catálogo global e regras iniciais do RPG Maker/combate PvP.
 
 Este documento fica restrito aos dados que o criador de personagens deverá
 armazenar. O catálogo de personagens, fraquezas, golpes e efeitos fica junto em
@@ -36,6 +35,9 @@ settings/rpg/personagens_media/
 |---|---|
 | `id` | Número único do personagem; a sequência começa em `0` |
 | `nome` | Nome exibido do personagem |
+| `base` | Obra/franquia de origem ou inspiração; agrupa o catálogo (ex.: `REZERO`) |
+| `sexo` | Sexo/categoria informativa: `feminino`, `masculino`, `intersexo`, `nao_binario`, `agenero` ou `desconhecido` |
+| `raridade` | Uma das raridades globais usadas pelos cosméticos: `comum`, `incomum`, `raro`, `epico` ou `lendario` |
 | `media` | Uma referência ao arquivo de imagem separado |
 | `hp` | Vida inicial do personagem no nível inicial |
 | `mana` | Quantidade inicial de mana |
@@ -63,8 +65,11 @@ vale como lista vazia. Se `podeClonarGolpes` for `false`, `golpesPermanentes`
 Este exemplo reúne a lista editável de fraquezas, efeitos, golpes globais e dois
 personagens. O primeiro tem progressão fixa e não tem afinidades; o segundo é
 clonador e tem o golpe “Clone Travado”. Os nomes e números são ilustrativos.
-Atributos são valores iniciais e o cálculo de crescimento por nível será
-planejado depois.
+Atributos no catálogo são valores-base de nível 1. Para personagens possuídos,
+cada nível aplica 5% sobre o valor-base em HP, mana, stamina e agilidade:
+`floor(valor base × (100 + 5 × (nível − 1)) / 100)`. O cálculo não altera o
+catálogo nem os atributos de personagens exibidos na loja; valores-base zero
+permanecem zero.
 
 ```json
 {
@@ -85,7 +90,9 @@ planejado depois.
   "efeitos": [
     {
       "id": 0,
-      "nome": "Congelado"
+      "nome": "Congelado",
+      "afinidadeId": 1,
+      "danoPassivoPorRodada": 4
     },
     {
       "id": 1,
@@ -148,6 +155,9 @@ planejado depois.
     {
       "id": 0,
       "nome": "Lume",
+      "base": "ORIGINAL",
+      "sexo": "desconhecido",
+      "raridade": "comum",
       "media": [
         {
           "type": "photo",
@@ -166,6 +176,9 @@ planejado depois.
     {
       "id": 1,
       "nome": "Eco",
+      "base": "ORIGINAL",
+      "sexo": "desconhecido",
+      "raridade": "raro",
       "media": [
         {
           "type": "photo",
@@ -191,6 +204,8 @@ não tem `afinidades`; `Eco` tem duas afinidades. Os campos `fraquezas` e
 `afinidades` aceitam vários IDs e referenciam a lista global `fraquezas`.
 `afinidades` pode ser omitido, o que equivale a uma lista vazia. Cada golpe
 com tipo de dano também referencia um item dessa lista em `tipoFraquezaId`.
+Qualquer personagem com raridade `comum` pode ser oferecido como personagem
+inicial gratuito; cada jogador pode escolher somente um.
 As imagens ficam em arquivos separados, como
 `settings/rpg/personagens_media/0.png` e `settings/rpg/personagens_media/1.png`.
 
@@ -231,8 +246,7 @@ partir das regras descritas:
 | `efeitos` | IDs de efeitos globais aplicados pelo golpe; pode ser vazio |
 
 Um custo pode ser zero se o golpe não consumir aquele recurso. Custos negativos
-não são válidos. Um custo de HP pode derrotar quem usou o golpe. Duração,
-chance e demais regras de aplicação dos efeitos ainda precisam ser definidas.
+não são válidos. Um custo de HP pode derrotar quem usou o golpe.
 
 `frases` contém uma ou mais mensagens alternativas. Ao executar o golpe, o bot
 escolhe uma delas e substitui `{personagem}` pelo nome do personagem que usou o
@@ -242,30 +256,28 @@ representam esses valores.
 
 ### Dano por fraqueza e afinidade
 
-Sugestão inicial, aplicada ao dano base do golpe:
+Regra atual, aplicada ao dano base do golpe:
 
 - Se o tipo do golpe corresponder a uma fraqueza do alvo:
-  `dano = arredondar(danoBase × 1,30)` (30% a mais).
+  `dano = floor(danoBase × 2)`.
 - Se corresponder a uma afinidade do alvo:
-  `dano = arredondar(danoBase × 0,70)` (30% a menos).
+  `dano = floor(danoBase × 0,5)`.
 - Se não corresponder a nenhum dos dois:
   `dano = danoBase`.
 
 Como cada golpe tem um tipo, ter várias fraquezas ou afinidades permite cobrir
-mais tipos diferentes; não acumula vários bônus para o mesmo golpe. Sugestão:
-impedir que o mesmo ID apareça ao mesmo tempo nas fraquezas e afinidades de um
-personagem. Ordem em relação a outros efeitos e arredondamento final precisam
-ser confirmados.
+mais tipos diferentes; não acumula vários bônus para o mesmo golpe. Se um tipo
+aparecer nas duas listas, fraqueza tem prioridade.
 
 ### Efeitos
 
-Os efeitos também ficam no JSON global, e golpes os referenciam por ID. O
-exemplo inclui **Congelado** e **Paralisado**; outros efeitos podem ser
-adicionados à lista sem duplicar suas definições nos golpes.
-
-Chegar a zero de stamina pode deixar o personagem paralisado. A duração da
-paralisia, a recuperação e os efeitos de congelamento ainda serão definidos.
-O custo de HP pode levar o próprio usuário a zero HP e derrotá-lo.
+Os efeitos também ficam no JSON global, e golpes os referenciam por ID. Cada
+efeito possui `afinidadeId` (tipo associado, ou `null`) e
+`danoPassivoPorRodada` (valor numérico, zero se não houver dano passivo).
+**Congelado** aplica o tipo Gelo, causa 4 de dano passivo ao fim de cada rodada
+e dura até a batalha terminar; não acumula. A afinidade correspondente impede
+a aplicação do efeito sem anular o dano imediato do golpe. A fraqueza
+correspondente dobra o dano passivo.
 
 ### Progressão fixa
 
@@ -275,11 +287,17 @@ Os golpes permanentes de cada personagem ficam na lista
 ter golpes exclusivos. `golpesPermanentes` é obrigatório para personagens que
 não clonam e opcional para personagens clonadores.
 
+Ao atingir o nível de desbloqueio, o personagem aprende automaticamente os
+golpes permanentes disponíveis, em ordem, até alcançar
+`limiteGolpesAprendidos`. Para personagens que já passaram desses níveis, a
+correção é feita apenas quando entram em batalha: o bot confere as duas equipes,
+concede o que couber no limite e avisa quais golpes foram aprendidos.
+
 “Permanente” indica que o golpe faz parte da progressão fixa do personagem,
 não que seja impossível esquecê-lo. Se o limite de golpes estiver cheio, o
-jogador pode esquecer um golpe mantido para abrir espaço para outro permitido
-pela progressão. Um personagem que não clona também pode esquecer um golpe
-permanente para aprender outro que já esteja disponível na progressão.
+jogador escolhe qual golpe mantido esquecer para aprender outro permitido pela
+progressão. O golpe esquecido não volta automaticamente, mas pode ser reaprendido
+manualmente quando estiver disponível e houver espaço.
 
 ### Clonagem de golpes
 
@@ -354,12 +372,11 @@ e sessões do painel web; IDs consolidados não podem deixar referências antiga
   com IDs removidos.
 - Como editar ou remover uma fraqueza que já esteja referenciada por
   personagens ou golpes.
-- Testar e ajustar os modificadores sugeridos de 30% a mais/menos.
+- Testar e ajustar os modificadores de dano por fraqueza e afinidade.
 - Testar a curva exponencial de HP e definir o limite de nível ou ajustar a taxa
   de crescimento.
 - Definir o crescimento de mana, stamina e agilidade por nível.
-- Definir duração, chance e recuperação dos efeitos, incluindo congelamento e
-  paralisia por stamina zerada.
+- Definir efeitos adicionais, chance de aplicação e regras de recuperação.
 - Definir se `Clone Travado` ocupa um espaço do limite total de golpes.
 - Definir como golpes permanentes esquecidos podem ser reaprendidos.
 
@@ -379,11 +396,16 @@ ficam em `settings/rpg/personagens_media/`. A edição é exclusiva para SU.
   `!rpggolpe tipo <id|nenhum>` ou os botões para escolher o tipo,
   `!rpggolpe efeito <id>` para adicionar um efeito e `!rpggolpe salvar` para
   gravar.
-- `!rpgpersonagem criar` inicia o assistente de personagens. Envie a imagem
-  anexada ou responda à imagem com `!rpgpersonagem continuar`. Use `fim` para
-  concluir seleções, `!rpgpersonagem clonar sim|nao` para definir clonagem,
+- `!rpgpersonagem criar` inicia o assistente de personagens. Informe nome e
+  base/obra de origem (ex.: `REZERO`), selecione o sexo (por botões ou com
+  `!rpgpersonagem sexo <feminino|masculino|intersexo|nao_binario|agenero|desconhecido>`),
+  depois envie a imagem anexada ou responda à imagem com
+  `!rpgpersonagem continuar`. Use `fim` para concluir
+  seleções, `!rpgpersonagem clonar sim|nao` para definir clonagem,
   `!rpgpersonagem golpe <id>` para selecionar um golpe permanente,
-  `!rpgpersonagem limite ilimitado` para remover o limite e
+  `!rpgpersonagem limite ilimitado` para remover o limite e escolha uma
+  raridade (`comum`, `incomum`, `raro`, `epico`, `lendario`) com os botões ou
+  `!rpgpersonagem raridade <valor>`; por fim,
   `!rpgpersonagem salvar` para gravar.
 - `cancelar` encerra um rascunho ativo nos assistentes de golpe e personagem.
 
@@ -397,6 +419,68 @@ reiniciar antes de salvar.
 No Painel SU há o link **RPG Maker**. O painel separa **Atributos**, **Golpes**
 e **Personagens** em áreas próprias; cada área oferece as ações **Criar**,
 **Editar** e **Ver lista**. A área de atributos também administra efeitos.
-Edições preservam os IDs e validam referências existentes. A API valida sessão,
-origem da solicitação e vínculo SU da plataforma. Imagens aceitas: PNG, JPEG,
-GIF ou WebP, com limite de 8 MB.
+O criador de personagens permite informar a base e escolher sexo e raridade.
+Edições preservam os IDs e validam referências existentes. A API valida sessão, origem
+da solicitação e vínculo SU da plataforma. Imagens aceitas: PNG, JPEG, GIF ou
+WebP, com limite de 8 MB.
+
+## Progresso de jogador RPG
+
+O perfil RPG fica dentro do registro da Conta Central em
+`settings/central-accounts.json`, separado dos dados de XP local e SatCoins.
+Esse armazenamento faz o progresso acompanhar a identidade central nas uniões
+de contas. Quando duas contas são unidas, XP e saldo global são somados;
+personagens são combinados, preservando o maior nível e unindo golpes
+aprendidos. Uma escolha inicial existente na conta de destino tem precedência;
+caso contrário, a escolha da conta de origem é mantida.
+Personagens existentes no catálogo que ainda não tenham o campo `raridade`
+recebem `incomum` automaticamente na primeira leitura, evitando torná-los
+opções iniciais comuns sem uma decisão explícita do SU.
+Personagens legados sem `base` recebem `Sem base`; os que não tiverem `sexo`
+recebem `desconhecido`. Novos personagens exigem ambos os campos.
+
+Estrutura inicial:
+
+```json
+{
+  "rpg": {
+    "xp": 0,
+    "globalCurrency": 0,
+    "initialCharacterId": 0,
+    "characters": [
+      {
+        "characterId": 0,
+        "level": 1,
+        "learnedMoveIds": [0]
+      }
+    ]
+  }
+}
+```
+
+`globalCurrency` é um saldo técnico, ainda sem nome ou regras de obtenção.
+Escolher o personagem inicial grava a decisão uma única vez, concede o
+personagem no nível 1 e registra os golpes disponíveis nesse nível.
+
+### Comandos de jogador
+
+Os comandos dos membros ficam em `commands/economia/rpg`; a configuração
+administrativa fica em `commands/adm/rpg`. O criador de personagens continua
+restrito a SU em `commands/system/rpg_maker`.
+
+- `!rpg` exibe o perfil RPG, incluindo XP, personagem inicial e personagens
+  possuídos.
+- `!meus_personagens [página]` lista personagens possuídos em texto, até 10 por
+  página.
+- `!catalogo [help|página]` exibe as instruções ou lista apenas as bases disponíveis, até 10 por página.
+  Escolher uma base abre a lista dos personagens dela; no Discord e Telegram,
+  selecionar um personagem abre seu card, com retorno à lista da base.
+- `!catalogo base <número> [página]` abre os personagens da base escolhida.
+  Personagens comuns elegíveis podem ser escolhidos como inicial pelo card ou
+  com `!catalogo escolher <id>`.
+- `!personagem <id ou nome>` mostra o card de qualquer personagem do catálogo.
+- `!rpgver <id ou nome>` mostra o card atualizado de um personagem possuído.
+- As listas de bases e personagens são paginadas em todos os canais; no
+  WhatsApp, omitir a página abre a primeira.
+- A escolha inicial é permanente e só pode ser feita uma vez por Conta
+  Central. Raridade `comum` é o nível mais baixo e o único elegível.

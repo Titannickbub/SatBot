@@ -1,9 +1,8 @@
 const centralAccountsStore = require("../functions/centralAccounts");
-const { updateParticipantInteraction } = require("../functions/nofapGroupHelper");
 
 module.exports = {
     name: "trackInteraction",
-    description: "Registra última interação para contas centrais e para o desafio NoFap/Setembro.",
+    description: "Registra a última interação para contas centrais.",
     priority: 20,
     runOn: "all",
     async execute(message) {
@@ -18,16 +17,6 @@ module.exports = {
                 });
                 if (central && typeof store.setLastInteraction === "function") {
                     await store.setLastInteraction(central.id, new Date().toISOString());
-                }
-
-                if (message.chatId && String(message.chatId).endsWith("@g.us")) {
-                    updateParticipantInteraction(message.platform, message.chatId, central.id, {
-                        name: message.username || message.displayName || message.name || "Usuário",
-                        platform: message.platform,
-                        platformId: message.userId,
-                        lastInteraction: new Date().toISOString(),
-                        active: true
-                    });
                 }
             }
         } catch (err) {

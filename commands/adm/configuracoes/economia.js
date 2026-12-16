@@ -23,6 +23,13 @@ function helpText(message) {
     return DESCRIPTION.replaceAll("{prefix}", message.prefix || "!");
 }
 
+function formatDate(value) {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime())
+        ? "desconhecida"
+        : date.toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" });
+}
+
 module.exports = {
     name: "economia",
     aliases: ["configeconomia", "economy"],
@@ -51,8 +58,11 @@ module.exports = {
             return message.reply({ text: "✅ Economia desativada neste grupo/servidor. Os saldos foram preservados." });
         }
         if (action === "status") {
+            const metadata = economy.getSystemMetadata(message);
             return message.reply({
-                text: `💰 Economia: ${economy.isEnabled(message) ? "ativada" : "desativada"}`
+                text: `💰 Economia: ${economy.isEnabled(message) ? "ativada" : "desativada"}\n` +
+                    `📅 Contador criado em: ${formatDate(metadata?.createdAt)}\n` +
+                    `🔄 Último reset: ${metadata?.resetAt ? formatDate(metadata.resetAt) : "nunca resetado"}`
             });
         }
         return message.reply({

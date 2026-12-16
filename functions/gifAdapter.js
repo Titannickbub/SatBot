@@ -83,4 +83,50 @@ function convertGifToMp4(gifBuffer) {
     });
 }
 
-module.exports = { detectBufferFormat, convertGifToMp4 };
+function convertMediaToGif(mediaBuffer, inputExt = "webm") {
+    if (!Buffer.isBuffer(mediaBuffer) || mediaBuffer.length === 0) {
+        return Promise.reject(new Error("O buffer informado não é uma mídia válida."));
+    }
+
+    const normalizedExt = /^[a-z0-9]+$/i.test(inputExt) ? inputExt.toLowerCase() : "webm";
+    return new Promise((resolve, reject) => {
+        const id = `satbot_media_${process.pid}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        const inputPath = path.join(os.tmpdir(), `${id}.${normalizedExt}`);
+        const outputPath = path.join(os.tmpdir(), `${id}.gif`);
+        const args = [
+            "-y",
+            "-i", inputPath,
+            "-vf", "fps=15,scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000",
+            "-loop", "0",
+            outputPath
+        ];
+
+        try {
+            fs.writeFileSync(inputPath, mediaBuffer);
+        } catch (error) {
+            return reject(new Error(`Não foi possível preparar a mídia para conversão: ${error.message}`));
+        }
+
+        execFile(ffmpegPath, args, { timeout: 30000 }, error => {
+            try { fs.unlinkSync(inputPath); } catch {}
+            if (error) {
+                try { fs.unlinkSync(outputPath); } catch {}
+                return reject(new Error(`ffmpeg falhou ao converter a mídia para GIF: ${error.message}`));
+            }
+
+            try {
+                const gifBuffer = fs.readFileSync(outputPath);
+                fs.unlinkSync(outputPath);
+                if (gifBuffer.length < 100 || !detectBufferFormat(gifBuffer).isRealGif) {
+                    return reject(new Error("ffmpeg gerou um GIF vazio ou inválido."));
+                }
+                resolve(gifBuffer);
+            } catch (readError) {
+                try { fs.unlinkSync(outputPath); } catch {}
+                reject(new Error(`Não foi possível ler o GIF convertido: ${readError.message}`));
+            }
+        });
+    });
+}
+
+module.exports = { detectBufferFormat, convertGifToMp4, convertMediaToGif };

@@ -1,4 +1,5 @@
 const economy = require("../../functions/economy");
+const economyTaskFlow = require("../../functions/economyTaskFlow");
 
 const DEFAULT_BET = 1000;
 const FRUITS = ["🍒", "🍋", "🍉", "🍇", "🍊", "🍎", "🍓", "🥝"];
@@ -21,7 +22,7 @@ module.exports = {
     name: "cassino",
     aliases: ["casino", "slot"],
     category: "economia/trabalhos",
-    description: `🎰 Aposta satcoins no caça-níqueis de frutas para concorrer a prêmios e multiplicar suas moedas.
+    description: `🎰 Aposta satcoins no caça-níqueis de frutas para concorrer a prêmios e multiplicar suas moedas. O resultado chega após 5 segundos.
 
 📝 1. Gire a roleta informando o valor da aposta (padrão: 10 satcoins):
 {prefix}cassino
@@ -34,6 +35,9 @@ Combine 3 frutas iguais para ganhar o prêmio máximo: 11x a aposta (lucro líqu
     usage: "{prefix}cassino [numero]",
 
     async execute(message) {
+        if (typeof message.onWebTaskResult !== "function") {
+            return economyTaskFlow.startTask(message, "cassino");
+        }
         if (!economy.getScope(message)) {
             return message.reply({ text: "❌ O cassino só funciona em grupos ou servidores." });
         }
@@ -99,6 +103,31 @@ function parseBet(args) {
 }
 
 async function replyResult(message, result) {
+    if (typeof message.onWebTaskResult === "function") {
+        const netAmount = Number(result.amount) || 0;
+        const played = Array.isArray(result.result);
+        message.onWebTaskResult({
+            type: "casino",
+            title: "Resultado do cassino",
+            icon: "🎰",
+            success: played && result.payout > 0,
+            message: result.status,
+            amountLabel: result.payout > 0
+                ? "Prêmio"
+                : netAmount < 0 ? "Saldo perdido" : null,
+            amountFormatted: result.payout > 0
+                ? economy.formatMoney(result.payout)
+                : netAmount < 0 ? economy.formatMoney(Math.abs(netAmount)) : null,
+            resultLabel: "Caça-níquel",
+            resultValue: played ? result.result.join(" | ") : "Aposta não realizada",
+            extraLabel: netAmount > 0 ? "Lucro líquido" : null,
+            extraValue: netAmount > 0 ? economy.formatMoney(netAmount) : null,
+            balanceFormatted: economy.formatMoney(result.balance),
+            remainingLabel: "Jogadas restantes hoje",
+            remaining: result.remaining
+        });
+    }
+
     if (message.platform !== "discord" && result.reason === "limit") {
         const notice = createResetNotice();
         if (message.platform === "telegram") {
@@ -198,3 +227,6 @@ function createResetNotice() {
 function pickRandom(items) {
     return items[Math.floor(Math.random() * items.length)];
 }
+
+module.exports.parseBet = parseBet;
+module.exports.defaultBet = DEFAULT_BET;

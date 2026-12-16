@@ -47,7 +47,7 @@ npm --version
 git --version
 ```
 
-O Node.js precisa ser versão 18 ou superior. Agora baixe o projeto e inicie o
+O Node.js precisa ser versão 20.9 ou superior. Agora baixe o projeto e inicie o
 bot:
 
 ```bash
@@ -69,7 +69,7 @@ Usuário, siga o [guia de login](./como-logar.md).
 
 Os comandos abaixo são para Debian 12 ou superior, Ubuntu 24.04 ou superior e
 Fedora atual. Em outra distribuição, use o gerenciador de pacotes dela e
-instale Git, Node.js 18 ou superior e npm antes de continuar.
+instale Git, Node.js 20.9 ou superior e npm antes de continuar.
 
 ### Debian ou Ubuntu
 
@@ -97,7 +97,7 @@ npm --version
 git --version
 ```
 
-Confirme que `node --version` mostra a versão 18 ou superior. Depois, escolha
+Confirme que `node --version` mostra a versão 20.9 ou superior. Depois, escolha
 uma das formas de obter o projeto.
 
 ### Opção 1: clonar o repositório

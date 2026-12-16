@@ -95,6 +95,14 @@ No modo de cofre "Roubo permitido", a tentativa pode atingir a carteira ou o cof
     usage: "{prefix}roubar @marcar",
 
     async execute(message) {
+        if (typeof message.onWebTaskResult === "function") {
+            const target = economy.getAccountByUser(message, message.taskTargetId);
+            if (!target) {
+                throw new Error("A carteira da vítima não está mais disponível.");
+            }
+            return performRobbery(message, target);
+        }
+
         if (!economy.getScope(message)) {
             return message.reply({ text: "❌ O roubo só funciona em grupos ou servidores." });
         }
@@ -106,12 +114,16 @@ No modo de cofre "Roubo permitido", a tentativa pode atingir a carteira ou o cof
             });
         }
 
-        const result = economy.rob(message, target.userId);
-        const xpResult = await xp.addActivityXp(message, "robbery", result);
-        result.activityXp = xpResult?.amount || 0;
-        return replyResult(message, result, target);
+        return performRobbery(message, target);
     }
 };
+
+async function performRobbery(message, target) {
+    const result = economy.rob(message, target.userId);
+    const xpResult = await xp.addActivityXp(message, "robbery", result);
+    result.activityXp = xpResult?.amount || 0;
+    return replyResult(message, result, target);
+}
 
 function resolveTarget(message) {
     const directTarget = message.args?.join(" ").trim();
@@ -148,6 +160,26 @@ function normalizeId(platform, value) {
 async function replyResult(message, result, target) {
     const targetName = target.displayName || target.username || target.userId;
     const amount = economy.formatMoney(Math.abs(result.amount));
+    const status = getStatus(result.outcome);
+    if (typeof message.onWebTaskResult === "function") {
+        message.onWebTaskResult({
+            type: "robbery",
+            title: result.robbed ? "Roubo realizado" : "Roubo frustrado",
+            icon: "🥷",
+            success: result.robbed,
+            message: status,
+            amountLabel: result.amount ? "Impacto financeiro" : null,
+            amountFormatted: result.amount ? amount : null,
+            balanceFormatted: economy.formatMoney(result.balance),
+            resultLabel: "Vítima",
+            resultValue: `${targetName} (ID: ${target.userId})`,
+            extraLabel: result.source ? "Saldo visado" : null,
+            extraValue: result.source === "vault" ? "Cofre" : result.source === "wallet" ? "Carteira" : null,
+            remainingLabel: "Tentativas restantes hoje",
+            remaining: result.remaining,
+            xp: result.activityXp || 0
+        });
+    }
     const details = [
         `**Vítima:** ${formatMention(message, target)}`,
         result.source ? `**Saldo visado:** ${result.source === "vault" ? "Cofre" : "Carteira"}` : null,
@@ -156,7 +188,7 @@ async function replyResult(message, result, target) {
         `**Tentativas restantes:** ${result.remaining}`,
         `**XP da atividade:** +${result.activityXp || 0}`,
         "",
-        getStatus(result.outcome)
+        status
     ].filter(Boolean).join("\n");
 
     if (message.platform === "discord") {

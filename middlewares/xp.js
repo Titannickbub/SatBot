@@ -11,7 +11,7 @@ module.exports = {
         if (message.platform === "discord" && message.raw?.author?.bot) return;
         if (message.raw?.from?.is_bot) return;
 
-        const result = xp.addMessageXp(message);
+        const result = await xp.addMessageXp(message);
         if (!result?.levelUp || result.config.muted) return;
 
         await xp.notifyLevelUp(message, result.level, result.config, result.reward);

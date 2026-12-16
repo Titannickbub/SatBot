@@ -55,6 +55,7 @@ mute silencia o membro temporariamente; kick expulsa; ban bane. As ações kick 
 {prefix}antiraid flood 8 12
 
 Define quantas mensagens um membro pode enviar dentro da janela de tempo. Exemplo: 8 mensagens em 12 segundos. A janela também é usada para os limites de repetição, links e convites.
+Mensagens idênticas usam a mesma quantidade do limite geral de flood.
 
 🔗 4. Configure os limites de links e convites:
 {prefix}antiraid links <limite-links> <limite-convites>
@@ -143,7 +144,7 @@ No Discord, também é possível gerenciar exceções por cargo. A lista branca 
                 `• Ativo: ${currentCfg.enabled ? "✅ Sim" : "❌ Não"}`,
                 `• Ação: ${currentCfg.action || "mute"}`,
                 `• Limite: ${currentCfg.maxMessagesPerWindow || 8} msgs em ${currentCfg.windowSeconds || 12}s`,
-                `• Mensagens repetidas: ${currentCfg.repeatedMessageLimit || 4} em ${currentCfg.windowSeconds || 12}s`,
+                `• Mensagens repetidas: ${currentCfg.maxMessagesPerWindow || 8} em ${currentCfg.windowSeconds || 12}s`,
                 `• Links: ${currentCfg.linkLimit || 3} em ${currentCfg.windowSeconds || 12}s`,
                 `• Convites: ${currentCfg.inviteLimit || 2} em ${currentCfg.windowSeconds || 12}s`,
                 `• Nível: ${resolved?.level || defaultLevel}`,
@@ -179,7 +180,6 @@ No Discord, também é possível gerenciar exceções por cargo. A lista branca 
                 action: currentCfg.action || "mute",
                 maxMessagesPerWindow: currentCfg.maxMessagesPerWindow || 8,
                 windowSeconds: currentCfg.windowSeconds || 12,
-                repeatedMessageLimit: currentCfg.repeatedMessageLimit || 4,
                 inviteLimit: currentCfg.inviteLimit || 2,
                 linkLimit: currentCfg.linkLimit || 3,
                 mentionLimit: currentCfg.mentionLimit || 6,
@@ -207,7 +207,6 @@ No Discord, também é possível gerenciar exceções por cargo. A lista branca 
                 action,
                 maxMessagesPerWindow: currentCfg.maxMessagesPerWindow || 8,
                 windowSeconds: currentCfg.windowSeconds || 12,
-                repeatedMessageLimit: currentCfg.repeatedMessageLimit || 4,
                 inviteLimit: currentCfg.inviteLimit || 2,
                 linkLimit: currentCfg.linkLimit || 3,
                 mentionLimit: currentCfg.mentionLimit || 6,
@@ -236,7 +235,6 @@ No Discord, também é possível gerenciar exceções por cargo. A lista branca 
                 action: currentCfg.action || "mute",
                 maxMessagesPerWindow: limit,
                 windowSeconds: seconds,
-                repeatedMessageLimit: currentCfg.repeatedMessageLimit || 4,
                 inviteLimit: currentCfg.inviteLimit || 2,
                 linkLimit: currentCfg.linkLimit || 3,
                 mentionLimit: currentCfg.mentionLimit || 6,
@@ -265,7 +263,6 @@ No Discord, também é possível gerenciar exceções por cargo. A lista branca 
                 action: currentCfg.action || "mute",
                 maxMessagesPerWindow: currentCfg.maxMessagesPerWindow || 8,
                 windowSeconds: currentCfg.windowSeconds || 12,
-                repeatedMessageLimit: currentCfg.repeatedMessageLimit || 4,
                 inviteLimit,
                 linkLimit,
                 mentionLimit: currentCfg.mentionLimit || 6,
@@ -458,7 +455,6 @@ No Discord, também é possível gerenciar exceções por cargo. A lista branca 
                 action: currentCfg.action || "mute",
                 maxMessagesPerWindow: currentCfg.maxMessagesPerWindow || 8,
                 windowSeconds: currentCfg.windowSeconds || 12,
-                repeatedMessageLimit: currentCfg.repeatedMessageLimit || 4,
                 inviteLimit: currentCfg.inviteLimit || 2,
                 linkLimit: currentCfg.linkLimit || 3,
                 mentionLimit: currentCfg.mentionLimit || 6,

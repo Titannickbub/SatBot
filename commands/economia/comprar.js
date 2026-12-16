@@ -15,12 +15,14 @@ module.exports = {
 📝 1. Compre informando o número ou nome do item da loja:
 {prefix}comprar 1
 {prefix}comprar resetar trabalho
+{prefix}comprar monocromos 2
+{prefix}comprar 9 2
 {prefix}comprar escudo
 {prefix}comprar 2000
 {prefix}comprar fundo azul
 {prefix}comprar linha azul
 
-Consulte a {prefix}loja para verificar a lista de produtos, números e preços atuais.
+Consulte a {prefix}loja para verificar a lista de produtos, números e preços atuais. Compras de Monocromos permitem informar a quantidade e os botões oferecem 1x, 5x, 10x e a quantidade necessária para completar 10. Comprando 10 ou mais Monocromos de uma vez, você ganha 10% de desconto.
 Para comprar um item da loja configurada pelos administradores, use {prefix}loja2 e informe o ID (a partir de 1001) ou nome. Os pedidos aguardam entrega manual e podem ser cancelados pela equipe.
 Fundos cosméticos podem ser comprados pelo ID (a partir de 2000) ou com "fundo <cor>". Outlines das bolhas usam IDs a partir de 3000 ou "linha <cor>".
 Círculos de perfil usam IDs a partir de 4000 ou "circulo <cor>"; efeitos usam IDs a partir de 5000 ou "efeito <nome>".
@@ -29,11 +31,11 @@ Círculos de perfil usam IDs a partir de 4000 ou "circulo <cor>"; efeitos usam I
     usage: "{prefix}comprar [texto]",
 
     async beginPurchase(interaction, itemKey) {
-        const item = getStoreItem(itemKey);
         const isTelegram = Boolean(interaction.callbackQuery);
         const message = isTelegram
             ? createTelegramPurchaseMessage(interaction)
             : createDiscordPurchaseMessage(interaction);
+        const item = getStoreItem(itemKey);
 
         if (!item) {
             return isTelegram
@@ -52,6 +54,9 @@ Círculos de perfil usam IDs a partir de 4000 ou "circulo <cor>"; efeitos usam I
         }
 
         const ownerId = String(message.userId);
+        if (item.key === "monocromo") {
+            return sendMonochromeQuantityPicker(interaction, message, item, ownerId);
+        }
         const confirmation = getPurchaseConfirmation(item, message);
         if (isTelegram) {
             await interaction.answerCbQuery("Confirmação enviada.");
@@ -99,8 +104,8 @@ Círculos de perfil usam IDs a partir de 4000 ou "circulo <cor>"; efeitos usam I
                 ? interaction.answerCbQuery("A loja só funciona em grupos ou servidores.", { show_alert: true })
                 : interaction.reply({ content: "❌ A loja só funciona em grupos ou servidores.", ephemeral: true });
         }
-        const store = economy.getCommunityStore(message);
-        const item = store?.items.find(candidate => candidate.id === Number(itemId));
+        const store = economy.getCommunityMarket(message);
+        const item = store?.items.find(candidate => String(candidate.id) === String(itemId));
 
         if (!item) {
             return isTelegram
@@ -120,14 +125,17 @@ Círculos de perfil usam IDs a partir de 4000 ou "circulo <cor>"; efeitos usam I
 
         const ownerId = String(message.userId);
         const priceCode = item.price.toString(36);
+        const isVipOffer = Boolean(item.vipOfferId);
         const confirmation = [
-            "🛍️ Confirmar pedido da loja local",
+            isVipOffer ? "👑 Confirmar compra do VIP local" : "🛍️ Confirmar pedido da loja local",
             `👤 Comprador: ${getPurchaseBuyer(message)}`,
             `📦 Item: ${item.name}`,
             `💰 Valor: ${economy.formatMoney(item.price)}`,
             item.quantity === null ? "Estoque: infinito" : `Estoque disponível: ${item.quantity}`,
             "",
-            "O pedido será enviado para entrega manual após a confirmação."
+            isVipOffer
+                ? "O VIP local será ativado automaticamente após a confirmação."
+                : "O pedido será enviado para entrega manual após a confirmação."
         ].join("\n");
 
         if (isTelegram) {
@@ -136,7 +144,7 @@ Círculos de perfil usam IDs a partir de 4000 ou "circulo <cor>"; efeitos usam I
                 reply_markup: {
                     inline_keyboard: [[
                         {
-                            text: "✅ Confirmar pedido",
+                            text: isVipOffer ? "✅ Confirmar compra" : "✅ Confirmar pedido",
                             callback_data: `comprar:tc:${ownerId}:${item.id}:${priceCode}`
                         },
                         {
@@ -152,7 +160,7 @@ Círculos de perfil usam IDs a partir de 4000 ou "circulo <cor>"; efeitos usam I
         const row = new ActionRowBuilder().addComponents(
             new ButtonBuilder()
                 .setCustomId(`comprar:discord:community:confirm:${ownerId}:${item.id}:${priceCode}`)
-                .setLabel("Confirmar pedido")
+                .setLabel(isVipOffer ? "Confirmar compra" : "Confirmar pedido")
                 .setStyle(ButtonStyle.Success),
             new ButtonBuilder()
                 .setCustomId(`comprar:discord:community:cancel:${ownerId}:${item.id}`)
@@ -285,6 +293,7 @@ Círculos de perfil usam IDs a partir de 4000 ou "circulo <cor>"; efeitos usam I
         let itemId;
         let expectedPrice;
         let cosmeticType;
+        let purchaseQuantity = 1;
         if (isCompactTelegram) {
             isCommunityPurchase = platform === "tc" || platform === "tx";
             isCosmeticPurchase = platform === "cc" || platform === "cx";
@@ -315,6 +324,12 @@ Círculos de perfil usam IDs a partir de 4000 ou "circulo <cor>"; efeitos usam I
             action = parts[2];
             ownerId = parts[3];
             itemId = parts[4];
+            if (action === "monoqty") {
+                purchaseQuantity = Number(parts[4]);
+                itemId = "monocromo";
+            } else if (itemId === "monocromo" && parts[5] !== undefined) {
+                purchaseQuantity = Number(parts[5]);
+            }
         }
 
         const message = isTelegram
@@ -329,6 +344,31 @@ Círculos de perfil usam IDs a partir de 4000 ou "circulo <cor>"; efeitos usam I
             return true;
         }
 
+        if (action === "monoqty") {
+            const item = getStoreItem("monocromo");
+            if (!item || !Number.isSafeInteger(purchaseQuantity) ||
+                purchaseQuantity < 1 || purchaseQuantity > 10) {
+                const text = "❌ Quantidade inválida. Escolha de 1 a 10 Monocromos.";
+                return isTelegram
+                    ? editTelegramPurchase(interaction, text)
+                    : interaction.update({ content: text, components: [] });
+            }
+            if (!economy.isEnabled(message)) {
+                const text = "❌ A economia está desativada neste grupo/servidor.";
+                return isTelegram
+                    ? editTelegramPurchase(interaction, text)
+                    : interaction.update({ content: text, components: [] });
+            }
+            const confirmation = getPurchaseConfirmation(item, message, purchaseQuantity);
+            return editMonochromeConfirmation(
+                interaction,
+                ownerId,
+                item,
+                purchaseQuantity,
+                confirmation
+            );
+        }
+
         if (isCommunityPurchase) {
             if (action === "cancel") {
                 return isTelegram
@@ -341,8 +381,8 @@ Círculos de perfil usam IDs a partir de 4000 ou "circulo <cor>"; efeitos usam I
                     : interaction.update({ content: "❌ Ação inválida.", components: [] });
             }
 
-            const store = economy.getCommunityStore(message);
-            const item = store?.items.find(candidate => candidate.id === Number(itemId));
+            const store = economy.getCommunityMarket(message);
+            const item = store?.items.find(candidate => String(candidate.id) === String(itemId));
             if (!item) {
                 return isTelegram
                     ? editTelegramPurchase(interaction, "❌ Esse item não está mais disponível. Consulte a loja novamente.")
@@ -361,10 +401,14 @@ Círculos de perfil usam IDs a partir de 4000 ou "circulo <cor>"; efeitos usam I
                     : interaction.update({ content: text, components: [] });
             }
 
-            const result = economy.buyCommunityStoreItem(message, String(item.id));
-            const text = result.purchased
-                ? getCommunityOrderText(message, result)
-                : getCommunityErrorMessage(result, message);
+            const result = item.vipOfferId
+                ? economy.buyCommunityVipOffer(message, String(message.userId), item.vipOfferId)
+                : economy.buyCommunityStoreItem(message, String(item.id));
+            const text = item.vipOfferId
+                ? getVipPurchaseResultText(result, message)
+                : result.purchased
+                    ? getCommunityOrderText(message, result)
+                    : getCommunityErrorMessage(result, message);
             return isTelegram
                 ? editTelegramPurchase(interaction, text)
                 : interaction.update({ content: text, components: [] });
@@ -437,7 +481,11 @@ Círculos de perfil usam IDs a partir de 4000 ou "circulo <cor>"; efeitos usam I
                 : interaction.update({ content: text, components: [] });
         }
 
-        const result = economy.buyStoreItem(message, item.key);
+        const result = economy.buyStoreItem(
+            message,
+            item.key,
+            item.key === "monocromo" ? purchaseQuantity : 1
+        );
         const text = getStorePurchaseResultText(result, message);
         if (isTelegram) {
             return editTelegramPurchase(interaction, text);
@@ -451,6 +499,7 @@ Círculos de perfil usam IDs a partir de 4000 ou "circulo <cor>"; efeitos usam I
         }
 
         const selection = message.args?.join(" ");
+        const monochromePurchase = parseMonochromePurchase(selection);
         if (message.command !== "comprar2") {
             const cosmeticResult = economy.buyProfileCosmetic(message, selection);
             if (cosmeticResult.matched) {
@@ -479,6 +528,27 @@ Círculos de perfil usam IDs a partir de 4000 ou "circulo <cor>"; efeitos usam I
             }
         }
 
+        const communityMarket = economy.getCommunityMarket(message);
+        const communityVipItem = resolveCommunityMarketSelection(communityMarket, selection);
+        const vipResult = communityVipItem?.vipOfferId
+            ? economy.buyCommunityVipOffer(message, String(message.userId), communityVipItem.vipOfferId)
+            : null;
+        if (vipResult) {
+            const text = getVipPurchaseResultText(vipResult, message);
+            if (!vipResult.purchased) return message.reply({ text });
+            if (message.platform === "discord") {
+                return message.reply({
+                    embed: {
+                        color: 0x2ECC71,
+                        title: "👑 VIP local adquirido",
+                        description: text,
+                        footer: { text: "Economia local deste servidor" }
+                    }
+                });
+            }
+            return message.reply({ text });
+        }
+
         const communityResult = economy.buyCommunityStoreItem(message, selection);
         if (communityResult.purchased) {
             return replyForCommunityOrder(message, communityResult);
@@ -487,7 +557,11 @@ Círculos de perfil usam IDs a partir de 4000 ou "circulo <cor>"; efeitos usam I
             return message.reply({ text: getCommunityErrorMessage(communityResult, message) });
         }
 
-        const result = economy.buyStoreItem(message, selection);
+        const result = economy.buyStoreItem(
+            message,
+            monochromePurchase.selection,
+            monochromePurchase.quantity
+        );
         const text = getStorePurchaseResultText(result, message);
         if (!result.purchased) {
             return message.reply({ text });
@@ -514,6 +588,32 @@ Círculos de perfil usam IDs a partir de 4000 ou "circulo <cor>"; efeitos usam I
 
 function getStoreItem(itemKey) {
     return economy.getStoreItems().find(item => item.key === itemKey) || null;
+}
+
+function resolveCommunityMarketSelection(store, selection) {
+    const value = normalizeStoreSelection(selection);
+    return store?.items.find(item =>
+        String(item.id).toLowerCase() === value ||
+        normalizeStoreSelection(item.name) === value ||
+        normalizeStoreSelection(item.category) === "vip local" && value === "vip local"
+    ) || null;
+}
+
+function getVipPurchaseResultText(result, message) {
+    if (!result.purchased) {
+        if (result.reason === "insufficient_balance") {
+            return `❌ Saldo insuficiente. Você precisa de ${economy.formatMoney(result.offer.price)}.`;
+        }
+        if (result.reason === "already_permanent") {
+            return "❌ Você já possui VIP local permanente neste grupo ou servidor.";
+        }
+        return "❌ Essa oferta de VIP local não está mais disponível.";
+    }
+    return [
+        `✅ VIP local adquirido por ${require("../../functions/vipHelper").formatDurationText(result.offer.durationMs)}.`,
+        `Valor pago: ${economy.formatMoney(result.offer.price)}.`,
+        `Saldo atual: ${economy.formatMoney(result.balance)}`
+    ].join("\n");
 }
 
 function renderCosmeticPreview(type, key) {
@@ -617,7 +717,26 @@ function getCosmeticPurchaseResultText(result, message) {
 
 function getStorePurchaseResultText(result, message) {
     if (!result.purchased) {
-        return getStorePurchaseErrorMessage(result.reason, message, result.item);
+        return getStorePurchaseErrorMessage(result.reason, message, result.item, result.quantity);
+    }
+
+    if (result.item.key === "monocromo") {
+        return [
+            `✅ ${result.quantity} ${result.quantity === 1 ? "Monocromo comprado" : "Monocromos comprados"}.`,
+            ...(result.discount ? [`🎉 Desconto aplicado: ${result.discount}%.`] : []),
+            `🎟️ Monocromos: ${result.monochromes}.`,
+            `Valor pago: ${economy.formatMoney(result.totalPrice)}.`,
+            `Saldo atual: ${economy.formatMoney(result.balance)}`
+        ].join("\n");
+    }
+
+    if (result.item.key === "rpg_battle") {
+        return [
+            "✅ Mais 5 recompensas de batalha liberadas.",
+            `Batalhas recompensadas restantes: ${result.remaining}.`,
+            `Valor pago: ${economy.formatMoney(result.item.price)}`,
+            `Saldo atual: ${economy.formatMoney(result.balance)}`
+        ].join("\n");
     }
 
     return [
@@ -630,11 +749,14 @@ function getStorePurchaseResultText(result, message) {
     ].join("\n");
 }
 
-function getStorePurchaseErrorMessage(reason, message, item) {
+function getStorePurchaseErrorMessage(reason, message, item, quantity = 1) {
     if (reason === "invalid_item") {
         return `❌ Item inválido. Use ${message.prefix}loja para ver a lista e escolha uma posição ou nome.`;
     }
     if (reason === "not_ready") {
+        if (item?.key === "rpg_battle") {
+            return "⏳ Você ainda tem batalhas com recompensa disponíveis. Esgote a cota atual antes de comprar mais 5.";
+        }
         return "⏳ Esse limite ainda não acabou. Você só pode comprar o reset quando esgotar todas as tentativas do item.";
     }
     if (reason === "shield_active") {
@@ -647,20 +769,176 @@ function getStorePurchaseErrorMessage(reason, message, item) {
         return "⏳ O reset todos só fica disponível quando trabalho, pesca e mineração chegarem ao limite.";
     }
     if (reason === "insufficient_balance") {
-        return `❌ Saldo insuficiente. Você precisa de ${economy.formatMoney(item.price)} para comprar esse reset.`;
+        const purchaseName = item?.key === "monocromo" ? "Monocromos" : "esse reset";
+        const price = economy.formatMoney(
+            item?.key === "monocromo"
+                ? economy.getMonochromePurchaseTotal(quantity, item.price)
+                : item.price
+        );
+        return `❌ Saldo insuficiente. Você precisa de ${price} para comprar ${purchaseName}.`;
+    }
+    if (reason === "invalid_quantity") {
+        return `❌ Quantidade inválida. Use ${message.prefix}comprar monocromos <quantidade>.`;
     }
     return "❌ Não foi possível concluir a compra.";
 }
 
-function getPurchaseConfirmation(item, message) {
+function getPurchaseConfirmation(item, message, quantity = 1) {
+    const totalPrice = item.key === "monocromo"
+        ? economy.getMonochromePurchaseTotal(quantity, item.price)
+        : item.price * quantity;
     return [
         "🛒 Confirmar compra",
         `👤 Comprador: ${getPurchaseBuyer(message)}`,
-        `📦 Item: ${item.name}`,
-        `💰 Valor: ${economy.formatMoney(item.price)}`,
+        `📦 Item: ${quantity} ${item.name}${quantity === 1 ? "" : "s"}`,
+        ...(item.key === "monocromo" && quantity >= 10 ? ["🎉 Desconto: 10%"] : []),
+        ...(item.key === "monocromo" ? [`🎟️ Monocromos: ${economy.getSignalSearchState(message).monochromes}.`] : []),
+        `💰 Valor: ${economy.formatMoney(totalPrice)}`,
         "",
         "A compra só será concluída após confirmar."
     ].join("\n");
+}
+
+function parseMonochromePurchase(selection) {
+    const value = String(selection || "").trim();
+    const quantityMatch = value.match(/^(.+?)\s+(\d+)$/);
+    if (!quantityMatch) return { selection: value, quantity: 1 };
+
+    const requestedItem = resolveStoreSelection(quantityMatch[1]);
+    if (requestedItem?.key !== "monocromo") {
+        return { selection: value, quantity: 1 };
+    }
+    return {
+        selection: quantityMatch[1],
+        quantity: Number(quantityMatch[2])
+    };
+}
+
+function resolveStoreSelection(selection) {
+    const value = normalizeStoreSelection(selection);
+    const position = Number(value);
+    return economy.getStoreItems().find(item =>
+        (Number.isSafeInteger(position) && item.position === position) ||
+        [item.key, item.name, ...(item.aliases || [])]
+            .some(candidate => normalizeStoreSelection(candidate) === value)
+    ) || null;
+}
+
+function normalizeStoreSelection(value) {
+    return String(value || "").trim().normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLocaleLowerCase();
+}
+
+function getMonochromeQuantityOptions(monochromes) {
+    const options = [1, 5, 10].map(quantity => ({
+        quantity,
+        label: `${quantity}x`
+    }));
+    const amountToCompleteTen = Math.max(0, 10 - (Number(monochromes) || 0));
+    if (amountToCompleteTen > 0) {
+        const existing = options.find(option => option.quantity === amountToCompleteTen);
+        if (existing) existing.label += " · completar x10";
+        else options.push({
+            quantity: amountToCompleteTen,
+            label: `Completar x10 (${amountToCompleteTen}x)`
+        });
+    }
+    return options;
+}
+
+function sendMonochromeQuantityPicker(interaction, message, item, ownerId) {
+    const monochromes = economy.getSignalSearchState(message).monochromes;
+    const options = getMonochromeQuantityOptions(monochromes);
+    const text = [
+        "🎟️ Comprar Monocromos",
+        `Saldo: ${economy.formatMoney(economy.getBalance(message))}`,
+        `Monocromos: ${monochromes}`,
+        `Preço unitário: ${economy.formatMoney(item.price)}`,
+        "🎉 10% de desconto a partir de 10 Monocromos.",
+        "",
+        "Escolha a quantidade:"
+    ].join("\n");
+    if (interaction.callbackQuery) {
+        return interaction.answerCbQuery("Escolha a quantidade.").then(() =>
+            interaction.reply(text, {
+                reply_markup: {
+                    inline_keyboard: [
+                        ...options.map(option => [{
+                            text: `🎟️ ${option.label}`,
+                            callback_data: `comprar:telegram:monoqty:${ownerId}:${option.quantity}`
+                        }]),
+                        [{
+                            text: "Cancelar",
+                            callback_data: `comprar:telegram:cancel:${ownerId}:monocromo`
+                        }]
+                    ]
+                },
+                ...(message.threadId ? { message_thread_id: Number(message.threadId) } : {})
+            })
+        );
+    }
+
+    const row = new ActionRowBuilder().addComponents(
+        ...options.map(option =>
+            new ButtonBuilder()
+                .setCustomId(`comprar:discord:monoqty:${ownerId}:${option.quantity}`)
+                .setLabel(option.label)
+                .setStyle(ButtonStyle.Primary)
+        ),
+        new ButtonBuilder()
+            .setCustomId(`comprar:discord:cancel:${ownerId}:monocromo`)
+            .setLabel("Cancelar")
+            .setStyle(ButtonStyle.Secondary)
+    );
+    return interaction.reply({
+        content: text,
+        components: [row],
+        ephemeral: true
+    });
+}
+
+function editMonochromeConfirmation(
+    interaction,
+    ownerId,
+    item,
+    quantity,
+    confirmation
+) {
+    const platform = interaction.callbackQuery ? "telegram" : "discord";
+    const buttons = [
+        {
+            id: `comprar:${platform}:confirm:${ownerId}:${item.key}:${quantity}`,
+            label: "✅ Confirmar compra",
+            style: ButtonStyle.Success
+        },
+        {
+            id: `comprar:${platform}:cancel:${ownerId}:${item.key}:${quantity}`,
+            label: "Cancelar",
+            style: ButtonStyle.Secondary
+        }
+    ];
+    if (platform === "telegram") {
+        return interaction.answerCbQuery("Confirme a compra.").then(() =>
+            interaction.editMessageText(confirmation, {
+                reply_markup: {
+                    inline_keyboard: [buttons.map(button => ({
+                        text: button.label,
+                        callback_data: button.id
+                    }))]
+                }
+            })
+        );
+    }
+    const row = new ActionRowBuilder().addComponents(
+        ...buttons.map(button =>
+            new ButtonBuilder()
+                .setCustomId(button.id)
+                .setLabel(button.label)
+                .setStyle(button.style)
+        )
+    );
+    return interaction.update({ content: confirmation, components: [row] });
 }
 
 function getPurchaseBuyer(message) {

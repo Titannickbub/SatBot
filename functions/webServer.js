@@ -5,10 +5,12 @@ const crypto = require("crypto");
 const packageMetadata = require("../package.json");
 const sharp = require("sharp");
 const economy = require("./economy");
+const { renderTransferBanner } = require("./transferBanner");
+const economyTaskFlow = require("./economyTaskFlow");
+const { injectBrowserDialogs } = require("./browserDialogs");
+const webEconomyTaskCommands = economyTaskFlow.taskCommands;
 const xp = require("./xp");
 const centralAccounts = require("./centralAccounts");
-const nofapHelper = require("./nofapHelper");
-const nofapGroupHelper = require("./nofapGroupHelper");
 const vipHelper = require("./vipHelper");
 const communityVipService = require("./communityVip");
 const marriage = require("./marriageService");
@@ -17,6 +19,10 @@ const auditLogs = require("./auditLogs");
 const { getCurrentChangelog } = require("./changelog");
 const rpgMaker = require("./rpgMaker");
 const rpgMakerWeb = require("./rpgMakerWeb");
+const rpgWebDashboard = require("./rpgWebDashboard");
+const rpgBattle = require("./rpgBattle");
+const rpgPlayer = require("./rpgPlayer");
+const rpgGroupStore = require("./rpgGroupStore");
 const config = require("./config");
 const send = require("./send");
 const activity = require("./activity");
@@ -52,9 +58,14 @@ const owners = require("./owners");
 const rentalHelper = require("./rentalHelper");
 const rentalDashboard = require("./rentalDashboard");
 const mercadoPago = require("./mercadoPago");
+const globalVipService = require("./globalVipService");
+const globalVipDashboard = require("./globalVipDashboard");
 const suggestionService = require("./suggestionService");
+const whatsappConnection = require("./whatsappConnection");
+const profileAvatarCache = require("./profileAvatarCache");
 
 const DEFAULT_PORT = 32013;
+const FAVICON_PATH = path.join(__dirname, "..", "assets", "satbot-favicon.png");
 const WEB_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 const REMEMBERED_WEB_SESSION_TTL_DAYS = 30;
 const WEB_LOGIN_LIMIT_MS = 15 * 60 * 1000;
@@ -89,9 +100,157 @@ const ADMIN_SYSTEM_SETTINGS = [
   { key: "soadm", label: "Somente administradores", description: "Restringe as respostas e comandos do bot a administradores e pessoas com permissão para gerenciar mensagens.", category: "Acesso", scopes: { whatsapp: ["chat"], discord: ["server"], telegram: ["server"] } }
 ];
 const ADMIN_SETTINGS_GEAR_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z"/><path d="m19.4 13.5 1.1.8-1.1 1.9-1.3-.5a7.8 7.8 0 0 1-1.5.9l-.2 1.4h-2.2l-.4-1.3a7.8 7.8 0 0 1-1.7 0l-.7 1.2-1.9-1.1.5-1.3a7.8 7.8 0 0 1-.9-1.5l-1.4-.2v-2.2l1.3-.4a7.8 7.8 0 0 1 0-1.7L6.7 8.8l1.1-1.9 1.3.5a7.8 7.8 0 0 1 1.5-.9l.2-1.4H13l.4 1.3a7.8 7.8 0 0 1 1.7 0l.7-1.2 1.9 1.1-.5 1.3a7.8 7.8 0 0 1 .9 1.5l1.4.2v2.2l-1.3.4a7.8 7.8 0 0 1 0 1.6Z"/></svg>';
+const ADMIN_SETTING_CARD_ICONS = {
+  antilink: "⌁", antimedia: "▧", antipalavras: "Aa", antiraid: "⚠",
+  blockcmd: "⊘", welcome: "👋", goodbye: "↗", autoApprove: "✓",
+  autofigu: "◈", autodownload: "↓", autoTranscribe: "♫", autoia: "✦",
+  autorepo: "↻", agendar: "◷", monitorStock: "↗", monitorCafe: "☕",
+  monitorWeather: "☁", monitorRandomWeather: "◌", activity: "▥",
+  xp: "LV", economy: "◎", soadm: "♙"
+};
 const ADMIN_SYSTEM_SETTING_KEYS = new Set(ADMIN_SYSTEM_SETTINGS.map(setting => setting.key));
+const ECONOMY_TASK_DEFINITIONS = [
+  { key: "resgate", title: "Resgatar", icon: "🎁", description: "Colete sua recompensa diária de SatCoins." },
+  { key: "trabalho", title: "Trabalhar", icon: "💼", description: "Faça um trabalho e receba SatCoins e XP." },
+  { key: "pesca", title: "Pescar", icon: "🎣", description: "Pesque para encontrar peixes, recompensas ou imprevistos." },
+  { key: "mineracao", title: "Minerar", icon: "⛏️", description: "Explore a mina em busca de minérios e recompensas." },
+  { key: "cassino", title: "Cassino", icon: "🎰", description: "Escolha sua aposta e gire a máquina de frutas." },
+  { key: "roubo", title: "Roubo", icon: "🥷", description: "Escolha uma vítima entre as carteiras salvas ou informe um ID." }
+];
 const webSessions = new Map();
 const webLoginAttempts = new Map();
+
+function _ts() {
+  const now = new Date();
+  const hh = String(now.getHours()).padStart(2, "0");
+  const mm = String(now.getMinutes()).padStart(2, "0");
+  const ss = String(now.getSeconds()).padStart(2, "0");
+  return `[${hh}:${mm}:${ss}]`;
+}
+
+function sanitizeWebLogValue(value, maxLength = 100) {
+  return String(value ?? "")
+    .replace(/[\r\n|]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, maxLength);
+}
+
+function getWebClientIp(request) {
+  const forwarded = String(request?.headers?.["x-forwarded-for"] || "")
+    .split(",")[0]
+    .trim();
+  return sanitizeWebLogValue(
+    forwarded || request?.socket?.remoteAddress || "desconhecido",
+    64
+  );
+}
+
+function describeWebActor(central, fallback = "visitante") {
+  if (!central?.id) return fallback;
+  const label = sanitizeWebLogValue(
+    central.webAuth?.username || central.name || "conta",
+    60
+  );
+  return `${label} (${sanitizeWebLogValue(central.id, 64)})`;
+}
+
+const SILENT_SUCCESS_PATHS = new Set([
+  "/api/ping",
+  "/semfoto.jpg",
+  "/avatar",
+  "/sinal.mp3",
+  "/sinal2.mp3",
+  "/favicon.ico",
+  "/favicon.png"
+]);
+
+const DEFAULT_BRAND_STYLES = `<meta name="theme-color" content="#100817"><link rel="icon" type="image/png" href="/favicon.png"><style id="satbot-default-brand-theme">
+:root{--satbot-accent:#cf4cf2;--satbot-accent-alt:#a43bc7;--line:#482b59;--accent:#cf4cf2}
+body:not([style]):not([data-profile-background]){background:radial-gradient(ellipse at 50% 0,#2b153d 0,transparent 48%),linear-gradient(155deg,#100b17,#09070e 72%,#110918)!important}
+.card:not(.profile-themed-background):not(.profile-outline):not(.profile-circle):not([style]){border-color:#482b59!important;background:linear-gradient(145deg,#21162c,#130e1a)!important}
+.card:not(.profile-themed-background):not(.profile-outline):not(.profile-circle):not([style]) .grid article{border-color:#482b59!important;background:#1a1223!important}
+.panel:not([style]):not(.profile-themed-background):not(.profile-outline),.hero:not([style]):not(.profile-themed-background):not(.profile-outline),.feature:not([style]):not(.profile-themed-background):not(.profile-outline),.release-card:not([style]):not(.profile-themed-background):not(.profile-outline),.summary-card:not([style]):not(.profile-themed-background):not(.profile-outline),.bubble-card:not([style]):not(.profile-themed-background):not(.profile-outline),.release-hero:not([style]):not(.profile-themed-background):not(.profile-outline),.tasks-hero:not([style]):not(.profile-themed-background):not(.profile-outline),.local-hero:not([style]):not(.profile-themed-background):not(.profile-outline){border-color:#482b59!important;background:linear-gradient(145deg,#21162c,#130e1a)!important}
+.brand-mark,.orbit-core{background:linear-gradient(135deg,#d34df0,#a43bc7)!important;box-shadow:0 10px 28px #bd42f044!important}
+.primary,.button.primary,.task-button,.task-result-continue,.tab[aria-selected="true"],.nav-pill.active{border-color:#ce4bec!important;background:linear-gradient(120deg,#c744e8,#a43bc7)!important;color:#fff!important}
+.button:hover{border-color:#d34df0!important;background-color:#d34df018!important}
+:focus-visible{outline-color:#d45af2!important}
+.eyebrow,.release-eyebrow,.top-link,.back,.nav-pill,.bubble-open{color:#db83f2!important}
+.eyebrow:before{background:#d34df0!important;box-shadow:0 0 13px #d34df0!important}
+.hero h1 span{color:#d779ee!important}
+.orbit{background:radial-gradient(circle,#d34df027 0,#a43bc718 48%,transparent 70%)!important;box-shadow:0 0 80px #bd42f022!important}
+.orbit-chip{border-color:#754a8d!important;background:#21162c!important;color:#edd4f5!important}
+.feature-icon{border-color:#d34df044!important;background:#d34df01a!important;color:#edb9f4!important}
+dialog{border-color:#68427b!important;background:linear-gradient(145deg,#2a1738,#130e1a)!important}
+input:not([type="checkbox"]){border-color:#553c66!important;background:#130e1a!important}
+input:focus{border-color:#d34df0!important;box-shadow:0 0 0 3px #d34df025!important}
+.remember-row input{accent-color:#cf4cf2!important}
+.help-copy code{background:#130e1a!important;color:#edb9f4!important}
+a:not(.button):not(.nav-pill):not(.group-action-button):hover{color:#e184fa!important}
+.card:not(.profile-themed-background):not(.profile-outline):not(.profile-circle):not([style]) .brand{color:#d34df0!important}
+.card:not(.profile-themed-background):not(.profile-outline):not(.profile-circle):not([style]) .avatar{background:linear-gradient(135deg,#d34df0,#a43bc7)!important}
+.rank-row:not([style]){border-color:#482b59!important;background:#1a1223!important}
+.rank-row:not([style]):hover,.rank-row:not([style]):focus-visible{border-color:#d34df0!important}
+.rank-row:not([style]) strong{color:#d26aef!important}
+.rank-avatar:not(.has-circle){background:#21162c!important}
+</style>`;
+
+function injectDefaultBrandStyles(html) {
+  return html.replace(/<\/head>/i, `${DEFAULT_BRAND_STYLES}</head>`);
+}
+
+function defaultWebResultLabel(statusCode) {
+  if (statusCode >= 500) return "erro";
+  if (statusCode === 429) return "bloqueado";
+  if (statusCode === 401 || statusCode === 403) return "negado";
+  if (statusCode === 404) return "não encontrado";
+  if (statusCode === 405) return "método não permitido";
+  if (statusCode >= 400) return "inválido";
+  return "ok";
+}
+
+function emitWebAccessLog(webLog, statusCode) {
+  if (!webLog || webLog.skip) return;
+  if (statusCode < 400 && SILENT_SUCCESS_PATHS.has(webLog.pathname) && !webLog.forceLog) {
+    return;
+  }
+
+  const durationMs = Math.max(0, Date.now() - webLog.startedAt);
+  const tag = webLog.platform
+    ? `[WEB:${sanitizeWebLogValue(webLog.platform, 24)}]`
+    : "[WEB]";
+  const actor = webLog.central
+    ? describeWebActor(webLog.central)
+    : (sanitizeWebLogValue(webLog.actorLabel, 80) || "visitante");
+  const parts = [tag, actor];
+  if (webLog.groupId) parts.push(`grupo:${sanitizeWebLogValue(webLog.groupId, 80)}`);
+  parts.push(`rota:${sanitizeWebLogValue(webLog.method, 10)} ${sanitizeWebLogValue(webLog.pathname, 120)}`);
+  if (webLog.action) parts.push(`ação:${sanitizeWebLogValue(webLog.action, 80)}`);
+  if (webLog.target) parts.push(`alvo:${sanitizeWebLogValue(webLog.target, 80)}`);
+  parts.push(`resultado:${sanitizeWebLogValue(webLog.result || defaultWebResultLabel(statusCode), 60)}`);
+  parts.push(`status:${statusCode} (${durationMs}ms)`);
+  if (webLog.includeIp || statusCode === 401 || statusCode === 403 || statusCode === 429) {
+    parts.push(`ip:${sanitizeWebLogValue(webLog.ip, 64)}`);
+  }
+  const detail = webLog.error || webLog.detail;
+  const suffix = detail ? ` | ${sanitizeWebLogValue(detail, 180)}` : "";
+  const icon = statusCode >= 500
+    ? "❌"
+    : (statusCode === 401 || statusCode === 403 || statusCode === 429)
+      ? "⛔"
+      : statusCode >= 400
+        ? "⚠️"
+        : "🌐";
+  const line = `${_ts()} ${icon}${parts.join(" ")}${suffix}`;
+
+  if (statusCode >= 500) {
+    console.error(line);
+  } else if (statusCode >= 400) {
+    console.warn(line);
+  } else {
+    console.log(line);
+  }
+}
 
 function getPort() {
   const domain = config.getWebDomain();
@@ -113,6 +272,59 @@ function profileMessage(platform, groupId, userId) {
     auditSource: "web-panel",
     raw
   };
+}
+
+function serializeRpgFighter(fighter) {
+  return {
+    characterId: fighter.characterId,
+    name: fighter.name,
+    level: fighter.level,
+    hp: fighter.hp,
+    maxHp: fighter.maxHp,
+    mana: fighter.mana,
+    maxMana: fighter.maxMana,
+    stamina: fighter.stamina,
+    maxStamina: fighter.maxStamina,
+    effects: (fighter.effects || []).map(effect => ({
+      name: effect.nome || effect.name || "Efeito"
+    }))
+  };
+}
+
+function serializeRpgWebBattle(battle, centralId) {
+  const mySide = battle.players.findIndex(player => player.centralId === centralId);
+  if (mySide < 0 || battle.mode !== "web") return null;
+  const players = battle.players.map(player => ({
+    name: player.name,
+    team: player.team.map(serializeRpgFighter)
+  }));
+  let turn = null;
+  if (battle.status === "active") {
+    const turnState = rpgBattle.getTurnState(battle);
+    turn = {
+      actorName: turnState.actor.fighter.name,
+      isYourTurn: turnState.actor.player.centralId === centralId,
+      availableMoves: turnState.availableMoves,
+      availableTargets: turnState.availableTargets,
+      healingTargets: turnState.availableHealingTargets
+    };
+  }
+  return {
+    id: battle.id,
+    status: battle.status,
+    round: battle.round,
+    turnDeadlineAt: battle.turnDeadlineAt,
+    players,
+    mySide,
+    winnerSide: battle.winnerSide,
+    reason: battle.reason,
+    turn
+  };
+}
+
+async function executeWebEconomyTask(message, centralAccountId, taskState) {
+  const result = await economyTaskFlow.executeTask(message, centralAccountId, taskState);
+  return result.state;
 }
 
 async function getDiscordAvatar(groupId, userId) {
@@ -149,6 +361,14 @@ async function sendPlaceholderAvatar(response) {
     "Cache-Control": "public, max-age=86400"
   });
   response.end(placeholder);
+}
+
+function sendCachedProfileAvatar(response, image) {
+  response.writeHead(200, {
+    "Content-Type": "image/webp",
+    "Cache-Control": "private, max-age=300"
+  });
+  response.end(image);
 }
 
 async function getGroupName(platform, groupId, scope) {
@@ -227,7 +447,6 @@ async function getLinkedPlatformGroups(platform, platformId) {
     const participatingGroups = await sock.groupFetchAllParticipating();
     const areJidsSameUser = baileysPkg.areJidsSameUser;
     return Object.entries(participatingGroups).flatMap(([groupId, metadata]) => {
-      if (metadata?.isCommunity && !metadata.isCommunityAnnounce) return [];
       const participants = Array.isArray(metadata?.participants) ? metadata.participants : [];
       const linkedParticipant = participants.find(participant => {
         const participantIds = [participant.id, participant.lid, participant.phoneNumber].filter(Boolean);
@@ -316,7 +535,7 @@ async function isPlatformGroupMember(platform, groupId, platformId) {
 
   if (platform === "whatsapp") {
     const sock = global.whatsappSock;
-    if (!sock || typeof sock.groupMetadata !== "function") {
+    if (!whatsappConnection.isConnected(sock) || typeof sock.groupMetadata !== "function") {
       throw new Error("O WhatsApp está offline no momento.");
     }
     const metadata = await sock.groupMetadata(String(groupId));
@@ -344,6 +563,36 @@ async function isPlatformGroupMember(platform, groupId, platformId) {
   }
 
   return false;
+}
+
+const rpgGroupMembershipCache = new Map();
+const RPG_GROUP_MEMBERSHIP_CACHE_TTL_MS = 30_000;
+
+async function verifyRpgGroupMembership(platform, groupId, platformAccount) {
+  const platformId = String(platformAccount.platformId);
+  if (!isPlatformConnected(platform)) {
+    const cachedGroups = Array.isArray(platformAccount.cachedGroups) ? platformAccount.cachedGroups : [];
+    if (cachedGroups.some(group => String(group.id) === groupId)) return true;
+    throw new Error("A plataforma está offline e não há uma associação em grupo salva para validar.");
+  }
+
+  const cacheKey = `${platform}:${platformId}:${groupId}`;
+  const cached = rpgGroupMembershipCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) return true;
+
+  const isMember = await isPlatformGroupMember(platform, groupId, platformId);
+  if (!isMember) {
+    rpgGroupMembershipCache.delete(cacheKey);
+    return false;
+  }
+  rpgGroupMembershipCache.set(cacheKey, {
+    expiresAt: Date.now() + RPG_GROUP_MEMBERSHIP_CACHE_TTL_MS
+  });
+  if (rpgGroupMembershipCache.size > 5000) {
+    const oldestKey = rpgGroupMembershipCache.keys().next().value;
+    if (oldestKey) rpgGroupMembershipCache.delete(oldestKey);
+  }
+  return true;
 }
 
 function getPlatformAdapter(platform) {
@@ -391,7 +640,7 @@ async function addModerationWarningNames(platform, groupId, warnings) {
   const entries = warnings.entries || [];
   if (platform === "whatsapp") {
     const sock = global.whatsappSock;
-    if (!sock?.user || typeof sock.groupMetadata !== "function") {
+    if (!whatsappConnection.isConnected(sock) || typeof sock.groupMetadata !== "function") {
       throw new Error("O WhatsApp está offline no momento.");
     }
     const metadata = await sock.groupMetadata(String(groupId));
@@ -623,7 +872,7 @@ async function searchModerationUsers(platform, groupId, query, warnings) {
 
   if (platform === "whatsapp") {
     const sock = global.whatsappSock;
-    if (!sock?.user || typeof sock.groupMetadata !== "function") {
+    if (!whatsappConnection.isConnected(sock) || typeof sock.groupMetadata !== "function") {
       throw new Error("O WhatsApp está offline no momento.");
     }
     const metadata = await sock.groupMetadata(String(groupId));
@@ -715,7 +964,7 @@ async function assertModerationPermission(platform, groupId, actorId, action) {
 
   if (platform === "whatsapp") {
     const sock = global.whatsappSock;
-    if (!sock?.user || typeof sock.groupMetadata !== "function") {
+    if (!whatsappConnection.isConnected(sock) || typeof sock.groupMetadata !== "function") {
       throw new Error("O WhatsApp está offline no momento.");
     }
     if (action === "mute" || action === "unmute" || action === "unban") {
@@ -921,7 +1170,7 @@ async function getPlatformAdminSnapshot(platform, groupId, platformId) {
 
   if (platform === "whatsapp") {
     const sock = global.whatsappSock;
-    if (!sock?.user || typeof sock.groupMetadata !== "function") {
+    if (!whatsappConnection.isConnected(sock) || typeof sock.groupMetadata !== "function") {
       throw new Error("O WhatsApp está offline no momento.");
     }
     const metadata = await sock.groupMetadata(String(groupId));
@@ -1829,7 +2078,6 @@ function saveAdminAntiraidConfig(message, scope, input) {
   const numericFields = [
     ["maxMessagesPerWindow", 1, 100],
     ["windowSeconds", 1, 300],
-    ["repeatedMessageLimit", 1, 100],
     ["linkLimit", 1, 100],
     ["inviteLimit", 1, 100],
     ["mentionLimit", 0, 100],
@@ -1843,6 +2091,7 @@ function saveAdminAntiraidConfig(message, scope, input) {
     }
     config[key] = value;
   }
+  config.repeatedMessageLimit = config.maxMessagesPerWindow;
   const listKeys = ["userWhitelist", "userBlacklist"];
   if (message.platform === "discord") listKeys.push("roleWhitelist", "roleBlacklist");
   for (const key of listKeys) {
@@ -1917,6 +2166,10 @@ function validateAdminAutoApproveConfig(input, current) {
   if (!Number.isInteger(intervalSeconds) || intervalSeconds < 0 || intervalSeconds > 86400) {
     throw new Error("O intervalo deve ser um número inteiro entre 0 e 86400 segundos.");
   }
+  const maxMembers = Number(input.maxMembers ?? current.maxMembers ?? 0);
+  if (!Number.isInteger(maxMembers) || maxMembers < 0 || maxMembers > 1000000) {
+    throw new Error("O limite de membros deve ser um número inteiro entre 0 e 1.000.000.");
+  }
   const readList = (value, label) => {
     if (!Array.isArray(value)) throw new Error(`Informe a lista de ${label} como itens separados por linha.`);
     const entries = value;
@@ -1937,6 +2190,7 @@ function validateAdminAutoApproveConfig(input, current) {
   return {
     ...current,
     intervalSeconds,
+    maxMembers,
     blockedNames: readList(input.blockedNames, "nomes"),
     blockedSymbols: readList(input.blockedSymbols, "símbolos"),
     schedules: schedules.map(schedule => ({
@@ -2135,7 +2389,8 @@ async function saveAdminWelcomeConfig(message, scope, setting, input) {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
     throw new Error("Configuração de boas-vindas/despedida inválida.");
   }
-  if (!["texto", "media"].includes(input.mode)) {
+  const allowedModes = ["texto", "media", "banner"];
+  if (!allowedModes.includes(input.mode)) {
     throw new Error("Modo de envio inválido.");
   }
   if (typeof input.text !== "string" || !input.text.trim() || input.text.length > 2000) {
@@ -2505,7 +2760,7 @@ async function setAdminSystemSetting(message, setting, enabled, level) {
 
 async function announceWhatsAppAdminSetting(groupId, actorId, setting) {
   const sock = global.whatsappSock;
-  if (!sock?.user || typeof sock.groupMetadata !== "function" || typeof sock.sendMessage !== "function") {
+  if (!whatsappConnection.isConnected(sock) || typeof sock.groupMetadata !== "function" || typeof sock.sendMessage !== "function") {
     throw new Error("A conexão do WhatsApp não está disponível para avisar o grupo.");
   }
   const metadata = await sock.groupMetadata(String(groupId));
@@ -2582,15 +2837,50 @@ function getLocalGroupMessage(platform, groupId, platformId) {
   return profileMessage(platform, groupId, platformId);
 }
 
-async function getLocalAccountData(central, platform, groupId) {
+function getRpgBattleRewardRemaining(account, today = economy.getLocalDate()) {
+  if (!account || account.rpgBattleRewardDate !== today) {
+    return economy.RPG_BATTLE_REWARD_STOCK;
+  }
+  const remaining = account.rpgBattleRewardRemaining;
+  if (!Number.isSafeInteger(remaining) ||
+      remaining < 0 ||
+      remaining > economy.RPG_BATTLE_REWARD_STOCK) {
+    throw new Error("A cota diária de recompensas RPG está inválida.");
+  }
+  return remaining;
+}
+
+function isPlatformConnected(platform) {
+  if (platform === "whatsapp") return whatsappConnection.isConnected(global.whatsappSock);
+  if (platform === "discord") return Boolean(global.discordClient?.isReady?.());
+  if (platform === "telegram") return Boolean(global.telegramBot?.botInfo);
+  return false;
+}
+
+async function getLocalAccountData(central, platform, groupId, { allowOffline = false } = {}) {
   if (!["discord", "telegram", "whatsapp"].includes(platform) || !isValidPlatformGroupId(groupId)) {
     throw new Error("Plataforma ou grupo inválido.");
   }
   const platformAccount = central.platformAccounts.find(account => account.platform === platform);
   if (!platformAccount?.platformId) throw new Error("Esta plataforma não está vinculada à sua Conta Central.");
   const platformId = String(platformAccount.platformId);
-  if (!await isPlatformGroupMember(platform, groupId, platformId)) {
-    throw new Error("A conta vinculada não participa mais deste grupo ou servidor.");
+
+  let platformConnected = isPlatformConnected(platform);
+  if (!platformConnected && !allowOffline) {
+    const platformNames = { discord: "Discord", telegram: "Telegram", whatsapp: "WhatsApp" };
+    throw new Error(`O ${platformNames[platform]} está offline no momento.`);
+  }
+  if (platformConnected) {
+    let isMember;
+    try {
+      isMember = await isPlatformGroupMember(platform, groupId, platformId);
+    } catch (error) {
+      if (!allowOffline || isPlatformConnected(platform)) throw error;
+      platformConnected = false;
+    }
+    if (platformConnected && !isMember) {
+      throw new Error("A conta vinculada não participa mais deste grupo ou servidor.");
+    }
   }
 
   const message = getLocalGroupMessage(platform, groupId, platformId);
@@ -2602,7 +2892,23 @@ async function getLocalAccountData(central, platform, groupId) {
   const account = economy.getAccountByUser(message, platformId);
   const communityVip = economy.getCommunityVip(message);
   const localVipMember = communityVip?.members[platformId];
-  const permissionSnapshot = await getPlatformAdminSnapshot(platform, groupId, platformId);
+  let permissionSnapshot = {
+    connected: false,
+    adminPermissions: [],
+    botPermissions: [],
+    canManage: false
+  };
+  let adminAccessUnverified = false;
+  if (platformConnected) {
+    try {
+      permissionSnapshot = await getPlatformAdminSnapshot(platform, groupId, platformId);
+    } catch (error) {
+      if (!allowOffline) throw error;
+      if (!isPlatformConnected(platform)) platformConnected = false;
+      else console.warn(`[WEB] Não foi possível verificar permissões administrativas em ${platform}/${groupId}:`, error.message || error);
+      adminAccessUnverified = true;
+    }
+  }
   const cosmetics = economy.getProfileCosmetics(message, platformId);
   const profits = account ? economy.getDailyProfits(message) : null;
   const today = economy.getLocalDate();
@@ -2611,14 +2917,16 @@ async function getLocalAccountData(central, platform, groupId) {
     platform,
     groupId,
     platformId,
+    platformOffline: !platformConnected,
+    adminAccessUnverified,
     isSuperUser: owners.isOwner({ platform, userId: platformId }),
     economyEnabled: economy.isEnabled(message),
-    canManage: permissionSnapshot.canManage,
+    canManage: platformConnected && permissionSnapshot.canManage,
     canManageVip: platform === "discord"
-      ? permissionSnapshot.adminPermissions.some(item =>
+      ? platformConnected && permissionSnapshot.adminPermissions.some(item =>
         ["manageGroup", "manageRoles"].includes(item.key) && item.allowed
       )
-      : permissionSnapshot.canManage,
+      : platformConnected && permissionSnapshot.canManage,
     communityVip: {
       active: economy.isCommunityVipActive(message, platformId),
       permanent: Boolean(localVipMember?.permanent),
@@ -2628,6 +2936,7 @@ async function getLocalAccountData(central, platform, groupId) {
     },
     signalSearch: economy.getSignalSearchState(message, platformId),
     localSignalSearch: economy.getLocalSignalSearch(message),
+    specializedSignalSearchHighlight: economy.getSpecializedSignalSearchHighlight(message),
     vaultConfig: economy.getVaultConfig(message),
     groupName: profile.groupName || `Grupo ${groupId}`,
     userName: profile.name || platformAccount.displayName || platformAccount.username || "Sua conta",
@@ -2641,6 +2950,7 @@ async function getLocalAccountData(central, platform, groupId) {
     account: account ? {
       balance: Number(account.balance) || 0,
       vaultBalance: Number(account.vaultBalance) || 0,
+      monochromes: Number(account.monochromes) || 0,
       dailyClaimed: account.lastClaimDate === today,
       workCount: account.workDate === today ? Number(account.workCount) || 0 : 0,
       lastJob: account.workDate === today ? account.lastJob || null : null,
@@ -2649,10 +2959,12 @@ async function getLocalAccountData(central, platform, groupId) {
       casinoCount: account.casinoDate === today ? Number(account.casinoCount) || 0 : 0,
       robberyCount: account.robberyDate === today ? Number(account.robberyCount) || 0 : 0,
       transferCount: account.transferDate === today ? Number(account.transferCount) || 0 : 0,
-      shieldCharges: Number(account.shieldCharges) || 0
+      shieldCharges: Number(account.shieldCharges) || 0,
+      rpgBattleRewardRemaining: getRpgBattleRewardRemaining(account, today)
     } : {
       balance: 0,
       vaultBalance: 0,
+      monochromes: 0,
       dailyClaimed: false,
       workCount: 0,
       lastJob: null,
@@ -2661,7 +2973,8 @@ async function getLocalAccountData(central, platform, groupId) {
       casinoCount: 0,
       robberyCount: 0,
       transferCount: 0,
-      shieldCharges: 0
+      shieldCharges: 0,
+      rpgBattleRewardRemaining: economy.RPG_BATTLE_REWARD_STOCK
     },
     dailyProfits: profits?.profits || null,
     dailyProfitTotal: profits?.total || 0,
@@ -2686,23 +2999,7 @@ async function getLocalAccountData(central, platform, groupId) {
         files: profile.activity.files,
         position: profile.activity.position
       },
-      marriages: profile.marriages,
-      september: (() => {
-        const challenge = groupSettings.loadSettings(platform, groupId, "group")
-          .settings?.setembroNofap;
-        const participant = challenge?.participants?.[central.id];
-        if (!challenge || challenge.enabled === false) return null;
-        return {
-          year: Number(challenge.year) || new Date().getFullYear(),
-          participant: participant ? {
-            active: participant.active !== false,
-            currentDays: profile.nofap.currentDays,
-            title: profile.nofap.title,
-            recordDays: profile.nofap.recordDays,
-            resetCount: Number(participant.resetCount) || 0
-          } : null
-        };
-      })()
+      marriages: profile.marriages
     }
   };
 }
@@ -2738,9 +3035,812 @@ function describeVaultConfigChanges(previous, next) {
     .map(([key, [label, format]]) => `${label}: ${format(previous[key])} → ${format(next[key])}`);
 }
 
+function renderLocalConnectionNotice(data) {
+  const platformLabels = { discord: "Discord", telegram: "Telegram", whatsapp: "WhatsApp" };
+  const message = data.platformOffline
+    ? `${platformLabels[data.platform] || data.platform} está offline. Exibindo seus dados locais salvos; ações e verificações que dependem do bot continuam indisponíveis.`
+    : data.adminAccessUnverified
+      ? "Não foi possível verificar as permissões administrativas agora. O painel de administração foi ocultado."
+      : "";
+  return message
+    ? `<aside class="local-offline-notice" role="status">${escapeHtml(message)}</aside>`
+    : "";
+}
+
+function renderEconomyTasks(data) {
+  const safeBotName = escapeHtml(config.getBotName());
+  const defaultCasinoBet = (webEconomyTaskCommands.cassino.defaultBet / 100).toFixed(2);
+  const groupType = data.platform === "discord" ? "Servidor" : "Grupo";
+  const profileLink = `/painel-local?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}`;
+  const resetRequirements = {
+    work: ["trabalho"],
+    fishing: ["pesca"],
+    mining: ["mineracao"],
+    casino: ["cassino"],
+    transfer: ["transferencia"],
+    robbery: ["roubo"],
+    all: ["trabalho", "pesca", "mineracao", "roubo"]
+  };
+  const taskStatuses = new Map((data.taskStatuses || []).map(task => [task.key, task]));
+  const storeItems = (data.storeItems || data.resetItems || []).map(item => ({
+    ...item,
+    requirements: resetRequirements[item.key] || []
+  }));
+  const accountBalance = Number(data.account?.balance) || 0;
+  const monochromeCount = Number(data.account?.monochromes) || 0;
+  const shieldCharges = Number(data.account?.shieldCharges) || 0;
+  const rpgBattleRewardRemaining = Number(
+    data.account?.rpgBattleRewardRemaining ?? economy.RPG_BATTLE_REWARD_STOCK
+  );
+  const minimumShieldBalance = economy.MIN_SHIELD_BALANCE;
+  const hasPendingTask = data.taskState?.status === "pending";
+  const taskActionsAvailable = data.economyEnabled && !data.platformOffline;
+  const displayedCooldownSeconds = hasPendingTask
+    ? Math.max(1, Math.ceil((data.taskState.completesAt - data.taskState.startedAt) / 1000))
+    : Math.max(1, Number(data.cooldownSeconds) || 1);
+  const resetKeyByTask = { resgate: null, trabalho: "work", pesca: "fishing", mineracao: "mining", cassino: "casino", roubo: "robbery" };
+  const getStoreItemState = item => {
+    const isMonochrome = item.key === "monocromo";
+    const isShield = item.key === "shield";
+    const isRpgBattle = item.key === "rpg_battle";
+    const eligible = isMonochrome
+      ? monochromeCount < Number.MAX_SAFE_INTEGER
+      : isShield
+        ? shieldCharges === 0 && accountBalance >= minimumShieldBalance
+        : isRpgBattle
+          ? rpgBattleRewardRemaining === 0
+          : item.requirements.length > 0 &&
+            item.requirements.every(key => Number(taskStatuses.get(key)?.remaining) === 0);
+    const canPurchase = taskActionsAvailable && !hasPendingTask && eligible &&
+      accountBalance >= item.price;
+    const statusText = canPurchase
+      ? isShield || isMonochrome
+        ? "Disponível para compra"
+        : "Limite esgotado · disponível para compra"
+      : isShield && shieldCharges > 0
+        ? `Escudo ativo · ${shieldCharges} carga(s)`
+        : isShield && accountBalance < minimumShieldBalance
+          ? `Saldo mínimo: ${economy.formatMoney(minimumShieldBalance)}`
+          : isRpgBattle && !eligible
+            ? `Recompensas disponíveis: ${rpgBattleRewardRemaining}/${economy.RPG_BATTLE_REWARD_STOCK}`
+          : !isMonochrome && !isShield && !eligible
+            ? item.key === "all"
+              ? "Disponível quando trabalho, pesca, mineração e roubo esgotarem"
+              : "Disponível quando o limite diário acabar"
+            : accountBalance < item.price
+              ? isMonochrome || isShield ? "Saldo insuficiente" : "Limite esgotado · saldo insuficiente"
+              : !taskActionsAvailable
+                ? "Indisponível enquanto a plataforma estiver offline ou a economia desativada"
+                : hasPendingTask
+                  ? "Aguarde a tarefa em andamento"
+                  : isMonochrome && !eligible
+                    ? "Limite de Monocromos atingido"
+                    : "Indisponível";
+    return {
+      canPurchase,
+      statusText,
+      statusClass: canPurchase ? "ready" : "exhausted"
+    };
+  };
+  const taskCards = ECONOMY_TASK_DEFINITIONS.map(task => {
+    const status = taskStatuses.get(task.key);
+    const isActive = hasPendingTask && data.taskState.task === task.key;
+    const statusClass = status?.available ? "ready" : "exhausted";
+    const statusText = isActive
+      ? "Tarefa em andamento"
+      : status?.available
+        ? status.remaining === 1
+          ? "Último uso disponível hoje"
+          : `${status.remaining}/${status.limit} usos disponíveis hoje`
+        : task.key === "resgate"
+          ? "Recompensa diária resgatada"
+          : "Limite esgotado · reset disponível abaixo";
+    const disabled = !taskActionsAvailable || hasPendingTask || !status?.available;
+    const buttonText = isActive
+      ? "Em andamento"
+      : status?.available
+        ? task.key === "cassino" ? "Apostar no cassino"
+          : task.key === "roubo" ? "Escolher vítima"
+            : "Iniciar tarefa"
+        : "Indisponível";
+    const resetItem = storeItems.find(item => item.key === resetKeyByTask[task.key]);
+    const resetState = resetItem ? getStoreItemState(resetItem) : null;
+    const resetButton = resetItem
+      ? `<button type="button" class="task-button task-reset-button" data-economy-purchase="${escapeHtml(resetItem.key)}" data-reset-purchase="${escapeHtml(resetItem.key)}" ${resetState.canPurchase ? "" : "disabled"}>Comprar reset <small>${escapeHtml(economy.formatMoney(resetItem.price))}</small></button>`
+      : "";
+    const resetStatus = resetItem
+      ? `<small class="task-status ${resetState.statusClass}" id="store-status-${escapeHtml(resetItem.key)}">${escapeHtml(resetState.statusText)}</small>`
+      : "";
+    return `<article class="task-card"><div class="task-card-top"><div class="task-card-icon" aria-hidden="true">${task.icon}</div><div class="task-card-copy"><h2>${task.title}</h2><p>${task.description}</p></div></div><div class="task-card-statuses"><small class="task-status ${statusClass}" id="task-status-${task.key}">${escapeHtml(statusText)}</small>${resetStatus}</div><div class="task-card-actions"><button type="button" class="task-button" data-task-button="${task.key}" ${disabled ? "disabled" : ""}>${buttonText}</button>${resetButton}</div></article>`;
+  }).join("");
+  const storeCards = storeItems.filter(item =>
+    item.product || ["all", "transfer", "rpg_battle"].includes(item.key)
+  ).map(item => {
+    const { canPurchase, statusText, statusClass } = getStoreItemState(item);
+    const isMonochrome = item.key === "monocromo";
+    const isShield = item.key === "shield";
+    const isRpgBattle = item.key === "rpg_battle";
+    const cardId = isMonochrome || isShield ? `store-${item.key}` : `reset-${item.key}`;
+    const purchaseAttribute = !item.product ? `data-reset-purchase="${escapeHtml(item.key)}"` : "";
+    const buttonLabel = item.product ? "Comprar" : "Comprar reset";
+    const icon = isShield ? "🛡️" : isMonochrome ? "🎟️" : isRpgBattle ? "⚔️" : "🔄";
+    return `<article class="reset-card ${canPurchase ? "is-ready" : "is-unavailable"}" id="${cardId}" data-store-item="${escapeHtml(item.key)}" data-store-price="${Number(item.price) || 0}">
+      <div class="reset-card-copy"><h3><span aria-hidden="true">${icon}</span> ${escapeHtml(item.name)}</h3><small class="task-status ${statusClass}" id="store-status-${escapeHtml(item.key)}">${escapeHtml(statusText)}</small>${isShield && shieldCharges > 0 ? `<small class="store-item-detail">Cargas restantes: ${shieldCharges}</small>` : ""}${isMonochrome ? `<small class="store-item-detail" id="monochromeCount">Você possui ${monochromeCount} Monocromo(s)</small>` : ""}</div>
+      <div class="reset-card-action"><strong>${escapeHtml(economy.formatMoney(item.price))}</strong><button class="task-button reset-button" type="button" data-economy-purchase="${escapeHtml(item.key)}" ${purchaseAttribute} ${canPurchase ? "" : "disabled"}>${buttonLabel}</button></div>
+    </article>`;
+  }).join("");
+  const contextJson = JSON.stringify({ platform: data.platform, groupId: data.groupId }).replace(/</g, "\\u003c");
+  const stateJson = JSON.stringify(data.taskState || null).replace(/</g, "\\u003c");
+  const taskStatusJson = JSON.stringify(data.taskStatuses || []).replace(/</g, "\\u003c");
+  const robberyTargetsJson = JSON.stringify(data.robberyTargets || []).replace(/</g, "\\u003c");
+  const storeItemsJson = JSON.stringify(storeItems.map(item => ({
+    key: item.key,
+    price: Number(item.price) || 0,
+    requirements: item.requirements,
+    product: Boolean(item.product)
+  }))).replace(/</g, "\\u003c");
+
+  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Loja &amp; tarefas · ${safeBotName}</title><style>
+    ${homeStyles()}
+    .tasks-page{width:min(900px,100%);margin:0 auto;padding:30px 0 54px}
+    .tasks-topbar{display:flex;justify-content:space-between;gap:14px;padding-bottom:20px;border-bottom:1px solid var(--line)}
+    .tasks-topbar a{color:#b9c6ff;text-decoration:none;font-weight:700}
+    .tasks-hero{margin:26px 0;padding:24px;border:1px solid #6378c444;border-radius:20px;background:linear-gradient(115deg,#202a46,#302654)}
+    .tasks-hero h1{margin:0;font-size:clamp(25px,4vw,36px)}
+    .tasks-hero p{margin:8px 0 0;color:#c1c9df;line-height:1.6}
+    .task-list{display:grid;gap:12px}
+    .task-card{display:flex;align-items:center;gap:15px;padding:17px;border:1px solid var(--line);border-radius:16px;background:linear-gradient(145deg,#171d2b,#131925)}
+    .task-card-icon{display:grid;width:52px;height:52px;flex:none;place-items:center;border:1px solid #a99dff44;border-radius:15px;background:#a99dff12;font-size:25px}
+    .task-card-copy{flex:1;min-width:0}
+    .task-card h2{margin:0;font-size:16px}
+    .task-card p{margin:5px 0;color:#aab5cb;font-size:12px;line-height:1.5}
+    .task-status{display:inline-flex;align-items:center;gap:6px;margin-top:3px;padding:5px 8px;border:1px solid transparent;border-radius:999px;font-size:10px;font-weight:750;font-style:normal}
+    .task-status::before{width:6px;height:6px;border-radius:50%;background:currentColor;content:""}
+    .task-status.ready{border-color:#58d6a344;background:#58d6a311;color:#9cf0cf}
+    .task-status.exhausted{border-color:#ff786e55;background:#ff786e12;color:#ff9caa}
+    .task-status.locked{border-color:#ffffff20;background:#ffffff08;color:#aab5cb}
+    .task-reset-link{display:inline-block;margin:7px 0 0 7px;color:#c6bdff;font-size:11px;font-weight:750;text-decoration:none}
+    .task-reset-link:hover{text-decoration:underline}
+    .task-button{min-height:40px;padding:9px 14px;border:0;border-radius:10px;background:linear-gradient(120deg,#8877ff,#577cff);color:#fff;font:inherit;font-size:12px;font-weight:750;cursor:pointer}
+    .task-button:disabled{opacity:.5;cursor:not-allowed}
+    .task-balance{display:flex;justify-content:space-between;gap:12px;margin:18px 0 12px;padding:14px 17px;border:1px solid #ffffff18;border-radius:13px;background:#ffffff06;color:#aab3c8}
+    .task-balance strong{color:#f5f7fb}
+    .reset-store{margin-top:30px;padding:22px;border:1px solid #ffffff14;border-radius:18px;background:linear-gradient(145deg,#191e2d,#131824)}
+    .reset-store-heading{margin-bottom:14px}
+    .reset-store-heading h2{margin:0;font-size:20px}
+    .reset-store-heading p{margin:6px 0 0;color:#aab5cb;font-size:12px;line-height:1.55}
+    .reset-list{display:grid;gap:9px}
+    .reset-card{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:13px;border:1px solid #ffffff12;border-radius:13px;background:#ffffff05;scroll-margin-top:16px}
+    .reset-card.is-ready{border-color:#58d6a344;background:#58d6a30d}
+    .reset-card.is-unavailable{border-color:#ff786e33;background:#ff786e08}
+    .reset-card-copy{display:grid;gap:4px;min-width:0}
+    .reset-card h3{margin:0;font-size:13px}
+    .store-item-detail{color:#aab5cb;font-size:10px}
+    .reset-card-action{display:flex;align-items:center;gap:12px}
+    .reset-card-action strong{white-space:nowrap;color:#c6bdff;font-size:13px}
+    .reset-button{min-height:36px}
+    .reset-button:not(:disabled){background:linear-gradient(120deg,#26a875,#188f68)}
+    .reset-button:disabled{border:1px solid #ff786e44;background:#ff786e12;color:#ffb1ba;opacity:.85}
+    .reset-empty{margin:0;padding:16px;border:1px dashed #ffffff25;border-radius:12px;color:#aab5cb;font-size:12px}
+    .task-wait-dialog{width:min(440px,calc(100% - 28px));max-width:440px;max-height:calc(100dvh - 28px);overflow:auto;padding:0;border:0;background:transparent;color:#f5f7fb}
+    .task-wait-dialog::backdrop{background:#070a13cc;backdrop-filter:blur(8px)}
+    .task-wait-dialog[open]{animation:task-result-pop .24s cubic-bezier(.2,.8,.2,1) both}
+    .task-wait{display:grid;justify-items:center;gap:13px;margin:0;padding:25px 18px;border:1px solid #a99dff66;border-radius:18px;background:linear-gradient(145deg,#202740,#171b29);text-align:center;box-shadow:0 28px 100px #050812aa}
+    .task-wait[hidden]{display:none}
+    .task-ring{position:relative;display:grid;width:132px;height:132px;place-items:center}
+    .task-progress-svg{position:absolute;inset:0;transform:rotate(-90deg)}
+    .task-progress-track,.task-progress-fill{fill:none;stroke-width:6}
+    .task-progress-track{stroke:#30394f}
+    .task-progress-fill{stroke:#a99dff;stroke-linecap:round;filter:drop-shadow(0 0 5px #a99dff88)}
+    .task-ring-inner{position:relative;z-index:1;display:grid;width:112px;height:112px;place-items:center;border:1px solid #ffffff0c;border-radius:50%;background:#151b29}
+    .task-wait-icon{font-size:48px;animation:task-bob 1s ease-in-out infinite alternate}
+    @keyframes task-bob{to{transform:translateY(-7px) rotate(-8deg)}}
+    .task-ring.is-casino .task-ring-inner{width:112px;height:82px;border-radius:16px;background:linear-gradient(145deg,#27213d,#171b29)}
+    .task-casino-reels{display:none;align-items:center;justify-content:center;gap:4px;width:100%}
+    .task-ring.is-casino .task-wait-icon{display:none}
+    .task-ring.is-casino .task-casino-reels{display:flex}
+    .task-casino-reel{display:block;width:27px;height:54px;overflow:hidden;border:1px solid #f6c46a77;border-radius:7px;background:#fff9e910;box-shadow:inset 0 0 9px #f6c46a22}
+    .task-casino-reel span{display:grid;animation:casino-reel-spin .62s linear infinite}
+    .task-casino-reel:nth-child(2) span{animation-duration:.78s;animation-delay:-.16s}
+    .task-casino-reel:nth-child(3) span{animation-duration:.9s;animation-delay:-.3s}
+    .task-casino-reel i{height:27px;color:#fff;font-size:19px;font-style:normal;line-height:27px;text-align:center}
+    @keyframes casino-reel-spin{to{transform:translateY(-50%)}}
+    .task-wait h2{margin:0;font-size:18px}
+    .task-wait p,.task-feedback{margin:0;color:#c1c9df;font-size:13px;line-height:1.6}
+    .task-feedback{min-height:20px;margin-top:12px;color:#ffb1ba}
+    .task-result-dialog{position:relative;width:min(440px,calc(100% - 28px));max-width:440px;max-height:calc(100vh - 28px);overflow:auto;padding:30px;border:1px solid #a99dff77;border-radius:24px;background:radial-gradient(ellipse at top,#352c58 0,#1b2031 45%,#141925 100%);color:#f5f7fb;text-align:center;box-shadow:0 28px 100px #050812aa}
+    .task-result-dialog::backdrop{background:#070a13cc;backdrop-filter:blur(8px)}
+    .task-result-dialog[open]{animation:task-result-pop .24s cubic-bezier(.2,.8,.2,1) both}
+    @keyframes task-result-pop{from{opacity:0;transform:translateY(12px) scale(.96)}to{opacity:1;transform:translateY(0) scale(1)}}
+    .task-result-close{position:absolute;top:12px;right:13px;display:grid;width:34px;height:34px;place-items:center;border:1px solid #ffffff1c;border-radius:50%;background:#ffffff09;color:#cbd3e5;font-size:20px;cursor:pointer}
+    .task-result-emblem{display:grid;width:82px;height:82px;place-items:center;margin:2px auto 16px;border:1px solid #9cf0cf66;border-radius:26px;background:linear-gradient(145deg,#58d6a329,#8877ff2b);font-size:39px;box-shadow:0 0 35px #58d6a322}
+    .task-result-dialog.is-warning .task-result-emblem{border-color:#f6c46a77;background:linear-gradient(145deg,#f6c46a30,#ff786e22);box-shadow:0 0 35px #f6c46a22}
+    .task-result-kicker{color:#9cf0cf;font-size:10px;font-weight:800;letter-spacing:.15em;text-transform:uppercase}
+    .task-result-dialog.is-warning .task-result-kicker{color:#ffd37f}
+    .task-result-dialog h2{margin:7px 0 8px;font-size:23px}
+    .task-result-message{margin:0;color:#c1c9df;font-size:13px;line-height:1.65}
+    .task-result-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:20px 0}
+    .task-result-stat{display:grid;gap:6px;min-width:0;padding:13px;border:1px solid #ffffff12;border-radius:14px;background:#ffffff06;text-align:left}
+    .task-result-stat small{color:#9daac2;font-size:10px;font-weight:700}
+    .task-result-stat strong{color:#f4f2ff;font-size:14px;overflow-wrap:anywhere}
+    .task-result-stat.highlight{border-color:#9cf0cf44;background:#58d6a311}
+    .task-result-stat.highlight strong{color:#aaf3d4;font-size:17px}
+    .task-result-continue{width:100%;min-height:44px;border:0;border-radius:12px;background:linear-gradient(120deg,#8877ff,#577cff);color:#fff;font:inherit;font-weight:800;cursor:pointer;box-shadow:0 8px 24px #635bff33}
+    .casino-bet-dialog{width:min(440px,calc(100% - 28px))}
+    .casino-bet-form{display:grid;gap:10px;margin-top:20px;text-align:left}
+    .casino-bet-form label{color:#cbd3e5;font-size:12px;font-weight:750}
+    .casino-bet-input{width:100%;min-height:48px;padding:11px 13px;border:1px solid #626c8c;border-radius:11px;background:#0e1422;color:#fff;font:inherit;font-size:17px}
+    .casino-bet-help{margin:0;color:#9daac2;font-size:11px;line-height:1.5}
+    .casino-bet-error{min-height:18px;margin:0;color:#ff9caa;font-size:12px}
+    .casino-bet-actions{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:7px}
+    .casino-bet-actions button{min-height:42px}
+    .casino-bet-cancel{border:1px solid #ffffff25;border-radius:11px;background:#ffffff08;color:#d4d9e8;font:inherit;font-weight:750;cursor:pointer}
+    .robbery-dialog{width:min(500px,calc(100% - 28px))}
+    .robbery-victim-preview{display:grid;gap:6px;margin:4px 0 0;padding:12px;border:1px solid #ffffff14;border-radius:11px;background:#ffffff06;color:#c1c9df;font-size:12px;line-height:1.5}
+    .robbery-victim-preview strong{color:#f4f2ff}
+    .robbery-victim-preview[hidden]{display:none}
+    .robbery-target-select{width:100%;min-height:48px;padding:11px 13px;border:1px solid #626c8c;border-radius:11px;background:#0e1422;color:#fff;font:inherit;font-size:14px}
+    .monochrome-purchase-dialog{width:min(440px,calc(100% - 28px))}
+    .monochrome-purchase-summary{margin:0;padding:12px;border:1px solid #ffffff14;border-radius:11px;background:#ffffff06;color:#c1c9df;font-size:12px}
+    .monochrome-purchase-summary strong{color:#f4f2ff}
+    .tasks-note{margin-top:16px;color:#8794ad;font-size:12px;line-height:1.6}
+    .tasks-page{width:min(1120px,100%);padding:24px 0 48px}
+    .tasks-topbar{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:12px;padding:12px 15px;border:1px solid #ffffff12;border-radius:18px;background:#111724e8;box-shadow:0 16px 45px #06091366;backdrop-filter:blur(16px)}
+    .tasks-topbar>a,.tasks-refresh{display:grid;width:36px;height:36px;place-items:center;border:1px solid #ffffff12;border-radius:11px;background:#ffffff08;color:#b9c6ff;font:inherit;font-size:18px;text-decoration:none}
+    .tasks-topbar-copy{text-align:center}.tasks-topbar-copy strong,.tasks-topbar-copy small{display:block}.tasks-topbar-copy strong{font-size:15px}.tasks-topbar-copy small{margin-top:3px;color:#8290aa;font-size:10px}
+    .tasks-walletbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:14px 0 0;padding:11px 14px;border:1px solid #ffffff12;border-radius:14px;background:#111724cc}
+    .tasks-walletbar span{display:flex;align-items:center;gap:7px;color:#aab5ca;font-size:11px}.tasks-walletbar strong{color:#f5f7fb;font-size:12px}.tasks-walletbar .wallet{color:#72e7b0}.tasks-walletbar .monochrome{color:#c6bdff}
+    .tasks-nav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-top:10px;border-bottom:1px solid #ffffff12}
+    .tasks-nav a{display:flex;align-items:center;justify-content:center;gap:7px;min-height:48px;padding:8px 5px;border-bottom:2px solid transparent;color:#8290aa;font-size:11px;font-weight:800;text-decoration:none}
+    .tasks-nav a.active{border-bottom-color:#58d6a3;color:#9cf0cf}.tasks-nav a:hover{color:#dce2f3}
+    .task-section{margin-top:28px}
+    .task-section-heading{display:flex;align-items:end;justify-content:space-between;gap:12px;margin-bottom:14px}.task-section-heading h2{margin:0;font-size:19px}.task-section-heading p{margin:5px 0 0;color:#8290aa;font-size:12px}
+    .task-list{grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}
+    .task-card{display:block;padding:17px;border:1px solid #334366;border-radius:18px;background:linear-gradient(145deg,#171d2b,#131925);box-shadow:0 12px 32px #06091328;transition:transform .18s ease,border-color .18s ease}
+    .task-card:hover{transform:translateY(-2px);border-color:#8b7bff66}
+    .task-card-top{display:flex;align-items:center;gap:12px}.task-card-icon{width:44px;height:44px;border-radius:13px;font-size:22px}
+    .task-card-copy{width:auto}.task-card h2{font-size:15px}.task-card p{margin:4px 0 0;font-size:11px}
+    .task-card-statuses{display:flex;flex-wrap:wrap;gap:7px;margin-top:12px}.task-card-statuses .task-status{margin:0}
+    .task-card-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:14px}.task-card-actions .task-button{width:100%;min-height:42px;padding:8px 10px}
+    .task-card-actions .task-button:only-child{grid-column:1/-1}
+    .task-reset-button{display:flex;flex-direction:column;justify-content:center;gap:2px;background:linear-gradient(120deg,#26a875,#188f68)!important}.task-reset-button small{font-size:9px;opacity:.85}
+    .reset-store{margin-top:28px;padding:20px;border:1px solid #334366;border-radius:18px;background:linear-gradient(145deg,#171d2b,#131925);box-shadow:0 12px 32px #06091328}
+    .reset-list{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.reset-card{display:block;padding:16px;border:1px solid #ffffff12;border-radius:15px;background:#ffffff05}
+    .reset-card-copy h3{font-size:14px}.reset-card-action{justify-content:space-between;margin-top:13px}.reset-card-action strong{font-size:14px}
+    @media(max-width:600px){.tasks-page{padding:20px 0 38px}.task-card{align-items:flex-start;flex-wrap:wrap}.task-card-copy{width:calc(100% - 70px)}.task-button{width:100%}.reset-card{align-items:flex-start;flex-direction:column}.reset-card-action{width:100%;justify-content:space-between}.reset-button{width:auto}.task-balance{align-items:flex-start;flex-direction:column}}
+    @media(max-width:760px){.task-list{grid-template-columns:repeat(2,minmax(0,1fr))}.reset-list{grid-template-columns:1fr}}
+    @media(max-width:480px){body{padding:0 16px}.tasks-page{padding:16px 0 38px}.tasks-topbar-copy strong{font-size:13px}.tasks-walletbar{padding:10px}.tasks-nav a{font-size:10px}.task-section-heading{align-items:flex-start;flex-direction:column}.task-card{padding:12px}.task-card-top{align-items:flex-start;gap:8px}.task-card-icon{width:36px;height:36px;border-radius:11px;font-size:18px}.task-card h2{font-size:13px}.task-card p{display:none}.task-card-statuses{margin-top:9px}.task-card-actions{gap:6px;margin-top:10px}.task-card-actions .task-button{min-height:38px;padding:7px 5px;font-size:10px}.reset-store{padding:17px}.reset-card-action{align-items:flex-start;flex-direction:column}.reset-button{width:100%}}
+  </style></head><body><main class="tasks-page">
+    <nav class="tasks-topbar"><a href="${profileLink}" aria-label="Voltar ao painel de membro">←</a><div class="tasks-topbar-copy"><strong>${safeBotName}</strong><small>Loja &amp; tarefas · ${escapeHtml(groupType)}</small></div><button class="tasks-refresh" type="button" aria-label="Atualizar página" onclick="location.reload()">↻</button></nav>
+    <div class="tasks-walletbar" aria-label="Saldo e Monocromos">
+      <span class="wallet">▣ Carteira <strong id="taskPageBalance">${escapeHtml(economy.formatMoney(accountBalance))}</strong></span>
+      <span class="monochrome">◉ Monocromos <strong id="taskPageMonochromes">${monochromeCount}</strong></span>
+    </div>
+    <nav class="tasks-nav" aria-label="Navegação das lojas">
+      <a href="/mercado-local?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">▦ Mercado</a>
+      <a class="active" href="/tarefas-economia?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">⌁ Loja &amp; tarefas</a>
+      <a href="/loja-cosmeticos?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">◉ Cosméticos</a>
+      <a href="/busca-sinais?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">✦ Sinais</a>
+      <a href="/rpg?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">⚔ RPG</a>
+    </nav>
+    <section class="task-section" aria-labelledby="taskSectionTitle">
+      <header class="task-section-heading"><div><h2 id="taskSectionTitle">Tarefas Econômicas</h2><p>Inicie uma tarefa ou compre o reset do limite diário.</p></div></header>
+      <div class="task-list" aria-label="Tarefas econômicas">${taskCards}</div>
+    </section>
+    <dialog class="task-wait-dialog" id="taskWaitDialog" aria-labelledby="taskWaitTitle" aria-describedby="taskWaitMessage">
+    <section class="task-wait" id="taskWait" aria-live="polite" hidden>
+      <div class="task-ring" id="taskRing" role="progressbar" aria-label="Tempo de espera" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <svg class="task-progress-svg" viewBox="0 0 132 132" aria-hidden="true"><circle class="task-progress-track" cx="66" cy="66" r="58"></circle><circle class="task-progress-fill" id="taskProgressFill" cx="66" cy="66" r="58"></circle></svg>
+        <div class="task-ring-inner">
+          <span class="task-wait-icon" id="taskIcon" aria-hidden="true"></span>
+          <div class="task-casino-reels" aria-hidden="true"><span class="task-casino-reel"><span><i>🍒</i><i>🍋</i><i>🍇</i><i>🍉</i><i>🍊</i><i>🍎</i><i>🍒</i><i>🍋</i><i>🍇</i><i>🍉</i><i>🍊</i><i>🍎</i></span></span><span class="task-casino-reel"><span><i>🍋</i><i>🍊</i><i>🍒</i><i>🍎</i><i>🍉</i><i>🍇</i><i>🍋</i><i>🍊</i><i>🍒</i><i>🍎</i><i>🍉</i><i>🍇</i></span></span><span class="task-casino-reel"><span><i>🍇</i><i>🍒</i><i>🍎</i><i>🍋</i><i>🍊</i><i>🍉</i><i>🍇</i><i>🍒</i><i>🍎</i><i>🍋</i><i>🍊</i><i>🍉</i></span></span></div>
+        </div>
+      </div>
+      <h2 id="taskWaitTitle"></h2><p id="taskWaitMessage">Aguarde o círculo completar para receber o resultado.</p>
+    </section>
+    </dialog>
+    <p class="task-feedback" id="taskFeedback" role="status" aria-live="polite"></p>
+    <section class="reset-store" id="reset-store" aria-labelledby="resetStoreTitle">
+      <header class="reset-store-heading"><h2 id="resetStoreTitle">Itens da Loja</h2><p>Resets de atividades e recompensas, Escudo Anti-Roubo e Monocromos.</p></header>
+      <div class="reset-list">${storeCards || '<p class="reset-empty">Nenhum item disponível.</p>'}</div>
+    </section>
+    <p class="tasks-note">${data.platformOffline ? "A plataforma está offline. Você pode consultar suas tarefas e uma espera pendente, mas precisa reconectar para iniciar ou concluir ações." : "Cada tarefa mantém os limites diários já usados pelos comandos do bot. A economia precisa estar ativada neste grupo ou servidor."}</p>
+    <dialog class="task-result-dialog" id="taskResultDialog" aria-labelledby="taskResultTitle" aria-describedby="taskResultMessage">
+      <button type="button" class="task-result-close" id="taskResultClose" aria-label="Fechar resultado">×</button>
+      <div class="task-result-emblem" id="taskResultIcon" aria-hidden="true"></div>
+      <div class="task-result-kicker" id="taskResultKicker">Tarefa concluída</div>
+      <h2 id="taskResultTitle"></h2>
+      <p class="task-result-message" id="taskResultMessage"></p>
+      <div class="task-result-stats" id="taskResultStats"></div>
+      <button type="button" class="task-result-continue" id="taskResultContinue">Continuar</button>
+    </dialog>
+    <dialog class="task-result-dialog casino-bet-dialog" id="casinoBetDialog" aria-labelledby="casinoBetTitle">
+      <button type="button" class="task-result-close" id="casinoBetClose" aria-label="Fechar aposta">×</button>
+      <div class="task-result-emblem" aria-hidden="true">🎰</div>
+      <div class="task-result-kicker">Cassino</div>
+      <h2 id="casinoBetTitle">Quanto deseja apostar?</h2>
+      <p class="task-result-message">A aposta e o limite diário são os mesmos do comando cassino. A aposta padrão do comando é ${defaultCasinoBet} SatCoins.</p>
+      <form class="casino-bet-form" id="casinoBetForm">
+        <label for="casinoBetInput">Valor da aposta em SatCoins</label>
+        <input class="casino-bet-input" id="casinoBetInput" name="bet" type="text" inputmode="decimal" value="${defaultCasinoBet}" autocomplete="off" required>
+        <p class="casino-bet-help">Use ponto para os centavos, por exemplo 10.99. Você precisa ter o valor apostado na carteira.</p>
+        <p class="casino-bet-error" id="casinoBetError" role="status" aria-live="polite"></p>
+        <div class="casino-bet-actions"><button class="casino-bet-cancel" type="button" id="casinoBetCancel">Cancelar</button><button class="task-result-continue" type="submit">Girar</button></div>
+      </form>
+    </dialog>
+    <dialog class="task-result-dialog robbery-dialog" id="robberyDialog" aria-labelledby="robberyTitle">
+      <button type="button" class="task-result-close" id="robberyClose" aria-label="Fechar seleção">×</button>
+      <div class="task-result-emblem" aria-hidden="true">🥷</div>
+      <div class="task-result-kicker">Tarefa de roubo</div>
+      <h2 id="robberyTitle">Escolha a vítima</h2>
+      <p class="task-result-message">A lista vem das carteiras já salvas neste grupo. Também é possível sortear alguém ou informar o ID de uma carteira existente.</p>
+      <form class="casino-bet-form" id="robberyForm">
+        <label for="robberyTargetSelect">Vítima</label>
+        <select class="robbery-target-select" id="robberyTargetSelect" required>
+          <option value="random">Escolher aleatoriamente</option>
+          <option value="manual">Informar ID</option>
+        </select>
+        <div id="robberyManualIdField" hidden>
+          <label for="robberyTargetId">ID da carteira</label>
+          <input class="casino-bet-input" id="robberyTargetId" type="text" autocomplete="off" inputmode="text">
+        </div>
+        <p class="robbery-victim-preview" id="robberyVictimPreview" aria-live="polite"></p>
+        <p class="casino-bet-error" id="robberyError" role="status" aria-live="polite"></p>
+        <div class="casino-bet-actions"><button class="casino-bet-cancel" type="button" id="robberyCancel">Cancelar</button><button class="task-result-continue" type="submit">Iniciar roubo</button></div>
+      </form>
+    </dialog>
+    <dialog class="task-result-dialog monochrome-purchase-dialog" id="monochromePurchaseDialog" aria-labelledby="monochromePurchaseTitle">
+      <button type="button" class="task-result-close" id="monochromePurchaseClose" aria-label="Fechar compra">×</button>
+      <div class="task-result-emblem" aria-hidden="true">🎟️</div>
+      <div class="task-result-kicker">Loja da economia</div>
+      <h2 id="monochromePurchaseTitle">Quantos Monocromos deseja comprar?</h2>
+      <p class="task-result-message">O preço é ${escapeHtml(economy.formatMoney(storeItems.find(item => item.key === "monocromo")?.price || 0))} por unidade. Comprando 10 ou mais, você ganha 10% de desconto.</p>
+      <form class="casino-bet-form" id="monochromePurchaseForm">
+        <label for="monochromePurchaseInput">Quantidade</label>
+        <input class="casino-bet-input" id="monochromePurchaseInput" name="quantity" type="number" inputmode="numeric" min="1" step="1" value="1" required>
+        <p class="monochrome-purchase-summary">Total: <strong id="monochromePurchaseTotal"></strong></p>
+        <p class="casino-bet-help">O total precisa caber no seu saldo disponível.</p>
+        <p class="casino-bet-error" id="monochromePurchaseError" role="status" aria-live="polite"></p>
+        <div class="casino-bet-actions"><button class="casino-bet-cancel" type="button" id="monochromePurchaseCancel">Cancelar</button><button class="task-result-continue" type="submit">Comprar</button></div>
+      </form>
+    </dialog>
+  </main><script>
+    const taskContext=${contextJson};
+    const defaultCasinoBet=${JSON.stringify(defaultCasinoBet)};
+    let taskStatuses=${taskStatusJson};
+    const robberyTargets=${robberyTargetsJson};
+    const storeItems=${storeItemsJson};
+    const taskActionsAvailable=${taskActionsAvailable ? "true" : "false"};
+    const minimumShieldBalance=${minimumShieldBalance};
+    const monochromePrice=${Number(storeItems.find(item => item.key === "monocromo")?.price) || 0};
+    let balanceValue=${accountBalance};
+    let monochromeCount=${monochromeCount};
+    let shieldCharges=${shieldCharges};
+    let rpgBattleRewardRemaining=${rpgBattleRewardRemaining};
+    let taskState=${stateJson};
+    let animationFrame=null;
+    let completing=false;
+    let retryAt=0;
+    let displayedResultId=null;
+    const taskInfo={
+      resgate:{title:"Resgatando recompensa",icon:"🎁"},
+      trabalho:{title:"Trabalhando",icon:"💼"},
+      pesca:{title:"Pescando",icon:"🎣"},
+      mineracao:{title:"Minerando",icon:"⛏️"},
+      cassino:{title:"Girando no cassino",icon:"🎰"},
+      roubo:{title:"Preparando o roubo",icon:"🥷"}
+    };
+    async function taskRequest(endpoint,payload){
+      const response=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...taskContext,...payload})});
+      const result=await response.json();
+      if(!response.ok){const error=new Error(result.error||"Não foi possível concluir a tarefa.");error.remainingMs=result.remainingMs;error.state=result.state;error.taskStatuses=result.taskStatuses;throw error}
+      return result;
+    }
+    function applyStatuses(statuses){
+      taskStatuses=statuses;
+      statuses.forEach(status=>{
+        const button=document.querySelector('[data-task-button="'+status.key+'"]');
+        const label=document.getElementById("task-status-"+status.key);
+        if(button&&label){
+          const disabled=!taskActionsAvailable||!status.available||taskState?.status==="pending";
+          button.disabled=disabled;
+          button.textContent=taskState?.task===status.key&&taskState.status==="pending"?"Em andamento":status.available?(status.key==="cassino"?"Apostar no cassino":status.key==="roubo"?"Escolher vítima":"Iniciar tarefa"):"Indisponível";
+          label.textContent=taskState?.task===status.key&&taskState.status==="pending"?"Tarefa em andamento":status.available?(status.remaining===1?"Último uso disponível hoje":status.remaining+"/"+status.limit+" usos disponíveis hoje"):status.key==="resgate"?"Recompensa diária resgatada":"Limite esgotado · reset disponível abaixo";
+          label.className="task-status "+(status.available?"ready":"exhausted");
+        }
+      });
+      storeItems.forEach(item=>{
+        const button=document.querySelector('[data-economy-purchase="'+item.key+'"]');
+        const label=document.getElementById("store-status-"+item.key);
+        if(!button||!label)return;
+        const byKey=new Map(statuses.map(status=>[status.key,status]));
+        const isMonochrome=item.key==="monocromo";
+        const isShield=item.key==="shield";
+        const isRpgBattle=item.key==="rpg_battle";
+        const eligible=isMonochrome
+          ?monochromeCount<Number.MAX_SAFE_INTEGER
+          :isShield
+            ?shieldCharges===0&&balanceValue>=minimumShieldBalance
+            :isRpgBattle
+              ?rpgBattleRewardRemaining===0
+              :item.requirements.length>0&&item.requirements.every(key=>Number(byKey.get(key)?.remaining)===0);
+        const canPurchase=taskActionsAvailable&&taskState?.status!=="pending"&&eligible&&balanceValue>=item.price;
+        button.disabled=!canPurchase;
+        label.textContent=canPurchase
+          ?isMonochrome||isShield?"Disponível para compra":"Limite esgotado · disponível para compra"
+          :isShield&&shieldCharges>0
+            ?"Escudo ativo · "+shieldCharges+" carga(s)"
+            :isShield&&balanceValue<minimumShieldBalance
+              ?"Saldo mínimo: "+formatMoney(minimumShieldBalance)
+              :isRpgBattle&&!eligible
+                ?"Recompensas disponíveis: "+rpgBattleRewardRemaining+"/"+${economy.RPG_BATTLE_REWARD_STOCK}
+              :!isMonochrome&&!isShield&&!eligible
+                ?item.key==="all"?"Disponível quando trabalho, pesca, mineração e roubo esgotarem":"Disponível quando o limite diário acabar"
+                :balanceValue<item.price
+                  ?isMonochrome||isShield?"Saldo insuficiente":"Limite esgotado · saldo insuficiente"
+                  :!taskActionsAvailable
+                    ?"Indisponível enquanto a plataforma estiver offline ou a economia desativada"
+                    :taskState?.status==="pending"
+                      ?"Aguarde a tarefa em andamento"
+                      :isMonochrome&&!eligible
+                        ?"Limite de Monocromos atingido"
+                        :"Indisponível";
+        label.className="task-status "+(canPurchase?"ready":"exhausted");
+        const card=button.closest(".reset-card");
+        card?.classList.toggle("is-ready",canPurchase);
+        card?.classList.toggle("is-unavailable",!canPurchase);
+      });
+    }
+    function formatMoney(value){return (Number(value)/100).toFixed(2).replace(/\\B(?=(\\d{3})+(?!\\d))/g," ")+"💷"}
+    function resultWasDismissed(taskId){
+      try{return window.localStorage.getItem("satbot-task-result-dismissed:"+taskContext.platform+":"+taskContext.groupId)===taskId}
+      catch(error){console.warn("Não foi possível ler o estado do popup de tarefas:",error);return false}
+    }
+    function markResultDismissed(taskId){
+      if(!/^[a-f0-9]{32}$/.test(taskId||""))return;
+      try{window.localStorage.setItem("satbot-task-result-dismissed:"+taskContext.platform+":"+taskContext.groupId,taskId)}
+      catch(error){console.warn("Não foi possível salvar o estado do popup de tarefas:",error)}
+    }
+    function showResult(result,taskId){
+      document.getElementById("taskWait").hidden=true;
+      const waitDialog=document.getElementById("taskWaitDialog");
+      if(waitDialog.open)waitDialog.close();
+      const details=typeof result==="string"?{title:"Resultado da tarefa",message:result}:result||{};
+      displayedResultId=taskId;
+      const dialog=document.getElementById("taskResultDialog");
+      const info=taskInfo[taskState?.task]||{};
+      document.getElementById("taskResultIcon").textContent=details.icon||info.icon||"✨";
+      document.getElementById("taskResultKicker").textContent=details.kicker||(details.success===false?"Imprevisto":"Tarefa concluída");
+      document.getElementById("taskResultTitle").textContent=details.title||info.title||"Resultado";
+      document.getElementById("taskResultMessage").textContent=details.message||"Sua tarefa foi concluída.";
+      dialog.classList.toggle("is-warning",details.success===false);
+      const stats=document.getElementById("taskResultStats");
+      stats.replaceChildren();
+      const addStat=(label,value,highlight)=>{
+        if(value===null||value===undefined||value==="")return;
+        const card=document.createElement("div");
+        card.className="task-result-stat"+(highlight?" highlight":"");
+        const caption=document.createElement("small");
+        caption.textContent=label;
+        const content=document.createElement("strong");
+        content.textContent=String(value);
+        card.append(caption,content);
+        stats.append(card);
+      };
+      addStat(details.amountLabel,details.amountFormatted,true);
+      addStat(details.resultLabel,details.resultValue,false);
+      addStat(details.extraLabel,details.extraValue,false);
+      addStat("Saldo atual",details.balanceFormatted,false);
+      addStat("Recompensa extra",details.monochromeText,false);
+      if(details.remaining!==null&&details.remaining!==undefined){
+        addStat(details.remainingLabel||"Tentativas restantes",details.remaining,false);
+      }
+      if(details.xp!==null&&details.xp!==undefined)addStat("XP recebido","+"+details.xp,false);
+      if(!dialog.open&&!resultWasDismissed(taskId))dialog.showModal();
+    }
+    function updateProgress(){
+      if(!taskState||taskState.status!=="pending"){animationFrame=null;return}
+      const info=taskInfo[taskState.task];
+      if(!info){animationFrame=null;return}
+      document.getElementById("taskWait").hidden=false;
+      const waitDialog=document.getElementById("taskWaitDialog");
+      if(!waitDialog.open)waitDialog.showModal();
+      const isCasino=taskState.task==="cassino";
+      document.getElementById("taskRing").classList.toggle("is-casino",isCasino);
+      document.getElementById("taskIcon").textContent=info.icon;
+      document.getElementById("taskWaitTitle").textContent=info.title;
+      const duration=Math.max(1,taskState.completesAt-taskState.startedAt);
+      const remaining=Math.max(0,taskState.completesAt-Date.now());
+      const progress=Math.min(100,Math.max(0,(duration-remaining)/duration*100));
+      const ring=document.getElementById("taskRing");
+      const circle=document.getElementById("taskProgressFill");
+      const circumference=2*Math.PI*58;
+      circle.style.strokeDasharray=String(circumference);
+      circle.style.strokeDashoffset=String(circumference*(1-progress/100));
+      ring.setAttribute("aria-valuenow",String(Math.round(progress)));
+      const waitMessage=remaining>0
+        ?(isCasino?"As frutas estão girando. Resultado em ":"Resultado em ")+Math.ceil(remaining/1000)+"s. Não recarregue para tentar pular a espera."
+        :"Preparando seu resultado...";
+      const messageElement=document.getElementById("taskWaitMessage");
+      if(messageElement.textContent!==waitMessage)messageElement.textContent=waitMessage;
+      if(remaining===0&&Date.now()>=retryAt)completeTask();
+      animationFrame=window.requestAnimationFrame(updateProgress);
+    }
+    async function completeTask(){
+      if(completing||!taskState||taskState.status!=="pending")return;
+      completing=true;
+      try{
+        const result=await taskRequest("/api/account/local/tasks/complete",{taskId:taskState.id});
+        taskState=result.state;
+        if(Number.isFinite(result.balanceValue)){
+          balanceValue=result.balanceValue;
+          document.getElementById("taskPageBalance").textContent=result.balanceFormatted;
+        }
+        showResult(taskState.result,taskState.id);
+        applyStatuses(result.taskStatuses||[]);
+      }catch(error){
+        if(Number.isFinite(error.remainingMs)&&error.remainingMs>0)taskState.completesAt=Date.now()+error.remainingMs;
+        document.getElementById("taskWaitMessage").textContent=error.message+" Tentaremos novamente em instantes.";
+        retryAt=Date.now()+3000;
+      }finally{completing=false}
+    }
+    function resumeTask(){
+      if(taskState?.status==="completed"){showResult(taskState.result,taskState.id);return}
+      if(taskState?.status!=="pending")return;
+      applyStatuses(taskStatuses);
+      updateProgress();
+      if(animationFrame===null)animationFrame=window.requestAnimationFrame(updateProgress);
+    }
+    function closeResultDialog(){
+      const dialog=document.getElementById("taskResultDialog");
+      if(dialog.open)dialog.close();
+      else markResultDismissed(displayedResultId);
+    }
+    document.getElementById("taskResultClose").addEventListener("click",closeResultDialog);
+    document.getElementById("taskResultContinue").addEventListener("click",closeResultDialog);
+    document.getElementById("taskResultDialog").addEventListener("close",()=>markResultDismissed(displayedResultId));
+    async function startTask(key,payload={}){
+      const button=document.querySelector('[data-task-button="'+key+'"]');
+      if(!button||button.disabled||taskState?.status==="pending")return;
+      button.disabled=true;
+      try{
+        const result=await taskRequest("/api/account/local/tasks/start",{task:key,...payload});
+        taskState=result.state;
+        document.getElementById("taskFeedback").textContent="";
+        if(document.getElementById("casinoBetDialog").open)document.getElementById("casinoBetDialog").close();
+        if(document.getElementById("robberyDialog").open)document.getElementById("robberyDialog").close();
+        applyStatuses(taskStatuses);
+        resumeTask();
+      }catch(error){
+        if(error.taskStatuses)applyStatuses(error.taskStatuses);
+        if(error.state?.status==="pending"){
+          taskState=error.state;
+          if(document.getElementById("casinoBetDialog").open)document.getElementById("casinoBetDialog").close();
+          if(document.getElementById("robberyDialog").open)document.getElementById("robberyDialog").close();
+          applyStatuses(taskStatuses);
+          resumeTask();
+          return;
+        }
+        if(key==="roubo"){
+          robberyError.textContent=error.message||"Não foi possível iniciar o roubo.";
+          if(!error.taskStatuses)button.disabled=false;
+          return;
+        }
+        if(document.getElementById("casinoBetDialog").open)document.getElementById("casinoBetDialog").close();
+        if(document.getElementById("robberyDialog").open)document.getElementById("robberyDialog").close();
+        document.getElementById("taskFeedback").textContent=error.message;
+        if(error.taskStatuses)applyStatuses(error.taskStatuses);
+        else button.disabled=false;
+      }
+    }
+    document.querySelectorAll("[data-task-button]").forEach(button=>button.addEventListener("click",()=>{
+      if(button.disabled||taskState?.status==="pending")return;
+      const key=button.dataset.taskButton;
+      if(key==="cassino"){
+        const dialog=document.getElementById("casinoBetDialog");
+        document.getElementById("casinoBetInput").value=defaultCasinoBet;
+        document.getElementById("casinoBetError").textContent="";
+        dialog.showModal();
+        document.getElementById("casinoBetInput").focus();
+        return;
+      }
+      if(key==="roubo"){
+        openRobberyDialog();
+        return;
+      }
+      startTask(key);
+    }));
+    const casinoBetDialog=document.getElementById("casinoBetDialog");
+    document.getElementById("casinoBetClose").addEventListener("click",()=>casinoBetDialog.close());
+    document.getElementById("casinoBetCancel").addEventListener("click",()=>casinoBetDialog.close());
+    document.getElementById("casinoBetForm").addEventListener("submit",event=>{
+      event.preventDefault();
+      const betText=document.getElementById("casinoBetInput").value.trim();
+      if(!/^\\d+(?:\\.\\d{1,2})?$/.test(betText)){
+        document.getElementById("casinoBetError").textContent="Informe um valor válido, como 10 ou 10.99.";
+        return;
+      }
+      const [whole,cents=""]=betText.split(".");
+      const betValue=Number(whole)*100+Number(cents.padEnd(2,"0")||0);
+      if(!Number.isSafeInteger(betValue)||betValue<=0){
+        document.getElementById("casinoBetError").textContent="A aposta precisa ser maior que zero e estar dentro do limite permitido.";
+        return;
+      }
+      startTask("cassino",{bet:betText});
+    });
+    const robberyDialog=document.getElementById("robberyDialog");
+    const robberySelect=document.getElementById("robberyTargetSelect");
+    const robberyManualId=document.getElementById("robberyTargetId");
+    const robberyPreview=document.getElementById("robberyVictimPreview");
+    const robberyError=document.getElementById("robberyError");
+    robberyTargets
+      .filter(target=>target&&target.id)
+      .forEach(target=>{
+        const option=document.createElement("option");
+        option.value=String(target.id);
+        option.textContent=String(target.name||target.username||target.id)+" · "+String(target.id);
+        robberySelect.insertBefore(option,robberySelect.querySelector('option[value="manual"]'));
+      });
+    function findRobberyTarget(id){
+      const normalized=String(id||"").trim().toLowerCase();
+      const digits=normalized.replace(/\\D/g,"");
+      return robberyTargets.find(target=>String(target.id).toLowerCase()===normalized||
+        (digits&&String(target.id).replace(/\\D/g,"")===digits))||null;
+    }
+    function updateRobberyPreview(){
+      const manual=robberySelect.value==="manual";
+      document.getElementById("robberyManualIdField").hidden=!manual;
+      const target=manual?findRobberyTarget(robberyManualId.value):
+        robberyTargets.find(item=>String(item.id)===robberySelect.value);
+      robberyPreview.replaceChildren();
+      if(robberySelect.value==="random"){
+        robberyPreview.textContent=robberyTargets.length
+          ?"A vítima será sorteada entre as carteiras salvas, sem consultar a plataforma."
+          :"Não há outra carteira salva neste grupo para sortear.";
+        return;
+      }
+      if(!target){
+        robberyPreview.textContent=manual&&robberyManualId.value.trim()
+          ?"Esse ID não foi encontrado nas carteiras salvas deste grupo."
+          :"Informe o ID de uma carteira existente.";
+        return;
+      }
+      const name=document.createElement("strong");
+      name.textContent=String(target.name||target.username||target.id);
+      const identifier=document.createElement("span");
+      identifier.textContent="ID: "+String(target.id);
+      const wallet=document.createElement("span");
+      wallet.textContent="Carteira: "+String(target.wallet||"0.00💷")+" · Cofre: "+String(target.vault||"0.00💷");
+      robberyPreview.append(name,identifier,wallet);
+    }
+    function openRobberyDialog(){
+      robberySelect.value="random";
+      robberyManualId.value="";
+      robberyError.textContent="";
+      updateRobberyPreview();
+      robberyDialog.showModal();
+      robberySelect.focus();
+    }
+    robberySelect.addEventListener("change",()=>{
+      robberyError.textContent="";
+      updateRobberyPreview();
+    });
+    robberyManualId.addEventListener("input",()=>{
+      robberyError.textContent="";
+      updateRobberyPreview();
+    });
+    document.getElementById("robberyClose").addEventListener("click",()=>robberyDialog.close());
+    document.getElementById("robberyCancel").addEventListener("click",()=>robberyDialog.close());
+    document.getElementById("robberyForm").addEventListener("submit",event=>{
+      event.preventDefault();
+      const targetId=robberySelect.value==="random"
+        ?"random"
+        :robberySelect.value==="manual"
+          ?robberyManualId.value.trim()
+          :robberySelect.value;
+      if(!targetId){
+        robberyError.textContent="Informe o ID de uma carteira existente.";
+        return;
+      }
+      if(targetId==="random"&&!robberyTargets.length){
+        robberyError.textContent="Não há outra carteira salva neste grupo para sortear.";
+        return;
+      }
+      if(targetId!=="random"&&!findRobberyTarget(targetId)){
+        robberyError.textContent="Esse ID não foi encontrado nas carteiras salvas deste grupo.";
+        return;
+      }
+      robberyError.textContent="";
+      startTask("roubo",{targetId});
+    });
+    robberyDialog.addEventListener("close",()=>{if(taskState?.status!=="pending")document.querySelector('[data-task-button="roubo"]')?.focus()});
+    document.getElementById("taskWaitDialog").addEventListener("cancel",event=>event.preventDefault());
+    async function purchaseEconomyItem(button,quantity=1){
+      if(button.disabled)return;
+      button.disabled=true;
+      try{
+        const result=await taskRequest("/api/account/local/shop-purchase",{shop:"bot",selection:button.dataset.economyPurchase,quantity});
+        balanceValue=result.balanceValue;
+        document.getElementById("taskPageBalance").textContent=result.balance;
+        monochromeCount=Number(result.monochromes)||0;
+        shieldCharges=Number(result.shieldCharges)||0;
+        if(Number.isSafeInteger(result.rpgBattleRewardRemaining))rpgBattleRewardRemaining=result.rpgBattleRewardRemaining;
+        document.getElementById("taskPageMonochromes").textContent=String(monochromeCount);
+        const monochromeLabel=document.getElementById("monochromeCount");
+        if(monochromeLabel)monochromeLabel.textContent="Você possui "+monochromeCount+" Monocromo(s)";
+        applyStatuses(result.taskStatuses||taskStatuses);
+        const isMonochrome=result.itemKey==="monocromo";
+        const isShield=result.itemKey==="shield";
+        const isRpgBattle=result.itemKey==="rpg_battle";
+        showResult({
+          kicker:"Loja & tarefas",
+          title:isMonochrome?"Monocromo comprado":isShield?"Escudo ativado":isRpgBattle?"Recompensas de batalha restauradas":"Reset comprado",
+          icon:isMonochrome?"🎟️":isShield?"🛡️":isRpgBattle?"⚔️":"🔄",
+          message:isMonochrome
+            ?result.quantity+" Monocromo(s) comprado(s)."+(result.discount?" Desconto de "+result.discount+"% aplicado.":"")+" Você agora possui "+monochromeCount+"."
+            :isShield
+              ?"Escudo Anti-Roubo ativado com "+shieldCharges+" carga(s)."
+              :isRpgBattle
+                ?"Cota de recompensas de batalha restaurada: "+rpgBattleRewardRemaining+"/"+${economy.RPG_BATTLE_REWARD_STOCK}+"."
+              :result.itemName+" foi ativado para hoje.",
+          amountLabel:"Valor pago",
+          amountFormatted:result.price,
+          balanceFormatted:result.balance
+        },"purchase-"+Date.now());
+      }catch(error){
+        applyStatuses(taskStatuses);
+        showResult({kicker:"Loja & tarefas",title:"Compra não concluída",icon:"⚠️",success:false,message:error.message},"purchase-error-"+Date.now());
+      }
+    }
+    const monochromePurchaseDialog=document.getElementById("monochromePurchaseDialog");
+    const monochromePurchaseInput=document.getElementById("monochromePurchaseInput");
+    function updateMonochromePurchaseTotal(){
+      const quantity=Number(monochromePurchaseInput.value);
+      const totalPrice=quantity*monochromePrice*(quantity>=10?0.9:1);
+      document.getElementById("monochromePurchaseTotal").textContent=Number.isSafeInteger(quantity)&&quantity>0&&Number.isSafeInteger(totalPrice)
+        ?formatMoney(Math.round(totalPrice))+(quantity>=10?" (10% de desconto)":"")
+        :"—";
+    }
+    monochromePurchaseInput.addEventListener("input",updateMonochromePurchaseTotal);
+    document.getElementById("monochromePurchaseClose").addEventListener("click",()=>monochromePurchaseDialog.close());
+    document.getElementById("monochromePurchaseCancel").addEventListener("click",()=>monochromePurchaseDialog.close());
+    document.getElementById("monochromePurchaseForm").addEventListener("submit",event=>{
+      event.preventDefault();
+      const quantity=Number(monochromePurchaseInput.value);
+      const totalPrice=Math.round(quantity*monochromePrice*(quantity>=10?0.9:1));
+      const error=document.getElementById("monochromePurchaseError");
+      if(!Number.isSafeInteger(quantity)||quantity<1||!Number.isSafeInteger(totalPrice)){
+        error.textContent="Informe uma quantidade inteira válida.";
+        return;
+      }
+      if(totalPrice>balanceValue){
+        error.textContent="Saldo insuficiente para essa quantidade.";
+        return;
+      }
+      error.textContent="";
+      monochromePurchaseDialog.close();
+      purchaseEconomyItem(document.querySelector('[data-economy-purchase="monocromo"]'),quantity);
+    });
+    document.querySelectorAll("[data-economy-purchase]").forEach(button=>button.addEventListener("click",()=>{
+      if(button.disabled)return;
+      if(button.dataset.economyPurchase==="monocromo"){
+        monochromePurchaseInput.value="1";
+        document.getElementById("monochromePurchaseError").textContent="";
+        updateMonochromePurchaseTotal();
+        monochromePurchaseDialog.showModal();
+        monochromePurchaseInput.focus();
+        return;
+      }
+      purchaseEconomyItem(button);
+    }));
+    resumeTask();
+  </script></body></html>`;
+}
+
 function renderLocalAccount(data) {
   const safeBotName = escapeHtml(config.getBotName());
-  const cosmeticThemeStyles = getCosmeticPanelStyles(data.profileBackground, "local", data.profileOutline);
+  const cosmeticThemeStyles = getCosmeticPanelStyles(data.profileBackground, "profile", data.profileOutline);
+  const hasProfileOutline = Boolean(economy.PROFILE_OUTLINES[data.profileOutline]);
   const profileCircle = economy.PROFILE_CIRCLES[data.profileCircle] || null;
   const avatarFrameClasses = [
     "local-avatar-frame",
@@ -2754,12 +3854,14 @@ function renderLocalAccount(data) {
     ? `<span class="local-avatar-frost-marks" aria-hidden="true">${["top", "upper-right", "right", "lower-right", "bottom", "lower-left", "left", "upper-left"].map(position => `<span class="local-avatar-frost-mark local-avatar-frost-${position}">❄</span>`).join("")}</span>`
     : "";
   const pageClass = data.profileEffect ? "profile-frozen" : "";
+  const localHeroClasses = ["local-hero", "profile-card", "profile-themed-background", hasProfileOutline ? "profile-outline" : "", pageClass].filter(Boolean).join(" ");
   const groupType = data.platform === "discord" ? "Servidor" : "Grupo";
   const currency = amount => economy.formatMoney(Number(amount) || 0);
-  const accountStats = `<div class="local-stats">
-        <article class="local-stat balance-stat"><small>Carteira</small><strong>${currency(data.account.balance)}</strong></article>
-        <article class="local-stat balance-stat"><small>Saldo no cofre</small><strong id="localVaultBalance">${currency(data.account.vaultBalance)}</strong><span>Regras compartilhadas; saldo e imposto individuais.</span></article>
-      </div>`;
+  const accountStats = `<article class="economy-card">
+        <div class="economy-card-heading"><span class="economy-card-icon" aria-hidden="true">$</span><div><small>Patrimônio total</small><strong>${currency(data.account.balance + data.account.vaultBalance)}</strong></div><span class="card-rank">#1</span></div>
+        <div class="economy-card-balances"><span>Carteira <strong>${currency(data.account.balance)}</strong></span><span>Cofre <strong id="localVaultBalance">${currency(data.account.vaultBalance)}</strong></span></div>
+        <a class="economy-card-action" href="/painel-banco?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}"><span aria-hidden="true">▦</span> Acessar Banco: Trabalhos, Extrato &amp; Transferir <span aria-hidden="true">→</span></a>
+      </article>`;
   const rankLinks = [
     ["Riqueza", "/rankrico", data.ranks.balance],
     ["Experiência", "/rankxp", data.ranks.xp],
@@ -2769,44 +3871,26 @@ function renderLocalAccount(data) {
   ).join("");
   const localProfileCards = [];
   if (data.localProfile.xp.available) {
-    localProfileCards.push(`<article class="local-stat"><small>Experiência</small><strong>${Number(data.localProfile.xp.value).toLocaleString("pt-BR")} XP</strong><span>Nível ${data.localProfile.xp.level} · ${data.localProfile.xp.position ? `posição #${data.localProfile.xp.position}` : "sem posição"}</span></article>`);
+    localProfileCards.push(`<article class="local-stat level-stat"><small>Experiência</small><strong>${Number(data.localProfile.xp.value).toLocaleString("pt-BR")} XP</strong><span>Nível ${data.localProfile.xp.level} · ${data.localProfile.xp.position ? `posição #${data.localProfile.xp.position}` : "sem posição"}</span></article>`);
   }
   if (data.localProfile.activity.available) {
-    localProfileCards.push(`<article class="local-stat"><small>Atividade</small><strong>${Number(data.localProfile.activity.total).toLocaleString("pt-BR")} ações</strong><span>${Number(data.localProfile.activity.messages).toLocaleString("pt-BR")} mensagens · ${Number(data.localProfile.activity.commands).toLocaleString("pt-BR")} comandos · ${Number(data.localProfile.activity.stickers).toLocaleString("pt-BR")} figurinhas · ${Number(data.localProfile.activity.files).toLocaleString("pt-BR")} arquivos · ${data.localProfile.activity.position ? `posição #${data.localProfile.activity.position}` : "sem posição"}</span></article>`);
+    localProfileCards.push(`<article class="local-stat activity-stat"><small>Atividade</small><strong>${Number(data.localProfile.activity.total).toLocaleString("pt-BR")} ações</strong><span>${Number(data.localProfile.activity.messages).toLocaleString("pt-BR")} mensagens · ${Number(data.localProfile.activity.commands).toLocaleString("pt-BR")} comandos · ${Number(data.localProfile.activity.stickers).toLocaleString("pt-BR")} figurinhas · ${Number(data.localProfile.activity.files).toLocaleString("pt-BR")} arquivos · ${data.localProfile.activity.position ? `posição #${data.localProfile.activity.position}` : "sem posição"}</span></article>`);
   }
   const marriageCards = data.localProfile.marriages.map(item => {
     const partner = item.selfMarriage ? "consigo mesmo(a)" : item.partnerName || "parceiro(a)";
-    return `<article class="local-stat"><small>Casamento</small><strong>${escapeHtml(partner)}</strong><span>Há ${escapeHtml(item.duration)} · desde ${escapeHtml(new Date(item.marriedAt).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }))}</span></article>`;
+    return `<article class="local-stat marriage-stat"><small>Casamento</small><strong>${escapeHtml(partner)}</strong><span>Há ${escapeHtml(item.duration)} · desde ${escapeHtml(new Date(item.marriedAt).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }))}</span></article>`;
   });
-  if (data.localProfile.september) {
-    const participant = data.localProfile.september.participant;
-    const status = !participant
-      ? "Você ainda não entrou"
-      : participant.active
-        ? `${participant.currentDays} dias · ${participant.title}`
-        : "Você saiu do desafio";
-    const details = participant
-      ? `Desafio ${data.localProfile.september.year} · Recorde: ${participant.recordDays} dias · Resets no grupo: ${participant.resetCount}`
-      : `Desafio ${data.localProfile.september.year} · Use ${config.getPrefix()}setembro entrar no grupo para participar`;
-    marriageCards.push(`<article class="local-stat"><small>Setembro · desafio deste grupo</small><strong>${escapeHtml(status)}</strong><span>${escapeHtml(details)}</span></article>`);
-  }
-  const localProfileSection = localProfileCards.length || marriageCards.length
-    ? `<section class="local-panel"><h2>Seu perfil neste grupo</h2><p class="muted">Dados locais de experiência e atividade${marriageCards.length ? ", além dos recursos pessoais disponíveis" : ""}.</p><div class="local-stats">${localProfileCards.join("")}${marriageCards.join("")}</div></section>`
-    : "";
+  const localProfileSection = [...localProfileCards, ...marriageCards].join("");
   const communityVipStatus = !data.communityVip.active
     ? "Sem VIP local"
     : data.communityVip.permanent
       ? "Permanente"
       : `Ativo até ${escapeHtml(vipHelper.formatDateTimeDetailed(data.communityVip.expiresAt))}`;
-  const vipOfferCards = [
-    ...data.communityVip.shopOffers.map(offer =>
-      `<article class="local-stat"><small>Loja · oferta #${offer.id}</small><strong>${escapeHtml(vipHelper.formatDurationText(offer.durationMs))}</strong><span>${currency(offer.price)}</span><button type="button" class="admin-panel-button" data-local-vip-action="purchase" data-offer-id="${offer.id}">Comprar com SatCoins</button></article>`
-    ),
-    ...data.communityVip.manualOffers.map(offer =>
-      `<article class="local-stat"><small>Pedido manual · oferta #${offer.id}</small><strong>${escapeHtml(vipHelper.formatDurationText(offer.durationMs))}</strong><span>R$ ${(offer.priceCents / 100).toFixed(2).replace(".", ",")}</span><button type="button" class="admin-panel-button" data-local-vip-action="order" data-offer-id="${offer.id}">Criar pedido</button></article>`
-    )
-  ];
-  const localVipSection = `<section class="local-panel local-vip-panel" id="localVipSection"><h2>VIP local</h2><p class="muted">O benefício vale somente neste grupo ou servidor. VIPG global controla apenas o uso do bot no privado.</p><div class="local-vip-status">${communityVipStatus}</div><div class="local-stats">${vipOfferCards.length ? vipOfferCards.join("") : '<p class="muted">Nenhuma oferta VIP está disponível neste grupo.</p>'}</div><p class="local-feedback" id="localVipFeedback" role="status" aria-live="polite"></p></section>`;
+  const localVipOffers = Array.isArray(data.communityVip.shopOffers) ? data.communityVip.shopOffers.length : 0;
+  const localVipSection = `<article class="local-vip-card" id="localVipSection">
+        <div class="local-vip-card-main"><span class="local-vip-card-icon" aria-hidden="true">★</span><div><h2>${communityVipStatus}</h2><p>VIP local neste ${groupType.toLowerCase()}</p></div><a class="local-vip-manage" href="/mercado-local?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">Gerenciar</a></div>
+        <a class="local-vip-offer" href="/mercado-local?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}"><span aria-hidden="true">★</span> Ver ${localVipOffers} oferta${localVipOffers === 1 ? "" : "s"} de VIP Local <span aria-hidden="true">→</span></a>
+      </article>`;
 
   const superUserLink = data.isSuperUser
     ? `<a class="admin-panel-button" href="/painel-su?plataforma=${encodeURIComponent(data.platform)}">✦ Painel de superusuário</a>`
@@ -2814,6 +3898,7 @@ function renderLocalAccount(data) {
   const adminPanelLink = data.canManage
     ? `<a class="admin-panel-button" href="/painel-admin?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">⚙ Painel de administração</a>`
     : "";
+  const offlineNotice = renderLocalConnectionNotice(data);
 
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>${escapeHtml(data.groupName)} · ${safeBotName}</title><style>
     ${homeStyles()}
@@ -2824,6 +3909,7 @@ function renderLocalAccount(data) {
     .local-hero-main{display:flex;align-items:center;gap:20px;min-width:0}
     .local-hero-actions{display:flex;flex:none;align-items:center}
     .local-hero-action-links{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:9px}
+    .local-offline-notice{margin:0 0 18px;padding:13px 15px;border:1px solid #f3c76855;border-radius:12px;background:#f3c76810;color:#ffe0af;font-size:12px;line-height:1.6}
     .local-vip-overview{display:flex;align-items:center;gap:14px;margin:-10px 0 24px;padding:14px 18px;border:1px solid #f1c96a55;border-radius:15px;background:linear-gradient(110deg,#f1c96a18,#d6963510)}
     .local-vip-overview-icon{font-size:24px}
     .local-vip-overview-info{display:grid;gap:3px;flex:1}
@@ -2886,7 +3972,7 @@ function renderLocalAccount(data) {
     .rank-link small{display:block;margin-top:4px;color:var(--muted);font-size:10px;font-weight:500}
     .rank-link:hover{border-color:#8599ff88;background:#8599ff12}
     .rank-link span{color:#a99dff}
-    .local-store-links{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+    .local-store-links{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
     .local-store-link{display:grid;grid-template-columns:auto 1fr;align-items:center;column-gap:11px;min-height:84px;padding:14px;border:1px solid var(--line);border-radius:14px;background:#ffffff05;color:#e8ebf5;text-decoration:none;transition:transform .16s ease,border-color .16s ease,background .16s ease}
     .local-store-link:hover,.local-store-link:focus-visible{transform:translateY(-2px);border-color:#a99dff88;background:#a99dff0d;outline:2px solid #a99dff44;outline-offset:2px}
     .local-store-link>span{grid-row:span 2;font-size:23px}
@@ -2915,36 +4001,121 @@ function renderLocalAccount(data) {
     .daily-total{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-top:10px;padding:12px 13px;border:1px solid #8b7bff44;border-radius:11px;background:#8877ff12;font-size:12px;font-weight:700}
     .daily-total strong{color:#c6bdff;text-align:right}
     .local-footer{margin-top:20px;color:#71809d;font-size:12px}
-    @media(max-width:760px){.local-layout,.local-functions,.local-store-links{grid-template-columns:1fr}}
-    @media(max-width:640px){.local-hero{align-items:flex-start;flex-direction:column}.local-hero-main{align-items:flex-start}.local-hero-actions{width:100%}.local-hero-action-links{width:100%}.admin-panel-button{width:100%}.local-vip-overview{align-items:flex-start;flex-wrap:wrap}.local-vip-overview-info{min-width:calc(100% - 55px)}.local-vip-overview a{margin-left:38px}}
-    @media(max-width:480px){.local-page{padding:20px 0 38px}.local-hero{padding:20px}.local-avatar-frame{width:68px;height:68px;border-radius:21px}.local-avatar{width:56px;height:56px;border-radius:12px}.local-panel{padding:18px}.local-stats{grid-template-columns:1fr}.daily-list{grid-template-columns:1fr}}
+    .local-page{width:min(1120px,100%);padding:24px 0 48px}
+    .local-topbar{position:sticky;top:12px;z-index:10;padding:13px 15px;border:1px solid #ffffff12;border-radius:18px;background:#111724e8;box-shadow:0 16px 45px #06091366;backdrop-filter:blur(16px)}
+    .local-topbar a{color:#b9c6ff}
+    .local-topbar span{color:#8290aa;font-size:12px}
+    .profile-card{position:relative;overflow:hidden;display:flex;align-items:center;gap:22px;margin:20px 0;padding:28px;border:1px solid #58d6a366;border-radius:22px;background:linear-gradient(115deg,#17364a 0%,#18324a 55%,#31234d 100%);box-shadow:0 22px 60px #06091355;animation:profile-card-in .32s ease-out}
+    .profile-card:after{content:"";position:absolute;width:240px;height:240px;right:-78px;top:-126px;border:1px solid #ffffff16;border-radius:50%;box-shadow:0 0 0 28px #ffffff08,0 0 0 60px #ffffff05;pointer-events:none}
+    .profile-card.profile-frozen:after{background-image:url("${profileSnowPattern(0.5)}");background-size:180px 180px;opacity:.12}
+    .profile-card .local-hero-main{position:relative;z-index:1;gap:18px}
+    .profile-card h1{font-size:clamp(28px,4vw,40px)}
+    .profile-card p{color:#c1c9df}
+    .profile-card .eyebrow{color:#72e7b0}
+    .profile-card .local-avatar-frame{width:84px;height:84px;border-radius:26px;border-color:#72e7b0aa;box-shadow:0 0 0 3px #58d6a31f,0 0 22px #58d6a344}
+    .profile-card .local-avatar{width:72px;height:72px;border-radius:18px}
+    .local-hero-actions{margin-left:auto}
+    .local-hero-action-links{gap:8px}
+    .local-offline-notice{border-radius:14px}
+    .local-vip-overview{margin:0 0 22px;padding:14px 18px;border:1px solid #f6c46a55;border-radius:15px;background:linear-gradient(110deg,#f6c46a18,#d6963510)}
+    .local-vip-overview-info strong{color:#ffe5a3}
+    .local-section{margin-top:28px}
+    .local-section-heading{margin-bottom:14px}
+    .local-section-heading h2{font-size:19px}
+    .local-layout{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+    .local-column{gap:14px}
+    .local-functions{grid-template-columns:1fr}
+    .local-panel{padding:20px;border:1px solid #334366;border-radius:18px;background:linear-gradient(145deg,#171d2b,#131925);box-shadow:0 12px 32px #06091328}
+    .local-panel h2{font-size:16px}
+    .local-panel .muted{font-size:12px}
+    .local-vip-panel{border-color:#f6c46a55;background:radial-gradient(ellipse at top right,#f6c46a18,transparent 55%),linear-gradient(145deg,#171d2b,#131925)}
+    .local-vip-panel h2{color:#ffd37f}
+    .warning-count{border-color:#f6c46a55;background:#f6c46a10}
+    .rank-links{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+    .rank-link{justify-content:space-between;padding:13px;border-color:#8b7bff55;background:#8877ff12}
+    .rank-link:hover{border-color:#a99dff;background:#8877ff22}
+    .local-store-links{grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+    .local-store-link{min-height:96px;border-color:#ffffff12;background:#ffffff05}
+    .bot-store-link{border-color:#9b87ff55;background:#9b87ff12}
+    .market-store-link{border-color:#45d69755;background:#45d69712}
+    .cosmetics-store-link{border-color:#f0a8c655;background:#f0a8c612}
+    .signal-search-link{border-color:#48b9ea55;background:#48b9ea12}
+    .rpg-store-link{border-color:#d15beb66;background:linear-gradient(145deg,#c744e822,#7857ef12)}
+    .rpg-store-link:hover,.rpg-store-link:focus-visible{border-color:#e18bff;background:linear-gradient(145deg,#c744e833,#7857ef20)}
+    .local-stats{gap:10px}
+    .local-stat{min-height:98px;border-color:#ffffff12;background:#ffffff05}
+    .local-stat.level-stat{border-color:#9b87ff55;background:#9b87ff12}
+    .local-stat.activity-stat{border-color:#48b9ea55;background:#48b9ea12}
+    .local-stat.marriage-stat{border-color:#f0a8c655;background:#f0a8c612}
+    .balance-stat:nth-child(1){border-color:#f6c46a55;background:#f6c46a12}
+    .balance-stat:nth-child(2){border-color:#48b9ea55;background:#48b9ea12}
+    .balance-stat:nth-child(3){border-color:#9b87ff55;background:#9b87ff12}
+    .local-stat strong{font-size:18px}
+    .balance-stat strong{font-size:21px}
+    .local-actions input,.local-actions select{background:#0e1422}
+    .local-actions button{background:linear-gradient(120deg,#8877ff,#577cff)}
+    .local-footer{margin-top:26px}
+    .local-topbar{display:grid;grid-template-columns:auto 1fr auto;align-items:center}
+    .local-topbar>a{display:grid;width:36px;height:36px;place-items:center;border:1px solid #ffffff12;border-radius:11px;background:#ffffff08;font-size:20px;text-decoration:none}
+    .local-topbar-copy{text-align:center}.local-topbar-copy strong,.local-topbar-copy small{display:block}.local-topbar-copy strong{font-size:15px}.local-topbar-copy small{margin-top:3px;color:#8290aa;font-size:10px}
+    .local-refresh{display:grid;width:36px;height:36px;place-items:center;border:1px solid #ffffff12;border-radius:11px;background:#ffffff08;color:#c5baff;font:inherit;font-size:18px;cursor:pointer}
+    .profile-badges{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}
+    .profile-badge{display:inline-flex;align-items:center;min-height:26px;padding:5px 9px;border:1px solid #ffffff12;border-radius:8px;background:#ffffff08;color:#d6dcef;font-size:10px;font-weight:700}
+    .profile-badge.platform{border-color:#9b87ff55;background:#9b87ff12;color:#d7d0ff}
+    .profile-statuses{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+    .profile-status{display:inline-flex;align-items:center;gap:7px;min-height:29px;padding:6px 10px;border:1px solid #58d6a344;border-radius:9px;background:#58d6a310;color:#9cf0cf;font-size:10px;font-weight:800}
+    .profile-status.warning{border-color:#58d6a344;background:#58d6a310;color:#9cf0cf}
+    .profile-status:before{content:"";width:7px;height:7px;border-radius:50%;background:#58d6a3}.profile-status.warning:before{background:#58d6a3}
+    .local-admin-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:-8px 0 22px}
+    .local-admin-actions .admin-panel-button{width:100%}
+    .local-dashboard-grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:14px}
+    .local-section>.local-panel{padding:0;border:0;background:transparent;box-shadow:none}
+    .local-vip-card{grid-column:span 4;min-width:0;padding:17px;border:1px solid #f6c46a55;border-radius:17px;background:radial-gradient(ellipse at top right,#f6c46a18,transparent 55%),linear-gradient(145deg,#171d2b,#131925)}
+    .local-vip-card,.economy-card,.local-stat{transition:transform .18s ease,border-color .18s ease}
+    .local-vip-card:hover,.economy-card:hover,.local-stat:hover{transform:translateY(-2px)}
+    .local-vip-card-main{display:flex;align-items:center;gap:11px}
+    .local-vip-card-icon{display:grid;width:38px;height:38px;flex:none;place-items:center;border-radius:12px;background:#f6c46a20;color:#ffd37f;font-size:18px}
+    .local-vip-card-main>div{min-width:0;flex:1}.local-vip-card h2{margin:0;color:#ffe5a3;font-size:14px}.local-vip-card p{margin:4px 0 0;color:#d9c99c;font-size:10px}
+    .local-vip-manage{padding:7px 9px;border:1px solid #9b87ff55;border-radius:9px;background:#9b87ff12;color:#d7d0ff;font-size:10px;font-weight:800;text-decoration:none}
+    .local-vip-offer{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:13px;padding:10px 11px;border:1px solid #f6c46a55;border-radius:11px;background:#f6c46a10;color:#ffe5a3;font-size:11px;font-weight:800;text-decoration:none}
+    .level-stat,.activity-stat,.marriage-stat{grid-column:span 4}
+    .level-stat{border-color:#9b87ff55!important;background:#9b87ff12!important}.activity-stat{border-color:#48b9ea55!important;background:#48b9ea12!important}.marriage-stat{border-color:#f0a8c655!important;background:#f0a8c612!important}
+    .economy-card{grid-column:span 4;min-width:0;padding:17px;border:1px solid #f6c46a55;border-radius:17px;background:radial-gradient(ellipse at top right,#f6c46a18,transparent 55%),linear-gradient(145deg,#171d2b,#131925)}
+    .economy-card-heading{display:flex;align-items:center;gap:11px}.economy-card-icon{display:grid;width:38px;height:38px;flex:none;place-items:center;border-radius:12px;background:#f6c46a20;color:#ffd37f;font-size:18px;font-weight:900}.economy-card-heading>div{min-width:0;flex:1}.economy-card-heading small,.economy-card-heading strong{display:block}.economy-card-heading small{color:#d9c99c;font-size:10px}.economy-card-heading strong{margin-top:4px;font-size:18px;overflow-wrap:anywhere}.card-rank{padding:5px 8px;border:1px solid #f6c46a55;border-radius:8px;background:#f6c46a10;color:#ffd37f;font-size:10px;font-weight:900}
+    .economy-card-balances{display:flex;justify-content:space-between;gap:10px;margin-top:12px;color:#d9c99c;font-size:10px}.economy-card-balances strong{display:block;margin-top:4px;color:#f1f3fa;font-size:11px}
+    .economy-card-action{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:13px;padding:10px 11px;border:1px solid #f6c46a55;border-radius:11px;background:#f6c46a10;color:#ffe5a3;font-size:10px;font-weight:800;text-decoration:none}
+    .local-profile-grid{display:contents}.local-profile-grid .local-stat{grid-column:span 4;min-height:112px}
+    @keyframes profile-card-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+    @media(max-width:760px){.local-layout,.local-functions{grid-template-columns:1fr}.local-store-links{grid-template-columns:repeat(2,minmax(0,1fr))}.rank-links{grid-template-columns:1fr}.local-dashboard-grid{grid-template-columns:1fr}.local-vip-card,.economy-card,.level-stat,.activity-stat,.marriage-stat{grid-column:1}}
+    @media(max-width:640px){.local-page{padding:16px 0 38px}.local-topbar{top:8px}.profile-card{align-items:flex-start;flex-direction:column;padding:23px}.profile-card .local-hero-main{align-items:flex-start}.local-admin-actions{grid-template-columns:repeat(2,minmax(0,1fr));margin:-4px 0 20px}.admin-panel-button{width:100%}.local-vip-overview{align-items:flex-start;flex-wrap:wrap}.local-vip-overview-info{min-width:calc(100% - 55px)}.local-vip-overview a{margin-left:38px}}
+    @media(max-width:480px){body{padding:0 16px}.local-page{padding:16px 0 38px}.local-topbar-copy strong{font-size:13px}.profile-card{padding:20px}.profile-card .local-avatar-frame{width:68px;height:68px;border-radius:21px}.profile-card .local-avatar{width:56px;height:56px;border-radius:12px}.profile-card h1{font-size:30px}.local-panel{padding:18px}.local-stats{grid-template-columns:1fr}.daily-list{grid-template-columns:1fr}.local-store-link{min-height:82px}.local-section-heading h2{font-size:18px}.local-vip-card,.economy-card{padding:15px}.local-dashboard-grid{gap:10px}}
     ${cosmeticThemeStyles}
-  </style></head><body class="${pageClass}"><main class="local-page">
-    <nav class="local-topbar"><a href="/dashboard">← Conta Central</a><span>${safeBotName} · Painel local</span></nav>
-    <header class="local-hero"><div class="local-hero-main"><span class="${avatarFrameClasses}" ${avatarFrameStyle}><img class="local-avatar" src="${escapeHtml(data.avatarUrl || "/semfoto.jpg")}" alt="Foto de perfil de ${escapeHtml(data.userName)}" onerror="this.onerror=null;this.src='/semfoto.jpg'">${avatarFrostMarks}</span><div><div class="eyebrow">Painel da conta local</div><h1>${escapeHtml(data.userName)}</h1><p>${groupType}: ${escapeHtml(data.groupName)} · ${escapeHtml(data.platform)}</p></div></div>${data.canManage || data.isSuperUser ? `<div class="local-hero-actions"><div class="local-hero-action-links">${adminPanelLink}${superUserLink}</div></div>` : ""}</header>
-    <aside class="local-vip-overview" aria-label="Status do VIP local"><span class="local-vip-overview-icon" aria-hidden="true">👑</span><div class="local-vip-overview-info"><small>VIP local neste ${groupType.toLowerCase()}</small><strong>${communityVipStatus}</strong></div><a href="#localVipSection">Ver benefícios e ofertas</a></aside>
-    <section class="local-section" aria-labelledby="displaySectionTitle">
-      <header class="local-section-heading"><div><h2 id="displaySectionTitle">Exibição</h2><p>Consulte seus dados e posições neste grupo ou servidor.</p></div></header>
-      <div class="local-layout">
-        <div class="local-column">
-          <section class="local-panel"><h2>Minhas advertências</h2><p class="muted">Advertências registradas para sua conta neste grupo ou servidor.</p><div class="warning-count"><span>Advertências atuais<br><small>máximo configurado: ${data.maxWarnings}</small></span><strong>${data.warnings}</strong></div></section>
-          <section class="local-panel"><h2>Rankings públicos</h2><p class="muted">Abra os rankings deste grupo ou servidor em uma nova aba.</p><div class="rank-links">${rankLinks}</div></section>
-          ${localProfileSection}
-        </div>
-        <div class="local-column">
-          ${localVipSection}
-          <section class="local-panel"><h2>Minha economia local</h2><p class="muted">Sua carteira e seu cofre neste grupo ou servidor.</p>${accountStats}<a class="admin-panel-button" href="/painel-banco?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">Abrir meu banco</a></section>
-        </div>
+  </style></head><body><main class="local-page">
+    <nav class="local-topbar"><a href="/dashboard" aria-label="Voltar para a Conta Central">←</a><div class="local-topbar-copy"><strong>${safeBotName}</strong><small>${groupType} · ${escapeHtml(data.platform)}</small></div><button class="local-refresh" type="button" aria-label="Atualizar página" onclick="location.reload()">↻</button></nav>
+    <header class="${localHeroClasses}"><div class="local-hero-main"><span class="${avatarFrameClasses}" ${avatarFrameStyle}><img class="local-avatar" src="${escapeHtml(data.avatarUrl || "/semfoto.jpg")}" alt="Foto de perfil de ${escapeHtml(data.userName)}" onerror="this.onerror=null;this.src='/semfoto.jpg'">${avatarFrostMarks}</span><div><div class="eyebrow">Painel da conta local</div><h1>${escapeHtml(data.userName)}</h1><p>ID: ${escapeHtml(data.platformId || data.account.platformId || "—")}</p><div class="profile-badges"><span class="profile-badge">${safeBotName}</span><span class="profile-badge platform">${escapeHtml(data.platform)}</span></div><div class="profile-statuses"><span class="profile-status warning">${data.warnings} Advertências</span><span class="profile-status">${data.platformOffline ? "Offline" : "Verde"}</span></div></div></div></header>
+    ${data.canManage || data.isSuperUser ? `<div class="local-admin-actions">${adminPanelLink}${superUserLink}</div>` : ""}
+    ${offlineNotice}
+    <section class="local-section" aria-labelledby="statsSectionTitle">
+      <header class="local-section-heading"><div><h2 id="statsSectionTitle">Estatísticas &amp; Sistemas</h2></div></header>
+      <div class="local-dashboard-grid">
+        ${localVipSection}
+        ${localProfileSection}
+        ${accountStats}
       </div>
     </section>
     <section class="local-section" aria-labelledby="storesSectionTitle">
-      <header class="local-section-heading"><div><h2 id="storesSectionTitle">Lojas</h2><p>Consulte os itens disponíveis para este grupo ou servidor.</p></div></header>
+      <header class="local-section-heading"><div><h2 id="storesSectionTitle">Lojas &amp; Recursos</h2></div><p>5 disponíveis</p></header>
       <section class="local-panel"><div class="local-store-links">
-        <a class="local-store-link bot-store-link" href="/loja-bot?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}"><span>🛒</span><strong>Loja do Bot</strong><small>Resets e itens da economia</small></a>
+        <a class="local-store-link bot-store-link" href="/tarefas-economia?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}"><span>🛒</span><strong>Loja &amp; tarefas</strong><small>Tarefas, cassino e resets da economia</small></a>
         <a class="local-store-link market-store-link" href="/mercado-local?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}"><span>🏪</span><strong>Mercado Local</strong><small>Itens cadastrados pelos administradores</small></a>
         <a class="local-store-link cosmetics-store-link" href="/loja-cosmeticos?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}"><span>🎨</span><strong>Loja de cosméticos</strong><small>Personalize seu perfil</small></a>
         <a class="local-store-link signal-search-link" href="/busca-sinais?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}"><span>✦</span><strong>Busca de Sinais</strong><small>Escolha uma busca e confira os prêmios</small></a>
+        <a class="local-store-link rpg-store-link" href="/rpg?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}"><span>⚔</span><strong>RPG</strong><small>Personagens, equipes e batalhas web</small></a>
       </div></section>
+    </section>
+    <section class="local-section" aria-labelledby="rankingsSectionTitle">
+      <header class="local-section-heading"><div><h2 id="rankingsSectionTitle">Rankings Públicos</h2></div><p>Ver Rankings Públicos</p></header>
+      <section class="local-panel"><div class="rank-links">${rankLinks}</div></section>
     </section>
     <section class="local-section" aria-labelledby="functionsSectionTitle">
       <header class="local-section-heading"><div><h2 id="functionsSectionTitle">Funções</h2><p>Ações disponíveis para sua conta neste grupo ou servidor.</p></div></header>
@@ -2969,53 +4140,38 @@ function renderLocalAccount(data) {
       try{const result=await submitLocalAction("/api/account/local/merge",{code:document.getElementById("mergeCode").value.trim().toUpperCase()});feedback("joinFeedback","Contas unidas. Conta Central: "+result.centralId,false);event.currentTarget.reset();}
       catch(error){feedback("joinFeedback",error.message,true)}finally{button.disabled=false}
     });
-    document.querySelectorAll("[data-local-vip-action]").forEach(button=>button.addEventListener("click",async()=>{
-      const action=button.dataset.localVipAction,offerId=button.dataset.offerId;
-      button.disabled=true;feedback("localVipFeedback","Enviando solicitação...",false);
-      try{
-        const result=await submitLocalAction(action==="purchase"?"/api/account/local/vip-purchase":"/api/account/local/vip-order",{offerId});
-        feedback("localVipFeedback",(result.message||"Solicitação concluída.")+(result.warning?" "+result.warning:""),false);
-        window.setTimeout(()=>window.location.reload(),900);
-      }catch(error){feedback("localVipFeedback",error.message,true);button.disabled=false}
-    }));
   </script></body></html>`;
 }
 
 function renderLocalBank(data) {
   const safeBotName = escapeHtml(config.getBotName());
   const groupType = data.platform === "discord" ? "Servidor" : "Grupo";
+  const offlineNotice = renderLocalConnectionNotice(data);
   const currency = amount => economy.formatMoney(Number(amount) || 0);
   const profileLink = `/painel-local?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}`;
   const cosmeticThemeStyles = getCosmeticPanelStyles(data.profileBackground, "local", data.profileOutline);
-  const activityItems = [
-    { label: "Resgate diário", value: data.account.dailyClaimed ? "Coletado" : "Pendente", subtitle: "Uma recompensa por dia" },
-    { label: "Trabalho", used: data.account.workCount, limit: economy.MAX_WORKS_PER_DAY, detail: data.account.lastJob ? `Último trabalho: ${data.account.lastJob}` : "Nenhum trabalho registrado hoje" },
-    { label: "Pesca", used: data.account.fishingCount, limit: economy.MAX_WORKS_PER_DAY },
-    { label: "Mineração", used: data.account.miningCount, limit: economy.MAX_WORKS_PER_DAY },
-    { label: "Cassino", used: data.account.casinoCount, limit: economy.MAX_CASINO_PER_DAY },
-    { label: "Tentativas de roubo", used: data.account.robberyCount, limit: economy.MAX_ROBBERIES_PER_DAY },
-    { label: "Transferências enviadas", used: data.account.transferCount, limit: economy.MAX_TRANSFERS_PER_DAY }
-  ].map(item => {
-    const value = item.limit === undefined ? item.value : `${item.used}/${item.limit}`;
-    const subtitle = item.detail || item.subtitle || (Number(item.used) >= Number(item.limit)
-      ? "Limite diário atingido"
-      : `Restam ${Number(item.limit) - Number(item.used)} tentativa(s)`);
-    return `<article class="local-stat bank-activity"><small>${escapeHtml(item.label)}</small><strong>${escapeHtml(String(value))}</strong><span>${escapeHtml(subtitle)}</span></article>`;
-  }).join("");
+  const hasProfileBackground = Boolean(economy.PROFILE_BACKGROUNDS[data.profileBackground]);
+  const hasProfileOutline = Boolean(economy.PROFILE_OUTLINES[data.profileOutline]);
+  const profileThemeClasses = [
+    hasProfileBackground ? "profile-themed-background" : "",
+    hasProfileOutline ? "profile-outline" : ""
+  ].filter(Boolean).join(" ");
+  const localHeroClasses = ["local-hero", profileThemeClasses].filter(Boolean).join(" ");
   const profitLabels = [
-    ["resgate", "Resgate diário"], ["trabalho", "Trabalho"], ["pesca", "Pesca"],
-    ["mineracao", "Mineração"], ["cassino", "Cassino"],
-    ["transferenciaEnviada", "Transferências enviadas"],
-    ["transferenciaRecebida", "Transferências recebidas"],
-    ["roubo", "Roubos feitos"], ["rouboSofrido", "Roubos sofridos"],
-    ["loja", "Loja"], ["busca", "Busca de Sinais"],
-    ["impostoCofre", "Impostos pagos no cofre"]
+    ["resgate", "Resgate diário", "✓"], ["trabalho", "Trabalho", "▦"],
+    ["pesca", "Pesca", "♒"], ["mineracao", "Mineração", "⛏"],
+    ["cassino", "Cassino", "◉"], ["rpgBattle", "RPG", "⚔"],
+    ["transferenciaEnviada", "Transferências enviadas", "➤"],
+    ["transferenciaRecebida", "Transferências recebidas", "←"],
+    ["roubo", "Roubos feitos", "⌁"], ["rouboSofrido", "Roubos sofridos", "◈"],
+    ["loja", "Loja", "▣"], ["busca", "Busca de Sinais", "✦"],
+    ["impostoCofre", "Impostos pagos no cofre", "◷"]
   ];
   const profitRows = data.dailyProfits
-    ? profitLabels.map(([key, label]) => {
+    ? profitLabels.map(([key, label, icon]) => {
       const amount = Number(data.dailyProfits[key]) || 0;
       const tone = amount > 0 ? "positive" : amount < 0 ? "negative" : "";
-      return `<div class="bank-statement-row"><span>${label}</span><strong class="${tone}">${amount > 0 ? "+" : ""}${currency(amount)}</strong></div>`;
+      return `<div class="bank-statement-row"><span class="bank-task-label"><span class="bank-task-icon" aria-hidden="true">${icon}</span>${label}</span><strong class="${tone}">${amount > 0 ? "+" : ""}${currency(amount)}</strong></div>`;
     }).join("")
     : `<p class="bank-muted">Ainda não há registros de economia neste grupo.</p>`;
   const vaultControls = data.economyEnabled
@@ -3028,6 +4184,7 @@ function renderLocalBank(data) {
         <label for="bankVaultAmount">Valor em SatCoins</label>
         <input id="bankVaultAmount" name="amount" type="text" inputmode="decimal" placeholder="${(data.vaultConfig.minimumMovement / 100).toFixed(2)}" autocomplete="off" required>
         <small>Mínimo: ${currency(data.vaultConfig.minimumMovement)}. Um depósito e um saque por dia local.</small>
+        <div class="bank-vault-tax-paid" id="bankVaultTaxPaid" hidden>Imposto pago nesta operação: <strong></strong></div>
         <button type="submit">Confirmar operação</button>
         <p class="local-feedback" id="bankVaultFeedback" role="status" aria-live="polite"></p>
       </form>`
@@ -3038,6 +4195,7 @@ function renderLocalBank(data) {
     .local-page{width:min(980px,100%);margin:0 auto;padding:30px 0 54px}
     .local-topbar{display:flex;align-items:center;justify-content:space-between;gap:14px;padding-bottom:20px;border-bottom:1px solid var(--line)}
     .local-topbar a{color:#b9c6ff;text-decoration:none;font-weight:700}
+    .local-offline-notice{margin:0 0 18px;padding:13px 15px;border:1px solid #f3c76855;border-radius:12px;background:#f3c76810;color:#ffe0af;font-size:12px;line-height:1.6}
     .local-hero{display:flex;align-items:center;gap:18px;margin:26px 0;padding:24px;border:1px solid #6378c444;border-radius:22px;background:linear-gradient(115deg,#202a46,#302654)}
     .local-avatar-frame{display:grid;width:72px;height:72px;flex:none;place-items:center;padding:3px;border:3px solid #a99dff66;border-radius:23px;background:#171d2b}
     .local-avatar{width:62px;height:62px;border-radius:16px;object-fit:cover}
@@ -3050,14 +4208,12 @@ function renderLocalBank(data) {
     .local-stat strong{font-size:20px;overflow-wrap:anywhere}
     .bank-balance-total{border-color:#8b7bff44;background:linear-gradient(125deg,#8877ff20,#577cff0c)}
     .bank-balance-total strong{color:#d2cbff}
-    .bank-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:22px 0 14px;padding:6px;border:1px solid var(--line);border-radius:15px;background:#0d1220}
+    .bank-tabs{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin:22px 0 14px;padding:6px;border:1px solid var(--line);border-radius:15px;background:#0d1220}
     .bank-tabs button{min-height:46px;border:1px solid transparent;border-radius:11px;background:transparent;color:#aab5ca;font:inherit;font-weight:750;cursor:pointer}
     .bank-tabs button[aria-selected="true"]{border-color:#a99dff66;background:#8877ff24;color:#fff;box-shadow:0 6px 18px #635bff20}
     .local-panel{padding:22px;border:1px solid var(--line);border-radius:18px;background:linear-gradient(145deg,#171d2b,#131925)}
     .local-panel h2{margin:0;font-size:19px}
     .bank-muted{color:var(--muted);font-size:13px;line-height:1.6}
-    .bank-activity-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:16px}
-    .bank-activity{min-height:92px}
     .bank-statement{margin-top:16px}
     .bank-statement-row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:13px 2px;border-bottom:1px solid #ffffff12;color:#c4cce0;font-size:13px}
     .bank-statement-row strong{color:#f1f3fa;text-align:right;font-variant-numeric:tabular-nums}
@@ -3077,40 +4233,126 @@ function renderLocalBank(data) {
     .bank-form button:disabled{opacity:.6;cursor:wait}
     .local-feedback{min-height:20px;margin:2px 0 0;color:#9cf0cf;font-size:12px;line-height:1.5}
     .local-feedback.error{color:#ff9caa}
+    .bank-receipt-dialog{width:min(560px,calc(100% - 28px));max-width:560px;max-height:calc(100dvh - 28px);overflow:auto;padding:22px;border:1px solid #a99dff66;border-radius:22px;background:linear-gradient(145deg,#1b2031,#121824);color:#f5f7fb;box-shadow:0 28px 100px #050812aa}
+    .bank-receipt-dialog::backdrop{background:#070a13cc;backdrop-filter:blur(8px)}
+    .bank-receipt-dialog h2{margin:0 42px 8px 0;font-size:20px}
+    .bank-receipt-dialog p{color:#c1c9df;font-size:12px;line-height:1.6}
+    .bank-receipt-dialog p.error{color:#ff9caa}
+    .bank-receipt-close{float:right;width:36px;height:36px;border:1px solid #ffffff25;border-radius:50%;background:#ffffff08;color:#fff;font-size:20px;cursor:pointer}
+    .bank-receipt-image{display:block;width:100%;max-height:60dvh;object-fit:contain;margin:14px auto;border:1px solid #ffffff18;border-radius:13px;background:#0d1220}
+    .bank-receipt-image[hidden],.bank-receipt-fallback[hidden]{display:none}
+    .bank-receipt-fallback{margin:14px 0;padding:14px;border:1px solid #ffffff18;border-radius:12px;background:#ffffff06;white-space:pre-line}
+    .bank-receipt-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+    .bank-receipt-actions button,.bank-receipt-actions a{display:grid;min-height:44px;place-items:center;border:0;border-radius:11px;background:linear-gradient(120deg,#8877ff,#577cff);color:#fff;font:inherit;font-size:13px;font-weight:750;text-decoration:none;cursor:pointer}
+    .bank-receipt-actions button:disabled{opacity:.5;cursor:not-allowed}
+    .bank-receipt-disclaimer{margin:14px 0 0;padding:11px 12px;border-left:3px solid #f3c768;border-radius:4px 10px 10px 4px;background:#f3c76810;color:#ffe0af!important}
     .bank-back{display:inline-flex;margin-top:18px;color:#b9c6ff;text-decoration:none;font-size:13px;font-weight:700}
+    .local-page{width:min(1120px,100%);padding:24px 0 48px}
+    .local-topbar{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:12px;padding:12px 15px;border:1px solid #ffffff12;border-radius:18px;background:#111724e8;box-shadow:0 16px 45px #06091366;backdrop-filter:blur(16px)}
+    .local-topbar>a,.local-refresh{display:grid;width:36px;height:36px;place-items:center;border:1px solid #ffffff12;border-radius:11px;background:#ffffff08;color:#b9c6ff;font:inherit;font-size:18px;text-decoration:none}
+    .local-topbar-copy{text-align:center}.local-topbar-copy strong,.local-topbar-copy small{display:block}.local-topbar-copy strong{font-size:15px}.local-topbar-copy small{margin-top:3px;color:#8290aa;font-size:10px}
+    .bank-overview{position:relative;overflow:hidden;margin:20px 0;padding:24px;border:1px solid #58d6a366;border-radius:22px;background:linear-gradient(115deg,#17364a 0%,#18324a 55%,#31234d 100%);box-shadow:0 22px 60px #06091355}
+    .bank-overview:after{content:"";position:absolute;width:220px;height:220px;right:-70px;top:-110px;border:1px solid #ffffff16;border-radius:50%;box-shadow:0 0 0 28px #ffffff08,0 0 0 58px #ffffff05}
+    .bank-overview-heading{position:relative;z-index:1;display:flex;align-items:center;gap:11px;margin-bottom:18px}.bank-overview-heading h1{margin:0;font-size:18px}.bank-overview-heading p{margin:4px 0 0;color:#aab5ca;font-size:11px}
+    .bank-overview-icon{display:grid;width:40px;height:40px;place-items:center;border:1px solid #f6c46a55;border-radius:12px;background:#f6c46a12;color:#ffd37f;font-size:18px}
+    .bank-total{position:relative;z-index:1;margin:0;color:#f5f7fb;font-size:clamp(30px,5vw,42px);font-weight:900;letter-spacing:-.035em;overflow-wrap:anywhere}
+    .bank-total-label{position:relative;z-index:1;margin:5px 0 17px;color:#b9c6ff;font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
+    .bank-total-line{display:flex;align-items:center;gap:10px}.bank-total-line .bank-total{flex:1}
+    .bank-balance-toggle{display:grid;width:34px;height:34px;flex:none;place-items:center;border:1px solid #ffffff12;border-radius:10px;background:#ffffff08;color:#b9c6ff;font:inherit;font-size:16px;cursor:pointer}
+    .bank-summary-grid{position:relative;z-index:1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+    .bank-summary-item{padding:13px;border:1px solid #ffffff12;border-radius:13px;background:#ffffff08}.bank-summary-item small,.bank-summary-item strong{display:block}.bank-summary-item small{color:#aab5ca;font-size:10px}.bank-summary-item strong{margin-top:6px;font-size:15px;overflow-wrap:anywhere}
+    .bank-summary-item.wallet{border-color:#45d69755;background:#45d69712}.bank-summary-item.vault{border-color:#f6c46a55;background:#f6c46a12}.bank-summary-item.rank{border-color:#9b87ff55;background:#9b87ff12}
+    .bank-summary-item.rank{padding:8px 10px}.bank-summary-item.rank small{font-size:9px}.bank-summary-item.rank strong{display:inline-block;margin-top:4px;padding:4px 7px;border:1px solid #9b87ff55;border-radius:7px;background:#9b87ff12;color:#c6bdff;font-size:10px}
+    .bank-shortcuts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:18px 0}
+    .bank-shortcut{display:flex;min-height:88px;flex-direction:column;align-items:center;justify-content:center;gap:8px;border:1px solid #ffffff12;border-radius:16px;background:#111724cc;color:#e8ebf5;font:inherit;font-size:11px;font-weight:800;cursor:pointer;transition:transform .18s ease,border-color .18s ease,background .18s ease}
+    .bank-shortcut:hover{transform:translateY(-2px)}.bank-shortcut span{display:grid;width:42px;height:42px;place-items:center;border-radius:50%;font-size:19px}
+    .bank-shortcut.transfer span{border:1px solid #9b87ff55;background:#9b87ff20;color:#c6bdff}.bank-shortcut.deposit span{border:1px solid #45d69755;background:#45d69720;color:#72e7b0}.bank-shortcut.withdraw span{border:1px solid #f6c46a55;background:#f6c46a20;color:#ffd37f}.bank-shortcut.statement span{border:1px solid #48b9ea55;background:#48b9ea20;color:#80d7f7}
+    .bank-tabs{gap:0;margin:22px 0 14px;padding:0;border:0;border-bottom:1px solid #ffffff12;border-radius:0;background:transparent}
+    .bank-tabs button{position:relative;min-height:48px;border:0;border-radius:0;background:transparent;color:#8290aa}
+    .bank-tabs button[aria-selected="true"]{border:0;background:transparent;color:#fff;box-shadow:none}.bank-tabs button[aria-selected="true"]:after{content:"";position:absolute;right:18%;bottom:-1px;left:18%;height:2px;border-radius:2px;background:#58d6a3;box-shadow:0 0 12px #58d6a377}
+    .bank-panel{padding:20px;border:1px solid #334366;border-radius:18px;background:linear-gradient(145deg,#171d2b,#131925);box-shadow:0 12px 32px #06091328}
+    .bank-panel h2{margin:0;font-size:17px}.bank-panel .bank-muted{margin:7px 0 0;color:#8290aa;font-size:12px}
+    .bank-net-result{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:16px 0;padding:16px;border:1px solid #58d6a344;border-radius:14px;background:#58d6a30d}.bank-net-result small,.bank-net-result strong{display:block}.bank-net-result small{color:#aab5ca;font-size:10px}.bank-net-result strong{margin-top:5px;color:#9cf0cf;font-size:21px}
+    .bank-movement-title{margin:22px 0 8px;font-size:14px}
+    .bank-statement{margin-top:0}.bank-statement-row{padding:12px 2px;border-bottom:1px solid #ffffff12;color:#bac4d8;font-size:12px}
+    .bank-task-label{display:flex;align-items:center;gap:9px}.bank-task-icon{display:grid;width:28px;height:28px;flex:none;place-items:center;border:1px solid #ffffff12;border-radius:9px;background:#ffffff08;color:#b9c6ff;font-size:13px}
+    .bank-statement-total{margin-top:14px;padding:14px;border:1px solid #58d6a344;border-radius:12px;background:#58d6a30d}
+    .bank-operation-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0 0 14px;padding:6px;border:1px solid #ffffff12;border-radius:14px;background:#0d1220}
+    .bank-operation-tabs button{min-height:42px;border:1px solid transparent;border-radius:10px;background:transparent;color:#8290aa;font:inherit;font-size:12px;font-weight:800;cursor:pointer}
+    .bank-operation-tabs button[aria-selected="true"]{border-color:#58d6a355;background:#58d6a312;color:#9cf0cf}
+    .bank-transactions{grid-template-columns:1fr}.bank-operation-panel{display:grid;gap:10px}.bank-operation-panel[hidden]{display:none}
+    .bank-form{padding:18px;border:1px solid #ffffff12;border-radius:15px;background:#ffffff04}.bank-form h3{font-size:15px}
+    .bank-form input,.bank-form select{border-color:#39445d;background:#0e1422}
+    .bank-form button{background:linear-gradient(120deg,#8877ff,#577cff)}
+    .bank-vault-tax-paid{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border:1px solid #f6c46a55;border-radius:10px;background:#f6c46a10;color:#d9c99c;font-size:11px}.bank-vault-tax-paid strong{color:#ffd37f}
+    .bank-receipt-dialog{width:min(820px,calc(100% - 28px));max-width:820px}.bank-receipt-image{max-height:70dvh}.bank-receipt-image:fullscreen{width:100vw;height:100vh;object-fit:contain;background:#050812}
+    .bank-receipt-actions{grid-template-columns:repeat(3,minmax(0,1fr))}
+    .bank-receipt-actions button,.bank-receipt-actions a{border:1px solid #ffffff12;background:#ffffff08}
+    .bank-receipt-actions button:hover,.bank-receipt-actions a:hover{border-color:#9b87ff;background:#8877ff20}
+    .bank-receipt-fullscreen{display:none}.bank-receipt-fullscreen.visible{display:grid}
     ${cosmeticThemeStyles}
-    @media(max-width:640px){.local-page{padding:20px 0 38px}.bank-balances{grid-template-columns:1fr}.bank-transactions{grid-template-columns:1fr}.bank-activity-list{grid-template-columns:1fr}.local-hero{padding:18px}.local-panel{padding:17px}}
+    @media(max-width:640px){.local-page{padding:20px 0 38px}.bank-balances{grid-template-columns:1fr}.bank-transactions{grid-template-columns:1fr}.local-hero{padding:18px}.local-panel{padding:17px}}
+    @media(max-width:480px){body{padding:0 16px}.local-page{padding:16px 0 38px}.local-topbar-copy strong{font-size:13px}.bank-overview{padding:20px}.bank-summary-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.bank-summary-item.rank{grid-column:1/-1}.bank-shortcuts{gap:8px}.bank-shortcut{min-height:78px;padding:7px 3px;font-size:10px}.bank-shortcut span{width:38px;height:38px}.bank-tabs button{font-size:12px}.bank-panel{padding:17px}.bank-operation-tabs{gap:5px}.bank-operation-tabs button{font-size:11px}.bank-receipt-actions{grid-template-columns:1fr}.bank-receipt-dialog{padding:17px}}
   </style></head><body><main class="local-page">
-    <nav class="local-topbar"><a href="${profileLink}">← Voltar ao perfil</a><span>${safeBotName} · Banco local</span></nav>
-    <header class="local-hero"><span class="local-avatar-frame"><img class="local-avatar" src="${escapeHtml(data.avatarUrl || "/semfoto.jpg")}" alt="Foto de perfil de ${escapeHtml(data.userName)}" onerror="this.onerror=null;this.src='/semfoto.jpg'"></span><div><div class="bank-eyebrow">Banco SatCoins</div><h1>Olá, ${escapeHtml(data.userName)}</h1><p>${groupType}: ${escapeHtml(data.groupName)} · ${escapeHtml(data.platform)}</p></div></header>
-    <section class="bank-balances" aria-label="Saldos da conta">
-      <article class="local-stat"><small>Carteira</small><strong id="bankWalletBalance">${currency(data.account.balance)}</strong><span>Disponível para usar</span></article>
-      <article class="local-stat"><small>Cofre</small><strong id="bankVaultBalance">${currency(data.account.vaultBalance)}</strong><span>Saldo guardado</span></article>
-      <article class="local-stat bank-balance-total"><small>Patrimônio total</small><strong id="bankTotalBalance">${currency(data.account.balance + data.account.vaultBalance)}</strong><span>Carteira + cofre</span></article>
+    <nav class="local-topbar"><a href="${profileLink}" aria-label="Voltar ao painel de membro">←</a><div class="local-topbar-copy"><strong>${safeBotName} Bank</strong><small>Banco SatBot</small></div><button class="local-refresh" type="button" aria-label="Atualizar página" onclick="location.reload()">↻</button></nav>
+    <section class="bank-overview" aria-labelledby="bankOverviewTitle">
+      <div class="bank-overview-heading"><span class="bank-overview-icon" aria-hidden="true">▦</span><div><h1 id="bankOverviewTitle">Conta Digital SatBot</h1><p>${escapeHtml(data.userName)} · ${escapeHtml(data.groupName)}</p></div></div>
+      <div class="bank-total-line"><div class="bank-total" id="bankTotalBalance" data-bank-balance="${escapeHtml(currency(data.account.balance + data.account.vaultBalance))}">${currency(data.account.balance + data.account.vaultBalance)}</div><button class="bank-balance-toggle" id="bankBalanceToggle" type="button" aria-label="Ocultar saldo" aria-pressed="false">◉</button></div>
+      <p class="bank-total-label">Patrimônio total</p>
+      <div class="bank-summary-grid">
+        <article class="bank-summary-item wallet"><small>Carteira</small><strong id="bankWalletBalance">${currency(data.account.balance)}</strong></article>
+        <article class="bank-summary-item vault"><small>Cofre Seguro</small><strong id="bankVaultBalance">${currency(data.account.vaultBalance)}</strong></article>
+        <article class="bank-summary-item rank"><small>Ranking</small><strong>#1</strong></article>
+      </div>
     </section>
+    ${offlineNotice}
+    <div class="bank-shortcuts" aria-label="Atalhos do banco">
+      <button class="bank-shortcut transfer" type="button" data-bank-shortcut="transfer"><span aria-hidden="true">➤</span>Transferir</button>
+      <button class="bank-shortcut deposit" type="button" data-bank-shortcut="deposit"><span aria-hidden="true">↓</span>Depositar</button>
+      <button class="bank-shortcut withdraw" type="button" data-bank-shortcut="withdraw"><span aria-hidden="true">↑</span>Sacar</button>
+      <button class="bank-shortcut statement" type="button" data-bank-shortcut="statement"><span aria-hidden="true">▤</span>Extrato</button>
+    </div>
     <div class="bank-tabs" role="tablist" aria-label="Seções do banco">
-      <button type="button" role="tab" id="bankTabWork" aria-controls="bankPanelWork" aria-selected="true" data-bank-tab="work">Trabalhos</button>
-      <button type="button" role="tab" id="bankTabStatement" aria-controls="bankPanelStatement" aria-selected="false" data-bank-tab="statement">Extrato</button>
+      <button type="button" role="tab" id="bankTabStatement" aria-controls="bankPanelStatement" aria-selected="true" data-bank-tab="statement">Extrato</button>
       <button type="button" role="tab" id="bankTabTransactions" aria-controls="bankPanelTransactions" aria-selected="false" data-bank-tab="transactions">Transações</button>
     </div>
-    <section class="local-panel" role="tabpanel" id="bankPanelWork" aria-labelledby="bankTabWork" data-bank-panel="work">
-      <h2>Atividades de hoje</h2><p class="bank-muted">Acompanhe quantas atividades e trabalhos foram feitos hoje neste grupo ou servidor.</p>
-      <div class="bank-activity-list">${activityItems}</div>
-    </section>
-    <section class="local-panel" role="tabpanel" id="bankPanelStatement" aria-labelledby="bankTabStatement" data-bank-panel="statement" hidden>
-      <h2>Extrato de hoje</h2><p class="bank-muted">Resultado líquido por atividade. Valores negativos representam gastos ou perdas.</p>
+    <section class="bank-panel" role="tabpanel" id="bankPanelStatement" aria-labelledby="bankTabStatement" data-bank-panel="statement">
+      <h2>Resultado Líquido do Dia</h2><p class="bank-muted">Resumo das atividades econômicas de hoje.</p>
+      <div class="bank-net-result"><div><small>Resultado líquido</small><strong>${currency(data.dailyProfitTotal)}</strong></div><span aria-hidden="true">↗</span></div>
+      <h3 class="bank-movement-title">Movimentação do Extrato</h3>
       <div class="bank-statement">${profitRows}</div>
       <div class="bank-statement-total"><span>Resultado líquido do dia</span><strong>${currency(data.dailyProfitTotal)}</strong></div>
     </section>
-    <section class="local-panel" role="tabpanel" id="bankPanelTransactions" aria-labelledby="bankTabTransactions" data-bank-panel="transactions" hidden>
-      <h2>Transações</h2><p class="bank-muted">Transfira SatCoins para outra conta deste grupo ou movimente seu saldo no cofre.</p>
-      <div class="bank-transactions" style="margin-top:16px">
-        <form id="bankTransferForm" class="bank-form"><h3>Transferir SatCoins</h3><label for="bankRecipientId">ID do destinatário</label><input id="bankRecipientId" name="recipientId" maxlength="100" autocomplete="off" required><label for="bankTransferAmount">Valor (mínimo: 10,00)</label><input id="bankTransferAmount" name="amount" type="text" inputmode="decimal" placeholder="10,00" autocomplete="off" required><small>Informe o ID exato de alguém que já tenha uma conta de economia neste grupo.</small><button type="submit">Revisar transferência</button><p class="local-feedback" id="bankTransferFeedback" role="status" aria-live="polite"></p></form>
-        ${vaultControls}
+    <section class="bank-panel" role="tabpanel" id="bankPanelTransactions" aria-labelledby="bankTabTransactions" data-bank-panel="transactions" hidden>
+      <h2>Operações</h2><p class="bank-muted">Transfira SatCoins ou movimente o cofre seguro.</p>
+      <div class="bank-operation-tabs" role="tablist" aria-label="Tipos de operação">
+        <button type="button" role="tab" aria-selected="true" data-bank-operation="transfer">➤ Transferir Moedas</button>
+        <button type="button" role="tab" aria-selected="false" data-bank-operation="vault">▦ Movimentar Cofre</button>
+      </div>
+      <div class="bank-transactions">
+        <div class="bank-operation-panel" data-bank-operation-panel="transfer">
+          <form id="bankTransferForm" class="bank-form"><h3>Transferência entre Usuários</h3><label for="bankRecipientId">ID do usuário destinatário</label><input id="bankRecipientId" name="recipientId" maxlength="100" autocomplete="off" required><label for="bankTransferAmount">Valor a transferir</label><input id="bankTransferAmount" name="amount" type="text" inputmode="decimal" placeholder="10,00" autocomplete="off" required><small>Valor mínimo: 10,00 SatCoins. Informe o ID exato de alguém com conta neste grupo.</small><button type="submit">Confirmar transferência</button><p class="local-feedback" id="bankTransferFeedback" role="status" aria-live="polite"></p></form>
+        </div>
+        <div class="bank-operation-panel" data-bank-operation-panel="vault" hidden>${vaultControls}</div>
       </div>
     </section>
     <a class="bank-back" href="${profileLink}">← Voltar ao painel de membros</a>
-  </main><script>
+  </main>
+  <dialog class="bank-receipt-dialog" id="bankTransferReceiptDialog" aria-labelledby="bankReceiptTitle">
+    <button class="bank-receipt-close" type="button" id="bankReceiptClose" aria-label="Fechar comprovante">×</button>
+    <h2 id="bankReceiptTitle">Transferência concluída</h2>
+    <p id="bankReceiptSummary"></p>
+    <img class="bank-receipt-image" id="bankReceiptImage" alt="Comprovante ilustrativo de transferência de SatCoins" hidden>
+    <p class="bank-receipt-fallback" id="bankReceiptFallback" hidden></p>
+    <p id="bankReceiptStatus" role="status" aria-live="polite"></p>
+    <div class="bank-receipt-actions">
+      <button class="bank-receipt-fullscreen" id="bankReceiptFullscreen" type="button" hidden>Tela cheia</button>
+      <a id="bankReceiptDownload" href="#" download="comprovante-satbot.png" hidden>Baixar comprovante</a>
+      <button id="bankReceiptShare" type="button" disabled title="Este navegador não permite compartilhar imagens. Baixe o banner para compartilhá-lo manualmente.">Compartilhar</button>
+    </div>
+    <p class="bank-receipt-disclaimer">SatCoins são dinheiro fictício do SatBot, sem valor monetário real. Este comprovante registra apenas uma transferência na economia virtual e não é comprovante de pagamento real.</p>
+  </dialog>
+  <script>
     const bankContext=${JSON.stringify({ platform: data.platform, groupId: data.groupId })};
     async function submitBankAction(endpoint,payload){
       const response=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...bankContext,...payload})});
@@ -3124,29 +4366,164 @@ function renderLocalBank(data) {
     function updateBankBalances(balance,vaultBalance,totalBalance){
       document.getElementById("bankWalletBalance").textContent=balance;
       document.getElementById("bankVaultBalance").textContent=vaultBalance;
-      document.getElementById("bankTotalBalance").textContent=totalBalance;
+      const total=document.getElementById("bankTotalBalance");
+      total.dataset.bankBalance=totalBalance;
+      total.textContent=total.dataset.bankHidden==="true"?"••••••":totalBalance;
+    }
+    const bankBalanceToggle=document.getElementById("bankBalanceToggle");
+    bankBalanceToggle.addEventListener("click",()=>{
+      const total=document.getElementById("bankTotalBalance");
+      const hidden=total.dataset.bankHidden==="true";
+      total.dataset.bankHidden=String(!hidden);
+      total.textContent=hidden?total.dataset.bankBalance:"••••••";
+      bankBalanceToggle.setAttribute("aria-pressed",String(!hidden));
+      bankBalanceToggle.setAttribute("aria-label",hidden?"Ocultar saldo":"Mostrar saldo");
+      bankBalanceToggle.textContent=hidden?"◉":"○";
+    });
+    let transferReceiptBlob=null;
+    let transferReceiptUrl=null;
+    function showTransferReceipt(receipt){
+      const dialog=document.getElementById("bankTransferReceiptDialog");
+      const image=document.getElementById("bankReceiptImage");
+      const fallback=document.getElementById("bankReceiptFallback");
+      const download=document.getElementById("bankReceiptDownload");
+      const share=document.getElementById("bankReceiptShare");
+      const status=document.getElementById("bankReceiptStatus");
+      const summary=document.getElementById("bankReceiptSummary");
+      const sender=receipt.senderName||"Conta SatBot";
+      const recipient=receipt.recipientName||"Conta SatBot";
+      const amount=receipt.amount||"—";
+      summary.textContent=amount+" transferidos de "+sender+" para "+recipient+".";
+      fallback.textContent=[
+        "Valor: "+amount+" SatCoins",
+        "De: "+sender+" (ID "+(receipt.senderId||"—")+")",
+        "Para: "+recipient+" (ID "+(receipt.recipientId||"—")+")",
+        "Referência: "+(receipt.reference||"—"),
+        "Data: "+(receipt.transferredAt?new Date(receipt.transferredAt).toLocaleString("pt-BR"):"—")
+      ].join("\\n");
+      status.textContent=receipt.bannerError||"Transferência confirmada na economia virtual do SatBot.";
+      status.classList.toggle("error",Boolean(receipt.bannerError));
+      image.hidden=true;
+      document.getElementById("bankReceiptFullscreen").hidden=true;
+      document.getElementById("bankReceiptFullscreen").classList.remove("visible");
+      fallback.hidden=false;
+      download.hidden=true;
+      share.disabled=true;
+      transferReceiptBlob=null;
+      if(transferReceiptUrl){
+        URL.revokeObjectURL(transferReceiptUrl);
+        transferReceiptUrl=null;
+      }
+      if(receipt.banner){
+        try{
+          const binary=atob(receipt.banner);
+          const bytes=new Uint8Array(binary.length);
+          for(let index=0;index<binary.length;index++)bytes[index]=binary.charCodeAt(index);
+          transferReceiptBlob=new Blob([bytes],{type:"image/png"});
+          transferReceiptUrl=URL.createObjectURL(transferReceiptBlob);
+          image.src=transferReceiptUrl;
+          image.hidden=false;
+          const fullscreenButton=document.getElementById("bankReceiptFullscreen");
+          fullscreenButton.hidden=false;
+          fullscreenButton.classList.add("visible");
+          fallback.hidden=true;
+          download.href=transferReceiptUrl;
+          download.download="comprovante-satbot-"+String(receipt.reference||"transferencia")+".png";
+          download.hidden=false;
+          share.disabled=typeof navigator.share!=="function"||typeof File!=="function";
+          share.title=share.disabled
+            ?"Este navegador não permite compartilhar imagens. Baixe o banner para compartilhá-lo manualmente."
+            :"Compartilhar o comprovante em imagem.";
+        }catch(error){
+          console.error("Não foi possível preparar a imagem do comprovante:",error);
+          transferReceiptBlob=null;
+          status.textContent="A transferência foi concluída, mas não foi possível preparar a imagem. Use os dados abaixo como recibo.";
+          status.classList.add("error");
+        }
+      }
+      if(!dialog.open)dialog.showModal();
     }
     document.querySelectorAll("[data-bank-tab]").forEach(tab=>tab.addEventListener("click",()=>{
       document.querySelectorAll("[data-bank-tab]").forEach(item=>item.setAttribute("aria-selected",String(item===tab)));
       document.querySelectorAll("[data-bank-panel]").forEach(panel=>{panel.hidden=panel.dataset.bankPanel!==tab.dataset.bankTab});
     }));
+    function selectBankOperation(operation){
+      document.querySelectorAll("[data-bank-operation]").forEach(tab=>tab.setAttribute("aria-selected",String(tab.dataset.bankOperation===operation)));
+      document.querySelectorAll("[data-bank-operation-panel]").forEach(panel=>{panel.hidden=panel.dataset.bankOperationPanel!==operation});
+    }
+    document.querySelectorAll("[data-bank-operation]").forEach(tab=>tab.addEventListener("click",()=>selectBankOperation(tab.dataset.bankOperation)));
+    document.querySelectorAll("[data-bank-shortcut]").forEach(button=>button.addEventListener("click",()=>{
+      const shortcut=button.dataset.bankShortcut;
+      if(shortcut==="statement"){
+        document.querySelector('[data-bank-tab="statement"]').click();
+        return;
+      }
+      document.querySelector('[data-bank-tab="transactions"]').click();
+      selectBankOperation(shortcut==="transfer"?"transfer":"vault");
+      if(shortcut==="deposit"||shortcut==="withdraw"){
+        const vaultAction=document.getElementById("bankVaultAction");
+        if(vaultAction)vaultAction.value=shortcut;
+      }
+    }));
     document.getElementById("bankTransferForm").addEventListener("submit",async event=>{
       event.preventDefault();const form=event.currentTarget,button=form.querySelector("button"),recipientId=document.getElementById("bankRecipientId").value.trim(),amount=document.getElementById("bankTransferAmount").value.trim(),normalizedAmount=amount.replace(",",".");
       if(!/^\\d+(?:\\.\\d{1,2})?$/.test(normalizedAmount)||Number(normalizedAmount)<10){bankFeedback("bankTransferFeedback","Informe um valor válido de pelo menos 10,00 SatCoins.",true);return}
-      if(!window.confirm("Confirmar transferência de "+normalizedAmount+" SatCoins para o ID "+recipientId+"?"))return;
+      if(!await showStyledConfirm("Confirmar transferência de "+normalizedAmount+" SatCoins para o ID "+recipientId+"?"))return;
       button.disabled=true;bankFeedback("bankTransferFeedback","",false);
-      try{const result=await submitBankAction("/api/account/local/transfer",{recipientId,amount});updateBankBalances(result.balance,result.vaultBalance,result.totalBalance);bankFeedback("bankTransferFeedback","Transferência concluída. Valor: "+result.amount+" · Saldo restante: "+result.balance,false);form.reset()}
-      catch(error){bankFeedback("bankTransferFeedback",error.message,true)}finally{button.disabled=false}
+      try{
+        const result=await submitBankAction("/api/account/local/transfer",{recipientId,amount});
+        updateBankBalances(result.balance,result.vaultBalance,result.totalBalance);
+        bankFeedback("bankTransferFeedback","Transferência concluída. Valor: "+result.amount+" · Saldo restante: "+result.balance,false);
+        form.reset();
+        showTransferReceipt(result.receipt||{amount:result.amount,bannerError:"O comprovante não foi retornado pelo servidor."});
+      }catch(error){bankFeedback("bankTransferFeedback",error.message,true)}finally{button.disabled=false}
     });
+    document.getElementById("bankReceiptClose").addEventListener("click",()=>document.getElementById("bankTransferReceiptDialog").close());
+    document.getElementById("bankReceiptFullscreen").addEventListener("click",()=>{
+      const image=document.getElementById("bankReceiptImage");
+      if(image.requestFullscreen)image.requestFullscreen();
+      else if(document.getElementById("bankTransferReceiptDialog").requestFullscreen)document.getElementById("bankTransferReceiptDialog").requestFullscreen();
+    });
+    document.getElementById("bankTransferReceiptDialog").addEventListener("close",()=>{
+      if(transferReceiptUrl)URL.revokeObjectURL(transferReceiptUrl);
+      transferReceiptUrl=null;
+      transferReceiptBlob=null;
+      document.getElementById("bankReceiptImage").removeAttribute("src");
+    });
+    document.getElementById("bankReceiptShare").addEventListener("click",async()=>{
+      if(!transferReceiptBlob||typeof navigator.share!=="function")return;
+      try{
+        const reference=document.getElementById("bankReceiptDownload").download.replace(/^comprovante-satbot-/,"").replace(/\\.png$/,"");
+        const file=new File([transferReceiptBlob],"comprovante-satbot-"+reference+".png",{type:"image/png"});
+        if(navigator.canShare&&!navigator.canShare({files:[file]})){
+          document.getElementById("bankReceiptStatus").textContent="Este navegador não compartilha imagens. Baixe o comprovante para enviá-lo manualmente.";
+          return;
+        }
+        await navigator.share({
+          files:[file],
+          title:"Comprovante de transferência SatBot",
+          text:"Transferência na economia virtual do SatBot. SatCoins são fictícios e não têm valor monetário real."
+        });
+      }catch(error){
+        if(error.name!=="AbortError"){
+          console.error("Não foi possível compartilhar o comprovante:",error);
+          bankFeedback("bankReceiptStatus","Não foi possível compartilhar a imagem. Baixe o comprovante para enviá-lo manualmente.",true);
+        }
+      }
+    });
+    document.getElementById("bankTransferReceiptDialog").addEventListener("cancel",()=>document.getElementById("bankTransferReceiptDialog").close());
     const bankVaultForm=document.getElementById("bankVaultForm");
     bankVaultForm?.addEventListener("submit",async event=>{
       event.preventDefault();const form=event.currentTarget,button=form.querySelector("button"),action=document.getElementById("bankVaultAction").value,amount=document.getElementById("bankVaultAmount").value.trim(),normalizedAmount=amount.replace(",",".");
       if(!/^\\d+(?:\\.\\d{1,2})?$/.test(normalizedAmount)||Number(normalizedAmount)<=0){bankFeedback("bankVaultFeedback","Informe uma quantia válida maior que zero.",true);return}
-      if(!window.confirm((action==="deposit"?"Depositar ":"Sacar ")+normalizedAmount+" SatCoins "+(action==="deposit"?"no cofre?":"do cofre para a carteira?")))return;
+      if(!await showStyledConfirm((action==="deposit"?"Depositar ":"Sacar ")+normalizedAmount+" SatCoins "+(action==="deposit"?"no cofre?":"do cofre para a carteira?")))return;
       button.disabled=true;bankFeedback("bankVaultFeedback","",false);
       try{
         const result=await submitBankAction("/api/account/local/vault",{action,amount});updateBankBalances(result.balance,result.vaultBalance,result.totalBalance);
         const notices=[];if(result.taxPaid)notices.push("Imposto descontado: "+result.taxPaid);if(result.shortfall)notices.push("Após o imposto, foi possível sacar somente "+result.amount+".");
+        const taxPaid=document.getElementById("bankVaultTaxPaid");
+        if(result.taxPaid){taxPaid.hidden=false;taxPaid.querySelector("strong").textContent=result.taxPaid;}
+        else taxPaid.hidden=true;
         bankFeedback("bankVaultFeedback",(action==="deposit"?"Depósito":"Saque")+" concluído. "+notices.join(" ")+" Carteira: "+result.balance+" · Cofre: "+result.vaultBalance,false);form.reset();
       }catch(error){bankFeedback("bankVaultFeedback",error.message,true)}finally{button.disabled=false}
     });
@@ -3165,6 +4542,10 @@ function getSignalSearchOutlineStyles(outlineKey) {
 
 function renderSignalSearch(data) {
   const currency = amount => economy.formatMoney(Number(amount) || 0);
+  const signalMonochromes = Math.max(
+    0,
+    Number(data.signalSearch?.monochromes) || Number(data.account?.monochromes) || 0
+  );
   const rarityLabels = {
     [economy.ITEM_RARITY.COMMON]: "Comum",
     [economy.ITEM_RARITY.UNCOMMON]: "Incomum",
@@ -3179,11 +4560,6 @@ function renderSignalSearch(data) {
     return reward;
   };
   const rewards = {
-    moneyRecruta: addReward({
-      id: "money-recruta", type: "money", name: "Prêmio em SatCoins",
-      details: `De ${currency(economy.SIGNAL_SEARCH_LEVELS.recruta.cashMin)} a ${currency(economy.SIGNAL_SEARCH_LEVELS.recruta.cashMax)} SatCoins`,
-      rarity: economy.ITEM_RARITY.COMMON
-    }),
     moneyEspecializada: addReward({
       id: "money-especializada", type: "money", name: "Prêmio em SatCoins",
       details: `De ${currency(economy.SIGNAL_SEARCH_LEVELS.especializada.cashMin)} a ${currency(economy.SIGNAL_SEARCH_LEVELS.especializada.cashMax)} SatCoins`,
@@ -3215,7 +4591,43 @@ function renderSignalSearch(data) {
       }))
     ]
   };
+  const rpgEnabled = data.localSignalSearch?.rpgEnabled !== false;
+  const rpgCatalog = rpgEnabled ? rpgMaker.readCatalog() : null;
+  const characterRewards = rpgCatalog ? rpgCatalog.personagens.map(character => {
+    const weaknessNames = ids => ids
+      .map(id => rpgCatalog.fraquezas.find(entry => entry.id === id)?.nome)
+      .filter(Boolean);
+    const moveIds = character.podeClonarGolpes
+      ? [character.golpeClonagemId]
+      : character.golpesPermanentes;
+    const characterMoves = moveIds
+      .map(id => rpgCatalog.golpes.find(move => move.id === id))
+      .filter(Boolean)
+      .map(move => ({ name: move.nome, level: move.nivelDesbloqueio }));
+    return addReward({
+      id: `character-${character.id}`,
+      type: "character",
+      name: character.nome,
+      details: `Personagem RPG · repetido concede 1 ponto de Ascensão`,
+      rarity: character.raridade,
+      characterId: character.id,
+      imageUrl: `/api/rpg/characters/${character.id}/image?v=${encodeURIComponent(character.media[0].file)}`,
+      characterData: {
+        base: character.base,
+        hp: character.hp,
+        mana: character.mana,
+        stamina: character.stamina,
+        agility: character.agilidade,
+        weaknesses: weaknessNames(character.fraquezas),
+        affinities: weaknessNames(character.afinidades || []),
+        moves: characterMoves
+      }
+    });
+  }) : [];
   const rewardArt = reward => {
+    if (reward.type === "character") {
+      return `<span class="signal-reward-art character-art" aria-hidden="true"><img src="${escapeHtml(reward.imageUrl)}" alt="" loading="lazy"></span>`;
+    }
     if (reward.type === "background") {
       const style = reward.rainbow
         ? "background:linear-gradient(110deg,#ff1744,#ff9100,#ffea00,#00e676,#00b0ff,#651fff,#ff1744);background-size:300% 300%"
@@ -3231,13 +4643,19 @@ function renderSignalSearch(data) {
     if (reward.type === "bundle") {
       return `<span class="signal-reward-art icon-art" style="border-color:#91dcff;background:radial-gradient(circle,#285b78,#111827 72%);color:#c6f4ff;text-shadow:0 0 16px #75dfff" aria-hidden="true">❄</span>`;
     }
-    return `<span class="signal-reward-art icon-art" aria-hidden="true">${reward.type === "money" ? "💷" : reward.type === "market" ? "📦" : "↻"}</span>`;
+    return `<span class="signal-reward-art icon-art" aria-hidden="true">${reward.type === "money" ? "💷" : reward.type === "market" ? "📦" : reward.itemKey === "monocromo" ? "🎟️" : "↻"}</span>`;
   };
   const rewardButton = reward => `<button class="signal-prize-card${reward.rarity === economy.ITEM_RARITY.EPIC ? " epic" : ""}${reward.rainbow ? " rainbow-prize" : ""}" type="button" data-signal-reward="${escapeHtml(reward.id)}" aria-label="Ver prêmio: ${escapeHtml(reward.name)}">
     ${rewardArt(reward)}<span class="signal-prize-info"><strong>${escapeHtml(reward.name)}</strong><small>${escapeHtml(rarityLabels[reward.rarity] || reward.rarity)} · ${escapeHtml(reward.details)}</small></span><span class="signal-prize-open">Ver</span>
   </button>`;
-  const featuredReset = rewards.epicResets.find(item => item.itemKey === "all");
-  const featuredBundle = rewards.bundles[0];
+  const renderPrizeGroups = prizeRewards => economy.LOCAL_SIGNAL_RARITIES.map(rarity => {
+    const rarityRewards = prizeRewards.filter(reward => reward.rarity === rarity);
+    if (!rarityRewards.length) return "";
+    return `<section class="signal-prize-rarity" aria-label="${escapeHtml(rarityLabels[rarity] || rarity)}">
+      <header><span class="signal-rarity-dot rarity-${rarity}" aria-hidden="true"></span><h3>${escapeHtml(rarityLabels[rarity] || rarity)}</h3><small>${rarityRewards.length} ${rarityRewards.length === 1 ? "prêmio" : "prêmios"}</small></header>
+      <div class="signal-prize-grid">${rarityRewards.map(rewardButton).join("")}</div>
+    </section>`;
+  }).join("") || `<p class="signal-featured-empty">Nenhum prêmio disponível no momento.</p>`;
   const localSignalSearch = data.localSignalSearch || { enabled: false, tiers: {}, featured: [], marketItems: [], botItems: [] };
   const localRewards = [];
   for (const rarity of economy.LOCAL_SIGNAL_RARITIES) {
@@ -3290,61 +4708,111 @@ function renderSignalSearch(data) {
         source: "local", chance: tier.chance
       }));
     }
+    for (const id of tier.characters || []) {
+      const characterReward = characterRewards.find(item => item.characterId === id);
+      if (!characterReward) continue;
+      localRewards.push(addReward({
+        ...characterReward,
+        id: `local-character-${id}`,
+        details: `Personagem RPG · repetido concede 1 ponto de Ascensão`,
+        source: "local",
+        chance: tier.chance
+      }));
+    }
   }
   const localFeaturedRewards = localSignalSearch.featured.map(item => {
     if (item.type === "bot") return localRewards.find(reward => reward.id === `local-bot-${item.key}`);
     if (item.type === "market") return localRewards.find(reward => reward.id === `local-market-${item.id}`);
+    if (item.type === "character") return localRewards.find(reward => reward.id === `local-character-${item.id}`);
     return localRewards.find(reward => reward.id === `local-${item.type}-${item.key}`);
   }).filter(Boolean);
+  const specializedHighlight = !rpgEnabled && data.specializedSignalSearchHighlight?.type === "character"
+    ? {
+      type: "bundle",
+      key: economy.SIGNAL_SEARCH_BUNDLES.congelado_azul.key,
+      name: economy.SIGNAL_SEARCH_BUNDLES.congelado_azul.label,
+      rarity: economy.SIGNAL_SEARCH_BUNDLES.congelado_azul.rarity
+    }
+    : data.specializedSignalSearchHighlight;
+  const specializedFeaturedReward = specializedHighlight.type === "character"
+    ? characterRewards.find(item => item.characterId === specializedHighlight.id)
+    : rewards.bundles.find(item => item.bundleKey === specializedHighlight.key);
+  const specializedFeaturedMarkup = specializedFeaturedReward
+    ? `<button class="signal-featured-card" type="button" data-signal-reward="${escapeHtml(specializedFeaturedReward.id)}">${rewardArt(specializedFeaturedReward)}<span><strong>${escapeHtml(specializedHighlight.name)}</strong><small>${escapeHtml(rarityLabels[specializedHighlight.rarity] || specializedHighlight.rarity)} · Destaque da Busca Especializada</small></span></button>`
+    : `<p class="signal-featured-empty">Não foi possível carregar o destaque da Busca Especializada.</p>`;
   const searchLevels = data.signalSearch?.levels || {};
   const levelCards = Object.entries(economy.SIGNAL_SEARCH_LEVELS).map(([key, level]) => {
-    const progress = searchLevels[key] || { pullsUntilEpic: 10, pullsUntilWorkReset: key === "recruta" ? 5 : null };
-    const isRecruit = key === "recruta";
-    const disabled = data.economyEnabled ? "" : " disabled";
-    const availableRewards = isRecruit
-      ? [rewards.moneyRecruta, ...rewards.recruitResets, ...rewards.epicResets]
-      : [rewards.moneyEspecializada, ...rewards.recruitResets, ...rewards.epicResets, ...rewards.cosmetics, ...rewards.bundles];
-    const prizeList = `<div class="signal-prize-grid">${availableRewards.map(rewardButton).join("")}</div>`;
-    const detail = isRecruit
-      ? `${level.weights.money}% de chance de SatCoins e ${level.weights.reset}% de reset. Reset de trabalho garantido em até ${progress.pullsUntilWorkReset} busca(s); Épico em até ${progress.pullsUntilEpic}.`
-      : `${level.weights.money}% de chance de SatCoins, ${level.weights.reset}% de reset e ${level.weights.cosmetic}% de cosmético. Épico garantido em até ${progress.pullsUntilEpic} busca(s).`;
-    return `<article class="signal-level-card${isRecruit ? " selected" : ""}" data-signal-level-card="${key}"${isRecruit ? "" : " hidden"}>
-      <header><div><span class="signal-level-kicker">${isRecruit ? "NÍVEL 01" : "NÍVEL 02"}</span><h2>${escapeHtml(level.label)}</h2></div><span class="signal-level-emblem" aria-hidden="true">${isRecruit ? "✦" : "✧"}</span></header>
-      <p>${detail}</p><div class="signal-level-cost"><span>Por busca</span><strong>${currency(level.price)}</strong><span>Busca x10</span><strong>${currency(level.price * 10)}</strong></div>
+    const progress = searchLevels[key] || { pullsUntilEpic: 10 };
+    const disabled = data.economyEnabled && localSignalSearch.specializedEnabled ? "" : " disabled";
+    const specializedOdds = [
+      { label: "SatCoins", chance: level.weights.money, style: "odds-money" },
+      { label: "Resets", chance: level.weights.reset, style: "odds-reset" },
+      { label: rpgEnabled ? "Cosméticos e personagens" : "Cosméticos", chance: level.weights.cosmetic, style: "odds-cosmetic" }
+    ];
+    const specializedOddsMarkup = `<section class="signal-odds-card" aria-label="Probabilidades e garantias">
+      <h3>✦ Probabilidades &amp; Garantias</h3>
+      <ul class="signal-probability-list">${specializedOdds.map(odds => `<li><span class="signal-rarity-dot ${odds.style}" aria-hidden="true"></span><strong>${odds.label}</strong><span>${odds.chance}%</span></li>`).join("")}</ul>
+      <div class="signal-guarantees"><strong>Garantias</strong><span>${progress.pullsUntilEpic === 0 ? "Épico garantido na próxima busca" : `Épico garantido em até ${progress.pullsUntilEpic} ${progress.pullsUntilEpic === 1 ? "busca" : "buscas"}`}</span></div>
+    </section>`;
+    const availableRewards = [
+      rewards.moneyEspecializada,
+      ...rewards.recruitResets,
+      ...rewards.epicResets,
+      ...rewards.cosmetics,
+      ...rewards.bundles,
+      ...characterRewards
+    ];
+    const prizeList = renderPrizeGroups(availableRewards);
+    const detail = localSignalSearch.specializedEnabled
+      ? "Cada busca pode render SatCoins, resets ou itens cosméticos exclusivos."
+      : "A Busca Especializada foi desativada pelos administradores deste grupo ou servidor.";
+    const singlePrice = level.price * (1 - Math.min(signalMonochromes, 1));
+    const batchPrice = level.price * (10 - Math.min(signalMonochromes, 10));
+    return `<article class="signal-level-card selected" id="signal${key.charAt(0).toUpperCase() + key.slice(1)}Card" data-signal-level-card="${key}">
+      <header><div><span class="signal-level-kicker">BUSCA ESPECIALIZADA</span><h2>${escapeHtml(level.label)}</h2></div><span class="signal-level-emblem" aria-hidden="true">✦</span></header>
+      <p>${detail}</p>${specializedOddsMarkup}<div class="signal-level-cost"><span>Por busca</span><strong data-signal-cost="${key}:1">${currency(singlePrice)}</strong><span>Busca x10</span><strong data-signal-cost="${key}:10">${currency(batchPrice)}</strong></div>
       <div class="signal-search-buttons"><button type="button" data-signal-level="${key}" data-signal-quantity="1"${disabled}>Buscar x1</button><button type="button" data-signal-level="${key}" data-signal-quantity="10"${disabled}>Buscar x10</button></div>
       <details class="signal-prizes-details"><summary>Ver prêmios disponíveis</summary>${prizeList}</details>
     </article>`;
   }).join("");
   const localLevelCard = (() => {
-    const activeTiers = economy.LOCAL_SIGNAL_RARITIES
-      .filter(rarity => localSignalSearch.tiers[rarity]?.chance > 0)
-      .map(rarity => `${rarityLabels[rarity] || rarity}: ${localSignalSearch.tiers[rarity].chance}%`);
+    const probabilityRows = economy.LOCAL_SIGNAL_RARITIES.map(rarity => {
+      const chance = Number(localSignalSearch.tiers?.[rarity]?.chance) || 0;
+      return `<li><span class="signal-rarity-dot rarity-${rarity}" aria-hidden="true"></span><strong>${escapeHtml(rarityLabels[rarity] || rarity)}</strong><span>${chance}%</span></li>`;
+    }).join("");
     const guarantees = economy.LOCAL_SIGNAL_RARITIES
       .filter(rarity => localSignalSearch.pullsUntilGuarantee?.[rarity] !== null &&
         localSignalSearch.pullsUntilGuarantee?.[rarity] !== undefined)
-      .map(rarity => `${rarityLabels[rarity] || rarity} garantido em até ${localSignalSearch.pullsUntilGuarantee[rarity]} busca(s)`);
+      .map(rarity => {
+        const remaining = localSignalSearch.pullsUntilGuarantee[rarity];
+        return `${rarityLabels[rarity] || rarity} garantido ${remaining === 0 ? "na próxima busca" : `em até ${remaining} ${remaining === 1 ? "busca" : "buscas"}`}`;
+      });
     const detail = localSignalSearch.enabled
-      ? [
-        `Chances: ${activeTiers.join(" · ") || "nenhum prêmio configurado"}.`,
-        guarantees.length ? `Garantias: ${guarantees.join(" · ")}.` : "Sem garantias por raridade configuradas."
-      ].join(" ")
+      ? "Confira as chances por raridade e os prêmios configurados pela comunidade."
       : "A Busca Local ainda não foi ativada pelos administradores deste grupo ou servidor.";
+    const oddsMarkup = `<section class="signal-odds-card" aria-label="Probabilidades e garantias">
+      <h3>✦ Probabilidades &amp; Garantias</h3>
+      <ul class="signal-probability-list">${probabilityRows}</ul>
+      <div class="signal-guarantees"><strong>Garantias</strong><span>${guarantees.length ? guarantees.map(escapeHtml).join(" · ") : "Nenhuma garantia configurada"}</span></div>
+    </section>`;
     const availableRewards = localRewards.filter(reward => !reward.unavailable);
     const prizeList = localSignalSearch.enabled
-      ? `<div class="signal-prize-grid">${availableRewards.map(rewardButton).join("") || '<p class="signal-featured-empty">Nenhum prêmio disponível no momento.</p>'}</div>`
+      ? renderPrizeGroups(availableRewards)
       : `<p class="signal-featured-empty">Peça a um administrador para configurar e ativar esta busca.</p>`;
     const price = Number(localSignalSearch.price) || 0;
-    return `<article class="signal-level-card" data-signal-level-card="local" hidden>
+    return `<article class="signal-level-card" id="signalLocalCard" data-signal-level-card="local" hidden>
       <header><div><span class="signal-level-kicker">NÍVEL LOCAL</span><h2>Busca Local</h2></div><span class="signal-level-emblem" aria-hidden="true">✦</span></header>
-      <p>${escapeHtml(detail)}</p><div class="signal-level-cost"><span>Por busca</span><strong>${currency(price)}</strong><span>Busca x10</span><strong>${currency(price * 10)}</strong></div>
+      <p>${escapeHtml(detail)}</p>${oddsMarkup}<div class="signal-level-cost"><span>Por busca</span><strong>${currency(price)}</strong><span>Busca x10</span><strong>${currency(price * 10)}</strong></div>
       <div class="signal-search-buttons"><button type="button" data-signal-level="local" data-signal-quantity="1"${data.economyEnabled && localSignalSearch.enabled ? "" : " disabled"}>Buscar x1</button><button type="button" data-signal-level="local" data-signal-quantity="10"${data.economyEnabled && localSignalSearch.enabled ? "" : " disabled"}>Buscar x10</button></div>
       <details class="signal-prizes-details"><summary>Ver prêmios disponíveis</summary>${prizeList}</details>
     </article>`;
   })();
   const allLevelCards = levelCards + localLevelCard;
   const localFeaturedMarkup = localFeaturedRewards.length
-    ? localFeaturedRewards.map(reward => `<button class="signal-featured-card" type="button" data-signal-reward="${escapeHtml(reward.id)}">${rewardArt(reward)}<span><strong>${escapeHtml(reward.name)}</strong><small>${escapeHtml(rarityLabels[reward.rarity] || reward.rarity)} · Destaque da Busca Local</small></span></button>`).join("")
-    : `<p class="signal-featured-empty">Os administradores ainda não definiram destaques para a Busca Local.</p>`;
+    ? localFeaturedRewards.slice(0, 1).map(reward => `<button class="signal-featured-card" type="button" data-signal-reward="${escapeHtml(reward.id)}">${rewardArt(reward)}<span><strong>${escapeHtml(reward.name)}</strong><small>${escapeHtml(rarityLabels[reward.rarity] || reward.rarity)} · Destaque da Busca Local</small></span></button>`).join("")
+    : `<p class="signal-featured-empty">${!rpgEnabled && localSignalSearch.featured.some(item => item.type === "character")
+      ? "O destaque de personagem da Busca Local fica indisponível enquanto o RPG estiver desativado."
+      : "Os administradores ainda não definiram destaques para a Busca Local."}</p>`;
   const context = {
     platform: data.platform,
     groupId: data.groupId,
@@ -3354,35 +4822,175 @@ function renderSignalSearch(data) {
     },
     rewards: rewardCatalog
   };
+  const scriptContext = JSON.stringify(context).replace(/</g, "\\u003c");
   const profileLink = `/painel-local?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}`;
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Busca de Sinais · ${escapeHtml(data.groupName)}</title><style>
     :root{color-scheme:dark;font-family:Inter,Segoe UI,Arial,sans-serif;background:#090c15;color:#f5f7fb}*{box-sizing:border-box}body{margin:0;min-height:100vh;padding:24px;background:radial-gradient(ellipse at 50% -15%,#4b3176 0,#151a31 34%,#090c15 74%)}button,a{font:inherit}.signal-page{width:min(1040px,100%);margin:0 auto}.signal-topbar{display:flex;justify-content:space-between;gap:12px;padding:8px 0 18px;border-bottom:1px solid #ffffff18}.signal-topbar a{color:#d5c9ff;text-decoration:none;font-weight:700}.signal-topbar span{color:#aab3c8;font-size:12px}.signal-hero{position:relative;overflow:hidden;margin:22px 0;padding:clamp(22px,5vw,38px);border:1px solid #b996ff44;border-radius:22px;background:linear-gradient(120deg,#171c35eF,#32204be8 65%,#102b3beF);box-shadow:0 22px 70px #0005}.signal-hero:after{position:absolute;inset:auto -12% -90% 45%;height:100%;border-radius:50%;background:#c085ff22;filter:blur(35px);content:""}.signal-hero h1{position:relative;z-index:1;margin:7px 0;font-size:clamp(29px,5vw,44px)}.signal-hero p{position:relative;z-index:1;max-width:680px;margin:0;color:#d0d5e5;line-height:1.6}.signal-eyebrow,.signal-level-kicker{color:#d1b3ff;font-size:10px;font-weight:850;letter-spacing:.18em}.signal-balance{position:relative;z-index:1;display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}.signal-balance span{padding:9px 12px;border:1px solid #ffffff1a;border-radius:10px;background:#05091466;color:#bbc4d7;font-size:12px}.signal-balance strong{color:#fff}.signal-featured{position:relative;z-index:1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:22px}.signal-featured-card{display:flex;min-width:0;align-items:center;gap:14px;padding:14px;border:1px solid #d6a5ff77;border-radius:15px;background:#100d1caa;color:#fff;text-align:left;cursor:pointer;transition:transform .18s ease,border-color .18s ease}.signal-featured-card:hover,.signal-featured-card:focus-visible{transform:translateY(-3px);border-color:#fff;outline:2px solid #d6a5ff66;outline-offset:2px}.signal-featured-card strong,.signal-featured-card small{display:block}.signal-featured-card small{margin-top:5px;color:#c5b9d8;font-size:11px}.signal-featured-card .signal-reward-art{width:72px;height:58px;flex:none}.signal-section-title{margin:28px 0 12px}.signal-section-title h2{margin:0;font-size:20px}.signal-section-title p{margin:5px 0 0;color:#aab3c8;font-size:12px}.signal-wallet{margin:14px 0;padding:13px 15px;border:1px solid #ffffff16;border-radius:13px;background:#ffffff06;color:#adb7ca;font-size:13px}.signal-wallet strong{color:#fff}.signal-level-picker{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:12px}.signal-level-tab{min-height:48px;padding:10px 14px;border:1px solid #ffffff24;border-radius:12px;background:#ffffff08;color:#cbd2e2;text-align:left;font-weight:750;cursor:pointer}.signal-level-tab span{float:right;color:#9da7bb;font-size:11px;font-weight:500}.signal-level-tab[aria-selected=true]{border-color:#b997ff;background:linear-gradient(120deg,#8c68dc3b,#557cff22);color:#fff;box-shadow:0 0 22px #8f68ff1c}.signal-level-card{padding:clamp(17px,4vw,25px);border:1px solid #ffffff1c;border-radius:18px;background:linear-gradient(145deg,#191e30,#111724);box-shadow:0 16px 42px #0003}.signal-level-card[hidden]{display:none}.signal-level-card>header{display:flex;justify-content:space-between;align-items:center}.signal-level-card h2{margin:4px 0 0;font-size:24px}.signal-level-emblem{display:grid;width:44px;height:44px;place-items:center;border:1px solid #c59dff66;border-radius:14px;background:#a775ff1a;color:#ddc8ff;font-size:25px}.signal-level-card>p{max-width:700px;color:#aab3c8;font-size:13px;line-height:1.6}.signal-level-cost{display:grid;grid-template-columns:1fr auto;gap:8px;margin:17px 0;padding:12px 14px;border:1px solid #ffffff12;border-radius:12px;background:#ffffff05;color:#aab3c8;font-size:12px}.signal-level-cost strong{color:#fff;text-align:right}.signal-search-buttons{display:flex;flex-wrap:wrap;gap:9px}.signal-search-buttons button,.signal-modal-next{min-height:44px;padding:10px 17px;border:0;border-radius:11px;background:linear-gradient(120deg,#9876ff,#5a7bff);color:#fff;font-weight:800;cursor:pointer;box-shadow:0 8px 22px #625cff2b}.signal-search-buttons button:hover,.signal-modal-next:hover{filter:brightness(1.12)}.signal-search-buttons button:disabled{opacity:.5;cursor:not-allowed}.signal-prizes-details{margin-top:20px;border-top:1px solid #ffffff12}.signal-prizes-details summary{padding:15px 0 4px;color:#d8c6ff;font-size:13px;font-weight:750;cursor:pointer}.signal-prize-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:14px}.signal-prize-card{display:flex;min-width:0;align-items:center;gap:10px;padding:10px;border:1px solid #ffffff19;border-radius:12px;background:#ffffff05;color:#f5f7fb;text-align:left;cursor:pointer;transition:transform .16s ease,border-color .16s ease}.signal-prize-card:hover,.signal-prize-card:focus-visible{transform:translateY(-2px);border-color:#8ecfff;outline:2px solid #8ecfff33;outline-offset:1px}.signal-prize-card.epic{border-color:#d4a0ff66;background:linear-gradient(130deg,#a45adb14,#ffffff05)}.signal-prize-card.rainbow-prize{border-color:#ff92e988;box-shadow:inset 0 0 18px #f0a8c611}.signal-reward-art{display:grid;width:56px;height:44px;flex:none;place-items:center;overflow:hidden;border:1px solid #ffffff24;border-radius:9px;background:linear-gradient(145deg,#263858,#111827);font-size:23px}.signal-reward-art.rainbow-background{background-size:300% 300%;animation:signal-rainbow 5s linear infinite}    .outline-art{padding:8px;background:#111827}.outline-art i{display:block;width:100%;height:100%;border-radius:7px}.outline-art.rainbow-outline-art i{animation:signal-rainbow 5s linear infinite}.signal-prize-info{display:block;min-width:0;flex:1}.signal-prize-info strong,.signal-prize-info small{display:block;overflow:hidden;text-overflow:ellipsis}.signal-prize-info strong{font-size:12px}.signal-prize-info small{margin-top:4px;color:#9da9c0;font-size:10px;line-height:1.4}.signal-prize-open{color:#d1b3ff;font-size:11px;font-weight:800}.signal-featured .outline-art{width:72px;height:58px}.signal-feedback{min-height:22px;margin-top:12px;color:#9cf0cf;font-size:13px;line-height:1.5}.signal-feedback.error{color:#ff9caa}.signal-results{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-top:14px}.signal-results[hidden]{display:none}.signal-result{padding:11px;border:1px solid #73c9ec44;border-radius:11px;background:linear-gradient(145deg,#14324a,#0c1423);font-size:11px;line-height:1.5;overflow-wrap:anywhere}.signal-result.epic{border-color:#d8a4ff88;background:linear-gradient(145deg,#42244f,#161326)}.signal-return{display:inline-block;margin-top:18px;color:#cbbaff;text-decoration:none;font-size:12px}.signal-dialog{width:min(720px,calc(100% - 24px));max-width:none;max-height:min(850px,calc(100% - 24px));padding:0;overflow:auto;border:1px solid #d2a2ff77;border-radius:22px;background:#0b0d17;color:#f5f7fb;box-shadow:0 30px 110px #000d}.signal-dialog::backdrop{background:#03040bcc;backdrop-filter:blur(7px)}.signal-dialog-inner{position:relative;min-height:440px;padding:clamp(18px,5vw,32px);background:radial-gradient(ellipse at 50% 15%,#7251a055,transparent 58%),radial-gradient(circle at 15% 80%,#3b81a52b,transparent 35%),linear-gradient(145deg,#101525,#090b13 70%)}.signal-dialog-inner:before{position:absolute;inset:12% 18%;border:1px solid #d8b7ff26;border-radius:50%;box-shadow:0 0 60px #a883ff1c,0 0 140px #748aff12;content:"";pointer-events:none}.signal-dialog-top{position:relative;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:12px}.signal-dialog-top small{color:#d6bbff;font-size:10px;font-weight:850;letter-spacing:.2em}.signal-dialog-close{display:grid;width:38px;height:38px;place-items:center;border:1px solid #ffffff2a;border-radius:11px;background:#ffffff0b;color:#fff;font-size:22px;cursor:pointer}.signal-presentation-wrap{position:relative;z-index:1;display:grid;min-height:330px;place-items:center;perspective:1200px;overflow:hidden}.signal-3d-card{position:relative;display:flex;width:min(380px,100%);min-height:270px;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;border:1px solid #8fd7ff88;border-radius:20px;background:linear-gradient(145deg,#173752,#111727 68%);text-align:center;transform-style:preserve-3d;box-shadow:0 24px 70px #0009,0 0 38px #54c9ff24;animation:signal-card-camera 4.8s ease-in-out infinite}.signal-3d-card.epic{border-color:#dba7ff;background:linear-gradient(145deg,#4f2b68,#171326 72%);box-shadow:0 24px 70px #0009,0 0 50px #d8a4ff44}.signal-3d-card.rainbow-bg{background:linear-gradient(130deg,#ff1744,#ff9100,#ffea00,#00e676,#00b0ff,#651fff,#ff1744);background-size:350% 350%;animation:signal-card-camera 4.8s ease-in-out infinite,signal-rainbow 6s linear infinite}.signal-3d-card.rainbow-outline{border:3px solid transparent;background:linear-gradient(145deg,#161b2b,#10131e) padding-box,linear-gradient(90deg,#ff1744,#ff9100,#ffea00,#00e676,#00b0ff,#651fff,#ff1744) border-box;background-size:100% 100%,300% 100%;animation:signal-card-camera 4.8s ease-in-out infinite,signal-rainbow 5s linear infinite}.signal-card-icon{display:grid;width:78px;height:78px;place-items:center;border:1px solid #ffffff38;border-radius:22px;background:#ffffff14;font-size:38px;box-shadow:0 12px 30px #0004;transform:translateZ(38px)}.signal-3d-card h2{max-width:100%;margin:0;font-size:clamp(22px,5vw,30px);text-shadow:0 3px 20px #0008;transform:translateZ(30px)}.signal-3d-card p{max-width:320px;margin:0;color:#e0e4ef;font-size:13px;line-height:1.5;transform:translateZ(22px)}.signal-card-rarity{padding:6px 10px;border:1px solid #ffffff44;border-radius:20px;background:#090b1688;color:#fff;font-size:10px;font-weight:850;letter-spacing:.14em;text-transform:uppercase;transform:translateZ(44px)}.signal-modal-footer{position:relative;z-index:2;display:flex;justify-content:center;gap:10px}.signal-modal-next[hidden]{display:none}.signal-modal-footer .signal-feedback{margin:0;text-align:center}.signal-dialog-results{position:relative;z-index:2;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}.signal-dialog-results[hidden]{display:none}.signal-dialog-results .signal-result{text-align:left}@keyframes signal-card-camera{0%,100%{transform:rotateY(-15deg) rotateX(7deg) translateY(0)}35%{transform:rotateY(12deg) rotateX(-3deg) translateY(-7px)}68%{transform:rotateY(20deg) rotateX(5deg) translateY(2px)}}@keyframes signal-rainbow{to{background-position:100% 50%}}@media(prefers-reduced-motion:reduce){.signal-reward-art.rainbow-background,.signal-3d-card{animation:none}}@media(max-width:700px){body{padding:15px}.signal-featured,.signal-level-picker{grid-template-columns:1fr}.signal-prize-grid{grid-template-columns:1fr}.signal-results,.signal-dialog-results{grid-template-columns:repeat(2,minmax(0,1fr))}.signal-dialog-inner{min-height:400px}.signal-presentation-wrap{min-height:285px}.signal-3d-card{min-height:240px}}@media(max-width:420px){.signal-level-cost{font-size:11px}.signal-search-buttons button{flex:1}.signal-results,.signal-dialog-results{grid-template-columns:1fr 1fr}.signal-dialog-results .signal-result{padding:8px;font-size:10px}}
   </style><style>
     .signal-level-picker{grid-template-columns:repeat(auto-fit,minmax(210px,1fr))}
     .signal-featured{grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
-    .signal-featured-group{display:contents}
-    .signal-featured-group[hidden]{display:none}
+    .signal-reward-art.character-art img,.signal-mini-art img{width:100%;height:100%;object-fit:contain}
+    .signal-card-art-character{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;border-radius:inherit}
+    .signal-card-art-character[hidden]{display:none}
     .signal-featured-empty{grid-column:1/-1;margin:0;padding:14px;border:1px dashed #ffffff2b;border-radius:12px;color:#aab3c8;font-size:12px}
+    .signal-prize-rarity{margin-top:16px}
+    .signal-prize-rarity h3{margin:0;color:#d8c6ff;font-size:13px}
+    .signal-page{width:min(1120px,100%)}
+    .signal-topbar{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:12px;padding:12px 15px;border:1px solid #ffffff12;border-radius:18px;background:#111724e8;box-shadow:0 16px 45px #06091366;backdrop-filter:blur(16px)}
+    .signal-topbar>a,.signal-refresh{display:grid;width:36px;height:36px;place-items:center;border:1px solid #ffffff12;border-radius:11px;background:#ffffff08;color:#d5c9ff;font:inherit;font-size:18px;text-decoration:none}
+    .signal-topbar-copy{text-align:center}.signal-topbar-copy strong,.signal-topbar-copy small{display:block}.signal-topbar-copy strong{font-size:15px}.signal-topbar-copy small{margin-top:3px;color:#8290aa;font-size:10px}
+    .signal-walletbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:14px 0 0;padding:11px 14px;border:1px solid #ffffff12;border-radius:14px;background:#111724cc}
+    .signal-walletbar span{display:flex;align-items:center;gap:7px;color:#aab5ca;font-size:11px}.signal-walletbar strong{color:#f5f7fb;font-size:12px}.signal-walletbar .wallet{color:#72e7b0}.signal-walletbar .monochrome{color:#c6bdff}
+    .signal-store-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:10px;border-bottom:1px solid #ffffff12}
+    .signal-store-nav a{display:flex;align-items:center;justify-content:center;gap:7px;min-height:48px;padding:8px 5px;border-bottom:2px solid transparent;color:#8290aa;font-size:11px;font-weight:800;text-decoration:none}
+    .signal-store-nav a.active{border-bottom-color:#58d6a3;color:#9cf0cf}.signal-store-nav a:hover{color:#dce2f3}
+    @media(max-width:480px){.signal-topbar-copy strong{font-size:13px}.signal-walletbar{padding:10px}.signal-store-nav a{font-size:10px}}
+  </style><style>
+    body{padding:18px;background:radial-gradient(ellipse at 50% -18%,#3b2864 0,#111626 39%,#080b12 78%)}
+    .signal-page{width:min(1120px,100%);padding-bottom:30px}
+    .signal-topbar{position:sticky;top:8px;z-index:5;padding:9px 13px;border-color:#ffffff18;border-radius:14px;background:#0d1218ed}
+    .signal-topbar>a,.signal-refresh{width:34px;height:34px;border-radius:10px}
+    .signal-topbar-copy{text-align:left}
+    .signal-topbar-copy strong{font-size:14px}
+    .signal-topbar-copy small{max-width:70vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .signal-walletbar{justify-content:flex-start;min-height:36px;margin-top:8px;padding:8px 12px;border:0;border-radius:0;background:#211b0d;color:#d4bd7a}
+    .signal-walletbar span{color:#d4bd7a}
+    .signal-walletbar strong{color:#fff3c2}
+    .signal-store-nav{position:sticky;top:60px;z-index:4;margin:0 0 15px;background:#090e13}
+    .signal-store-nav a{min-height:46px;color:#8da0a8}
+    .signal-store-nav a.active{border-bottom-color:#55d9e8;color:#55d9e8}
+    .signal-hero{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;column-gap:13px;margin:12px 0;padding:16px;border:1px solid #9163d455;border-radius:15px;background:linear-gradient(120deg,#171c2b,#141a2a 64%,#1c1730);box-shadow:none}
+    .signal-hero:before{display:grid;width:44px;height:44px;grid-row:span 2;place-items:center;border:1px solid #dc9a3e55;border-radius:50%;background:#db8b201c;color:#f6aa39;content:"✥";font-size:22px}
+    .signal-hero:after{display:none}
+    .signal-hero .signal-eyebrow{display:none}
+    .signal-hero h1{margin:0;font-size:18px}
+    .signal-hero>p{max-width:none;margin:3px 0 0;color:#9daac0;font-size:11px;line-height:1.5}
+    .signal-hero .signal-balance,.signal-hero .signal-featured{display:none}
+    .signal-section-title{margin:16px 0 8px}
+    .signal-section-title h2{font-size:17px}
+    .signal-section-title p{font-size:11px;line-height:1.5}
+    .signal-monochrome-card{display:flex;align-items:center;gap:12px;margin:10px 0 14px;padding:12px;border:1px solid #804ad877;border-radius:14px;background:linear-gradient(110deg,#241748,#17162c 75%);box-shadow:0 10px 28px #0003}
+    .signal-monochrome-icon{display:grid;width:38px;height:38px;flex:none;place-items:center;border-radius:50%;background:#a84bff24;color:#c47cff;font-size:21px}
+    .signal-monochrome-copy{min-width:0;flex:1}
+    .signal-monochrome-copy strong,.signal-monochrome-copy small{display:block}
+    .signal-monochrome-copy strong{font-size:13px}
+    .signal-monochrome-copy small{margin-top:4px;color:#ac92d8;font-size:10px;line-height:1.45}
+    .signal-monochrome-unit{flex:none;color:#b9a2ff;text-align:right;font-size:10px}
+    .signal-monochrome-unit strong{display:block;color:#d5c3ff;font-size:12px}
+    .signal-level-picker{grid-template-columns:repeat(2,minmax(0,1fr));gap:0;margin:0 0 11px;padding:4px;border:1px solid #ffffff14;border-radius:12px;background:#0c111b}
+    .signal-level-tab{min-width:0;min-height:42px;padding:8px 10px;border:1px solid transparent;border-radius:9px;background:transparent;color:#9da8bd;text-align:center;font-size:12px}
+    .signal-level-tab span{float:none;display:block;margin-top:3px;color:#a9b5ca;font-size:10px}
+    .signal-level-tab span span{display:inline;margin:0;color:inherit;font-size:inherit}
+    .signal-level-tab[aria-selected=true]{border-color:#a66aff66;background:linear-gradient(120deg,#8c50d54a,#633b9c33);color:#fff;box-shadow:inset 0 0 18px #9a5be51c}
+    .signal-featured-panels{margin:0 0 10px}
+    .signal-featured-panel[hidden]{display:none}
+    .signal-featured-panel .signal-featured{display:grid;grid-template-columns:minmax(0,1fr);margin:0}
+    .signal-featured-panel .signal-featured-card{padding:9px 11px;border-color:#ffffff17;border-radius:11px;background:#111827;color:#e8eaf2}
+    .signal-featured-panel .signal-featured-card:hover{transform:none;border-color:#9c70d8}
+    .signal-featured-panel .signal-featured-card .signal-reward-art{width:42px;height:38px}
+    .signal-featured-panel .signal-featured-card strong{font-size:11px}
+    .signal-featured-panel .signal-featured-card small{font-size:9px}
+    .signal-featured-empty{padding:10px}
+    .signal-level-card{display:grid;grid-template-columns:minmax(0,1fr) minmax(220px,.65fr);gap:0 18px;padding:16px;border-color:#8251bd99;border-radius:15px;background:linear-gradient(145deg,#151b2a,#111827 70%);box-shadow:0 14px 35px #0003}
+    .signal-level-card>header,.signal-level-card>p,.signal-level-card>.signal-odds-card,.signal-level-card>.signal-prizes-details{grid-column:1/-1}
+    .signal-level-card>header{align-items:flex-start}
+    .signal-level-card h2{font-size:16px}
+    .signal-level-kicker{font-size:9px}
+    .signal-level-emblem{width:34px;height:34px;border-radius:11px;font-size:20px}
+    .signal-level-card>p{margin:9px 0 4px;color:#9ca9bf;font-size:11px;line-height:1.55}
+    .signal-level-cost{align-self:center;grid-template-columns:1fr auto;margin:8px 0;padding:10px;border:0;border-radius:9px;background:#0b1220;font-size:10px}
+    .signal-level-cost strong{font-size:11px}
+    .signal-search-buttons{align-self:center;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+    .signal-search-buttons button{min-width:0;min-height:40px;padding:8px 6px;border:1px solid #bb75ff99;border-radius:9px;background:linear-gradient(120deg,#a84cff,#8a35d6);font-size:11px;box-shadow:none}
+    .signal-search-buttons button+button{background:linear-gradient(120deg,#8d42d7,#7134ae)}
+    .signal-prizes-details{margin-top:11px}
+    .signal-prizes-details summary{padding:11px 0 3px;font-size:11px}
+    .signal-odds-card{margin:8px 0 5px;padding:12px;border:1px solid #ffffff19;border-radius:11px;background:#0d1421}
+    .signal-odds-card>h3{margin:0 0 10px;color:#c5b6e9;font-size:11px;font-weight:800}
+    .signal-probability-list{display:grid;gap:7px;margin:0;padding:0;list-style:none}
+    .signal-probability-list li{display:flex;align-items:center;gap:8px;min-height:20px;color:#9daac0;font-size:10px}
+    .signal-probability-list li strong{color:#e5e9f2;font-size:10px;font-weight:650}
+    .signal-probability-list li>span:last-child{margin-left:auto;font-variant-numeric:tabular-nums}
+    .signal-rarity-dot{display:inline-block;width:8px;height:8px;flex:none;border-radius:50%;background:#a6afc0}
+    .signal-rarity-dot.rarity-comum{background:#9da8b9}
+    .signal-rarity-dot.rarity-incomum{background:#39d98a}
+    .signal-rarity-dot.rarity-raro{background:#55a5ff}
+    .signal-rarity-dot.rarity-epico{background:#b553f4}
+    .signal-rarity-dot.rarity-lendario{background:#ffbf36}
+    .signal-guarantees{display:grid;gap:5px;margin-top:10px;padding-top:9px;border-top:1px solid #ffffff12;color:#929db2;font-size:10px;line-height:1.45}
+    .signal-guarantees strong{color:#c6b5ec;font-size:10px}
+    .signal-prize-rarity{margin:11px 0 0;padding:10px;border:1px solid #ffffff12;border-radius:11px;background:#0d1421}
+    .signal-prize-rarity>header{display:flex;align-items:center;gap:7px}
+    .signal-prize-rarity>header h3{margin:0;color:#d9deeb;font-size:11px;font-weight:750}
+    .signal-prize-rarity>header small{margin-left:auto;color:#8591a7;font-size:9px}
+    .signal-prize-grid{grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:7px;margin-top:9px}
+    .signal-prize-card{gap:8px;padding:8px;border-color:#ffffff14;border-radius:9px;background:#141c2b}
+    .signal-prize-card .signal-reward-art{width:42px;height:38px;border-radius:8px;font-size:19px}
+    .signal-prize-info strong{font-size:10px}
+    .signal-prize-info small{font-size:9px}
+    .signal-prize-open{font-size:9px}
+    .signal-wallet{margin:8px 0;padding:9px 11px;border-radius:9px;font-size:11px}
+    .signal-feedback{font-size:11px}
+    .signal-return{font-size:11px}
+    @media(min-width:850px){
+      body{padding:24px}
+      .signal-topbar{top:12px}
+      .signal-store-nav{top:68px}
+      .signal-hero{margin:18px 0;padding:19px}
+      .signal-hero:before{width:52px;height:52px;font-size:25px}
+      .signal-hero h1{font-size:21px}
+      .signal-hero>p{font-size:12px}
+      .signal-monochrome-card{padding:14px 16px}
+      .signal-level-card{grid-template-columns:minmax(0,1fr) minmax(300px,.8fr);padding:22px}
+      .signal-level-card>p{font-size:12px}
+      .signal-featured-panel .signal-featured{grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+      .signal-prize-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+    }
+    @media(max-width:600px){
+      body{padding:8px 10px 18px}
+      .signal-topbar{top:4px}
+      .signal-store-nav{top:52px}
+      .signal-store-nav a{gap:4px;min-height:48px;padding:7px 2px;font-size:10px}
+      .signal-hero{margin:10px 0;padding:12px}
+      .signal-hero:before{width:36px;height:36px;font-size:18px}
+      .signal-hero h1{font-size:15px}
+      .signal-hero>p{font-size:10px}
+      .signal-section-title{margin:13px 0 7px}
+      .signal-monochrome-card{gap:9px;padding:10px}
+      .signal-monochrome-icon{width:33px;height:33px;font-size:18px}
+      .signal-monochrome-copy strong{font-size:11px}
+      .signal-monochrome-copy small{font-size:9px}
+      .signal-monochrome-unit{font-size:9px}
+      .signal-monochrome-unit strong{font-size:11px}
+      .signal-level-tab{font-size:11px}
+      .signal-level-card{grid-template-columns:1fr;gap:0;padding:12px}
+      .signal-level-card>header,.signal-level-card>p,.signal-level-card>.signal-prizes-details{grid-column:1}
+      .signal-level-card>p{margin:8px 0 3px}
+      .signal-level-cost{margin:7px 0}
+      .signal-search-buttons{grid-template-columns:repeat(2,minmax(0,1fr))}
+      .signal-prize-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+      .signal-wallet{font-size:10px}
+      .signal-results{grid-template-columns:repeat(2,minmax(0,1fr))}
+    }
+    @media(max-width:380px){.signal-prize-grid{grid-template-columns:1fr}}
   </style></head><body><main class="signal-page">
-    <nav class="signal-topbar"><a href="${profileLink}">← Painel local</a><span>${escapeHtml(data.groupName)} · ${escapeHtml(data.platform)}</span></nav>
-    <header class="signal-hero"><span class="signal-eyebrow">TRANSMISSÃO DE SINAIS</span><h1>Busca de Sinais</h1><p>Escolha um nível, faça uma busca x1 ou x10 e revele os prêmios disponíveis.</p>
-      <div class="signal-balance"><span>Carteira: <strong id="signalWalletBalance">${currency(data.account.balance)}</strong></span><span>Garantias independentes por nível</span></div>
-      <div class="signal-featured" aria-label="Prêmios em destaque">
-        <div class="signal-featured-group" data-signal-featured-group="recruta">
-          <button class="signal-featured-card" type="button" data-signal-reward="${featuredReset.id}">${rewardArt(featuredReset)}<span><strong>Resetar todos</strong><small>Épico · Destaque da Busca Recruta</small></span></button>
-        </div>
-        <div class="signal-featured-group" data-signal-featured-group="especializada" hidden>
-          <button class="signal-featured-card" type="button" data-signal-reward="${featuredBundle.id}">${rewardArt(featuredBundle)}<span><strong>Pacote Congelado Azul</strong><small>Épico · não comprável · duplicata: 250,00 SatCoins</small></span></button>
-        </div>
-        <div class="signal-featured-group" data-signal-featured-group="local" hidden>${localFeaturedMarkup}</div>
-      </div>
-    </header>
-    <header class="signal-section-title"><h2>Escolha sua busca</h2><p>O pagamento é descontado da carteira; o saldo do cofre não é utilizado.</p></header>
-    <div class="signal-wallet">Saldo disponível para esta busca: <strong id="signalAvailableBalance">${currency(data.account.balance)}</strong></div>
+    <nav class="signal-topbar"><a href="${profileLink}" aria-label="Voltar ao painel de membro">←</a><div class="signal-topbar-copy"><strong>Lojas &amp; Sinais</strong><small>Busca de Sinais · ${escapeHtml(data.groupName)}</small></div><button class="signal-refresh" type="button" aria-label="Atualizar página" onclick="location.reload()">↻</button></nav>
+    <div class="signal-walletbar" aria-label="Saldo da carteira"><span class="wallet">▣ Carteira <strong id="signalTopBalance"><span id="signalWalletBalance">${currency(data.account.balance)}</span></strong></span></div>
+    <nav class="signal-store-nav" aria-label="Navegação das lojas"><a href="/mercado-local?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">▦ Mercado</a><a href="/tarefas-economia?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">⌁ Loja &amp; tarefas</a><a href="/loja-cosmeticos?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">◉ Cosméticos</a><a class="active" href="/busca-sinais?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">✦ Sinais</a></nav>
+    <header class="signal-hero"><span class="signal-eyebrow">TRANSMISSÃO DE SINAIS</span><h1>Busca de Sinais</h1><p>Prêmios e vantagens disponíveis para o seu usuário. Escolha um tipo de busca para conferir os prêmios e começar.</p></header>
+    <section class="signal-monochrome-card" aria-label="Saldo de Monocromos">
+      <span class="signal-monochrome-icon" aria-hidden="true">✦</span>
+      <span class="signal-monochrome-copy">Monocromos: <strong id="signalMonochromes">${signalMonochromes}</strong><small>1 Monocromo = 1 Busca Especializada. Usados primeiro nas buscas x10.</small></span>
+      <span class="signal-monochrome-unit"><strong>${currency(economy.SIGNAL_SEARCH_LEVELS.especializada.price)}</strong>por busca</span>
+    </section>
+    <header class="signal-section-title"><h2>Escolha sua busca</h2><p>Alterne entre os prêmios configurados pela comunidade e as recompensas exclusivas.</p></header>
     <div class="signal-level-picker" role="tablist" aria-label="Nível da busca">
-      <button class="signal-level-tab" type="button" role="tab" aria-selected="true" data-signal-level-tab="recruta">Busca Recruta <span>${currency(economy.SIGNAL_SEARCH_LEVELS.recruta.price)}</span></button>
-      <button class="signal-level-tab" type="button" role="tab" aria-selected="false" data-signal-level-tab="especializada">Busca Especializada <span>${currency(economy.SIGNAL_SEARCH_LEVELS.especializada.price)}</span></button>
-      <button class="signal-level-tab" type="button" role="tab" aria-selected="false" data-signal-level-tab="local">Busca Local <span>${currency(localSignalSearch.price)}</span></button>
+      <button class="signal-level-tab" id="signalSpecializedTab" type="button" role="tab" aria-selected="true" aria-controls="signalEspecializadaCard" data-signal-level-tab="especializada">✦ Busca Especializada <span>Exclusiva · <span data-signal-cost="especializada:1">${currency(economy.SIGNAL_SEARCH_LEVELS.especializada.price * (1 - Math.min(signalMonochromes, 1)))}</span></span></button>
+      <button class="signal-level-tab" id="signalLocalTab" type="button" role="tab" aria-selected="false" aria-controls="signalLocalCard" data-signal-level-tab="local">▣ Busca Local <span>Prêmios da comunidade</span></button>
+    </div>
+    <div class="signal-featured-panels" aria-label="Prêmio em destaque">
+      <div class="signal-featured-panel" data-signal-featured-panel="especializada">${specializedFeaturedMarkup}</div>
+      <div class="signal-featured-panel" data-signal-featured-panel="local" hidden>${localFeaturedMarkup}</div>
     </div>
     ${allLevelCards}
     ${data.economyEnabled ? "" : `<p class="signal-feedback error">A economia está desativada neste grupo ou servidor; as buscas ficam indisponíveis.</p>`}
@@ -3401,6 +5009,25 @@ function renderSignalSearch(data) {
     .signal-card-back-mark{color:#bbf2ff;font-size:64px;text-shadow:0 0 35px #6edaff}
     .signal-card-back-label{text-align:center;color:#bdeafa;font-size:20px;font-weight:900;letter-spacing:.28em;line-height:1.5}
     .signal-card-back-code{position:absolute;bottom:25px;color:#7199ae;font-size:10px;letter-spacing:.2em}
+    .signal-card-back.has-character-data{align-items:stretch;justify-content:flex-start;gap:0;padding:16px 14px 13px}
+    .signal-card-back-default{display:flex;width:100%;height:100%;flex-direction:column;align-items:center;justify-content:center;gap:24px}
+    .signal-card-back-default[hidden]{display:none!important}
+    .signal-character-back-data{position:relative;z-index:1;display:flex;height:100%;flex-direction:column;gap:7px}
+    .signal-character-back-data[hidden]{display:none!important}
+    .signal-character-data-heading{color:#d8b8ff;font-size:8px;font-weight:900;letter-spacing:.16em}
+    .signal-character-data-name{color:#fff;font-size:clamp(11px,3.8vw,15px);line-height:1.15;overflow-wrap:anywhere}
+    .signal-character-data-base{margin-top:-4px;color:#aebbd0;font-size:8px}
+    .signal-character-data-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+    .signal-character-data-stats span{display:flex;justify-content:space-between;gap:5px;padding:5px 7px;border:1px solid #ffffff1a;border-radius:7px;background:#ffffff09;color:#b9c9dc;font-size:8px}
+    .signal-character-data-stats b{color:#fff;font-size:9px}
+    .signal-character-data-properties{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+    .signal-character-data-properties div{min-width:0}
+    .signal-character-data-properties small,.signal-character-data-moves small{display:block;color:#9eb2c7;font-size:7px;font-weight:900;letter-spacing:.12em}
+    .signal-character-data-properties span{display:block;margin-top:3px;color:#edf4ff;font-size:8px;line-height:1.3;overflow-wrap:anywhere}
+    .signal-character-data-moves{min-height:0}
+    .signal-character-data-moves ul{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 8px;max-height:62px;margin:4px 0 0;padding:0;overflow:auto;list-style:none}
+    .signal-character-data-moves li{color:#f4eaff;font-size:8px;line-height:1.25;overflow-wrap:anywhere}
+    .signal-character-back-hint{margin-top:auto;color:#bc9fe7;font-size:7px;font-weight:850;letter-spacing:.13em;text-align:center}
     .signal-card-front{padding:17px 17px 14px;transform:rotateY(0deg)}
     .signal-card-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
     .signal-card-rarity{color:#91def5;font-size:9px;font-weight:900;letter-spacing:.17em}
@@ -3411,6 +5038,7 @@ function renderSignalSearch(data) {
     .signal-card-art-orbit{position:absolute;width:118px;height:118px;border:1px solid #a3eaff8a;border-radius:50%;box-shadow:0 0 30px #51c9f955,inset 0 0 25px #58c8ec22}
     .signal-card-art-core{position:relative;z-index:1;display:grid;width:76px;height:76px;place-items:center;border:1px solid #d5f7ffbb;border-radius:24px;background:radial-gradient(circle at 35% 30%,#e0fbff,#60c4e7 38%,#24537b 100%);color:#fff;font-size:37px;box-shadow:0 0 35px #70dcffbb,inset 0 0 18px #e6fbff88}
     .signal-card-art-glint{position:absolute;top:17%;right:19%;color:#e6fcff;font-size:26px;text-shadow:0 0 14px #9eeaff}
+    .signal-card-art.has-character:before,.signal-card-art.has-character:after,.signal-card-art.has-character .signal-card-art-orbit,.signal-card-art.has-character .signal-card-art-core,.signal-card-art.has-character .signal-card-art-glint{display:none}
     .signal-card-copy{display:grid;gap:5px}
     .signal-card-type,.signal-card-index{color:#91a9be;font-size:8px;font-weight:800;letter-spacing:.14em}
     .signal-card-copy strong{font-size:17px;line-height:1.15}
@@ -3436,6 +5064,11 @@ function renderSignalSearch(data) {
     @keyframes card-unseal{0%{opacity:0;transform:rotateY(180deg) rotateX(14deg) scale(.68) translateY(22px)}65%{opacity:1;transform:rotateY(-12deg) rotateX(-4deg) scale(1.04)}100%{opacity:1;transform:rotateY(0) rotateX(0) scale(1)}}
     @keyframes card-float{to{translate:0 -7px}}
     .signal-dialog[open] .signal-card-camera{animation:camera-sweep 4.8s ease-in-out 1.1s infinite alternate}
+    .signal-dialog[open] .signal-card.is-character-back,.signal-dialog[open] .signal-card.is-character-front{opacity:1;animation:card-float 3.4s ease-in-out infinite alternate;transition:transform .65s cubic-bezier(.2,.8,.2,1)}
+    .signal-dialog[open] .signal-card.is-character-back{transform:rotateY(180deg)}
+    .signal-dialog[open] .signal-card.is-character-front{transform:rotateY(0deg)}
+    .signal-card[data-can-flip="true"]{cursor:pointer;pointer-events:auto;touch-action:manipulation}
+    .signal-card[data-can-flip="true"]:focus-visible .signal-card-front{outline:2px solid #dfc5ff;outline-offset:3px}
     @media(max-width:600px){.signal-presentation-wrap{min-height:310px}.signal-card{width:min(245px,75vw);height:320px}}
     .signal-reveal-stage{position:relative;display:grid;min-height:390px;place-items:center;overflow:hidden;border:1px solid #73c9ec44;border-radius:20px;background:radial-gradient(ellipse at center,#1d3853aa,transparent 58%),linear-gradient(145deg,#101d30,#0c1220 60%,#151326);perspective:1200px}
     .signal-reveal-stage:before,.signal-reveal-stage:after{position:absolute;content:"";border:1px solid #8ce2f020;border-radius:50%;aspect-ratio:1}
@@ -3505,8 +5138,19 @@ function renderSignalSearch(data) {
     <div class="signal-dialog-inner"><header class="signal-dialog-top"><small id="signalDialogTitle">PRÉVIA DO PRÊMIO</small><button id="signalDialogClose" class="signal-dialog-close" type="button" aria-label="Fechar">×</button></header>
       <div id="signalRevealStage" class="signal-reveal-stage"><div class="signal-grid" aria-hidden="true"></div><div class="signal-orb" aria-hidden="true"></div><div class="signal-beam" aria-hidden="true"></div>
         <div class="signal-card-scene"><div id="signalCardCamera" class="signal-card-camera"><article id="signal3dCard" class="signal-card">
-        <div class="signal-card-face signal-card-back" aria-hidden="true"><span class="signal-card-back-mark">✦</span><span class="signal-card-back-label">SIGNAL<br>SEARCH</span><span class="signal-card-back-code">SS · 01</span></div>
-        <div class="signal-card-face signal-card-front"><div class="signal-card-top"><span id="signalCardRarity" class="signal-card-rarity"></span><span id="signalCardStars" class="signal-card-stars" aria-label="raridade">✦ ✦ ✦</span></div><div id="signalCardArt" class="signal-card-art" aria-hidden="true"><span class="signal-card-art-orbit"></span><span class="signal-card-art-core" id="signalCardIcon">✦</span><span class="signal-card-art-glint">✧</span></div><div class="signal-card-copy"><span id="signalCardType" class="signal-card-type">PRÉVIA DO PRÊMIO</span><strong id="signalCardName"></strong><small id="signalCardDetails"></small></div><span class="signal-card-index">SIGNAL ARCHIVE · 001</span></div>
+        <div id="signalCardBack" class="signal-card-face signal-card-back" aria-hidden="true">
+          <div id="signalCharacterBackData" class="signal-character-back-data" hidden>
+            <span class="signal-character-data-heading">FICHA DO PERSONAGEM</span>
+            <strong id="signalCharacterBackName" class="signal-character-data-name"></strong>
+            <small id="signalCharacterBackBase" class="signal-character-data-base"></small>
+            <div class="signal-character-data-stats"><span>HP <b id="signalCharacterBackHp"></b></span><span>MANA <b id="signalCharacterBackMana"></b></span><span>STAMINA <b id="signalCharacterBackStamina"></b></span><span>AGILIDADE <b id="signalCharacterBackAgility"></b></span></div>
+            <div class="signal-character-data-properties"><div><small>FRAQUEZAS</small><span id="signalCharacterBackWeaknesses"></span></div><div><small>AFINIDADES</small><span id="signalCharacterBackAffinities"></span></div></div>
+            <div class="signal-character-data-moves"><small>GOLPES</small><ul id="signalCharacterBackMoves"></ul></div>
+            <span class="signal-character-back-hint">CLIQUE NA CARTA PARA VOLTAR</span>
+          </div>
+          <div id="signalCardDefaultBack" class="signal-card-back-default"><span class="signal-card-back-mark">✦</span><span class="signal-card-back-label">SIGNAL<br>SEARCH</span><span class="signal-card-back-code">SS · 01</span></div>
+        </div>
+        <div class="signal-card-face signal-card-front" aria-hidden="false"><div class="signal-card-top"><span id="signalCardRarity" class="signal-card-rarity"></span><span id="signalCardStars" class="signal-card-stars" aria-label="raridade">✦ ✦ ✦</span></div><div id="signalCardArt" class="signal-card-art" aria-hidden="true"><img id="signalCardCharacterImage" class="signal-card-art-character" alt="" hidden><span class="signal-card-art-orbit"></span><span class="signal-card-art-core" id="signalCardIcon">✦</span><span class="signal-card-art-glint">✧</span></div><div class="signal-card-copy"><span id="signalCardType" class="signal-card-type">PRÉVIA DO PRÊMIO</span><strong id="signalCardName"></strong><small id="signalCardDetails"></small></div><span id="signalCardIndex" class="signal-card-index">SIGNAL ARCHIVE · 001</span></div>
       </article></div></div><div id="signalTenResults" class="signal-ten-results" role="list" aria-label="Dez recompensas da busca" hidden></div></div>
       <footer class="signal-modal-footer"><button id="signalModalNext" class="signal-modal-next" type="button" hidden>Próximo especial</button></footer>
     </div>
@@ -3516,16 +5160,29 @@ function renderSignalSearch(data) {
   </dialog>
   <audio id="normalSignalAudio" preload="none" src="/sinal.mp3"></audio><audio id="epicSignalAudio" preload="none" src="/sinal2.mp3"></audio>
   <script>
-    const localContext=${JSON.stringify(context)};
+    const localContext=${scriptContext};
     const dialog=document.getElementById("signalSearchDialog"),nextButton=document.getElementById("signalModalNext"),stage=document.getElementById("signalRevealStage"),tenResults=document.getElementById("signalTenResults");
     const errorDialog=document.getElementById("signalErrorDialog");
     let activeSignalAudio=null;
     const signalRarity=${JSON.stringify(rarityLabels)};
     const wait=duration=>new Promise(resolve=>window.setTimeout(resolve,duration));
+    const formatSignalMoney=amount=>(Number(amount)/100).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g," ")+"💷";
+    function updateSignalCosts(){
+      const monochromes=Number(document.getElementById("signalMonochromes").textContent)||0;
+      document.querySelectorAll("[data-signal-cost]").forEach(node=>{
+        const [level,rawQuantity]=node.dataset.signalCost.split(":");
+        const quantity=Number(rawQuantity),price=Number(localContext.levels[level])||0;
+        const covered=level==="especializada"?Math.min(monochromes,quantity):0;
+        node.textContent=formatSignalMoney(price*(quantity-covered));
+      });
+    }
     async function submitSignalSearch(level,quantity){
       const response=await fetch("/api/account/local/signal-search",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({platform:localContext.platform,groupId:localContext.groupId,level,quantity})});
       const result=await response.json();
       if(!response.ok)throw new Error(result.error||"Não foi possível fazer esta busca.");
+      if(result.monochromes!==undefined)document.getElementById("signalMonochromes").textContent=String(result.monochromes);
+      updateSignalCosts();
+      if(result.balance!==undefined)document.getElementById("signalWalletBalance").textContent=result.balance;
       return result;
     }
     function showSignalError(message){
@@ -3538,7 +5195,46 @@ function renderSignalSearch(data) {
       const card=document.getElementById("signal3dCard");
       const camera=document.getElementById("signalCardCamera");
       const front=card.querySelector(".signal-card-front");
+      const back=card.querySelector(".signal-card-back");
+      const backData=document.getElementById("signalCharacterBackData");
+      const defaultBack=document.getElementById("signalCardDefaultBack");
       const art=document.getElementById("signalCardArt");
+      const characterData=reward.type==="character"?reward.characterData:null;
+      const canFlip=Boolean(characterData);
+      card.classList.remove("is-character-back","is-character-front");
+      card.dataset.canFlip=String(canFlip);
+      card.dataset.frontTitle=preview?"PRÉVIA DO PRÊMIO":"SINAL RECEBIDO";
+      card.dataset.characterName=reward.name;
+      back.classList.toggle("has-character-data",canFlip);
+      backData.hidden=!canFlip;
+      defaultBack.hidden=canFlip;
+      front.setAttribute("aria-hidden","false");
+      back.setAttribute("aria-hidden","true");
+      document.getElementById("signalCardIndex").textContent=canFlip?"CLIQUE NA CARTA PARA VER OS DADOS":"SIGNAL ARCHIVE · 001";
+      if(canFlip){
+        document.getElementById("signalCharacterBackName").textContent=reward.name;
+        document.getElementById("signalCharacterBackBase").textContent="NÍVEL 1 · BASE: "+(characterData.base||"Sem base");
+        document.getElementById("signalCharacterBackHp").textContent=String(characterData.hp);
+        document.getElementById("signalCharacterBackMana").textContent=String(characterData.mana);
+        document.getElementById("signalCharacterBackStamina").textContent=String(characterData.stamina);
+        document.getElementById("signalCharacterBackAgility").textContent=String(characterData.agility);
+        document.getElementById("signalCharacterBackWeaknesses").textContent=characterData.weaknesses.join(" · ")||"Nenhuma";
+        document.getElementById("signalCharacterBackAffinities").textContent=characterData.affinities.join(" · ")||"Nenhuma";
+        document.getElementById("signalCharacterBackMoves").replaceChildren(...characterData.moves.map(move=>{
+          const entry=document.createElement("li");
+          entry.textContent=move.name+" · NV "+move.level;
+          return entry;
+        }));
+        card.setAttribute("role","button");
+        card.setAttribute("tabindex","0");
+        card.setAttribute("aria-label","Carta de "+reward.name+". Clique para ver os dados do personagem.");
+        card.setAttribute("aria-pressed","false");
+      }else{
+        card.removeAttribute("role");
+        card.removeAttribute("tabindex");
+        card.removeAttribute("aria-label");
+        card.removeAttribute("aria-pressed");
+      }
       document.getElementById("signalDialogTitle").textContent=preview?"PRÉVIA DO PRÊMIO":"SINAL RECEBIDO";
       document.getElementById("signalCardType").textContent=preview?"PRÉVIA DO PRÊMIO":"RECOMPENSA DA BUSCA";
       const isHighRarity=rarity==="epico"||rarity==="lendario";
@@ -3551,7 +5247,18 @@ function renderSignalSearch(data) {
       document.getElementById("signalCardName").textContent=reward.name;
       document.getElementById("signalCardDetails").textContent=details||reward.details||"Prêmio da Busca de Sinais";
       const icon=document.getElementById("signalCardIcon");
-      icon.textContent=reward.type==="bundle"?"❄":reward.type==="background"?"▧":reward.type==="outline"?"◫":reward.type==="money"?"💷":reward.type==="market"?"📦":"↻";
+      const characterImage=document.getElementById("signalCardCharacterImage");
+      characterImage.hidden=reward.type!=="character";
+      icon.hidden=reward.type==="character";
+      art.classList.toggle("has-character",reward.type==="character");
+      icon.textContent=reward.type==="bundle"?"❄":reward.type==="background"?"▧":reward.type==="outline"?"◫":reward.type==="money"?"💷":reward.type==="market"?"📦":reward.itemKey==="monocromo"?"🎟️":"↻";
+      if(reward.type==="character"){
+        characterImage.src=reward.imageUrl;
+        characterImage.onerror=()=>{characterImage.hidden=true;icon.hidden=false;art.classList.remove("has-character");icon.textContent="🧙"};
+      }else{
+        characterImage.removeAttribute("src");
+        characterImage.onerror=null;
+      }
       document.getElementById("signalCardStars").textContent=isHighRarity?"✦ ✦ ✦ ✦ ✦":"✦ ✦ ✦";
       if(reward.type==="background"){
         card.classList.toggle("rainbow-background",Boolean(reward.rainbow));
@@ -3582,6 +5289,26 @@ function renderSignalSearch(data) {
       nextButton.hidden=true;
       if(!dialog.open)dialog.showModal();
     }
+    function flipCharacterCard(){
+      const card=document.getElementById("signal3dCard");
+      if(card.dataset.canFlip!=="true")return;
+      const showBack=!card.classList.contains("is-character-back");
+      card.classList.toggle("is-character-back",showBack);
+      card.classList.toggle("is-character-front",!showBack);
+      card.setAttribute("aria-pressed",String(showBack));
+      card.querySelector(".signal-card-front").setAttribute("aria-hidden",String(showBack));
+      card.querySelector(".signal-card-back").setAttribute("aria-hidden",String(!showBack));
+      document.getElementById("signalDialogTitle").textContent=showBack?"DADOS DO PERSONAGEM":card.dataset.frontTitle;
+      card.setAttribute("aria-label",showBack
+        ?"Ficha de "+card.dataset.characterName+". Clique para voltar à carta."
+        :"Carta de "+card.dataset.characterName+". Clique para ver os dados do personagem.");
+    }
+    document.getElementById("signal3dCard").addEventListener("click",flipCharacterCard);
+    document.getElementById("signal3dCard").addEventListener("keydown",event=>{
+      if(event.key!=="Enter"&&event.key!==" ")return;
+      event.preventDefault();
+      flipCharacterCard();
+    });
     document.getElementById("signalDialogClose").addEventListener("click",()=>dialog.close());
     dialog.addEventListener("close",()=>{
       const audio=activeSignalAudio;
@@ -3597,7 +5324,7 @@ function renderSignalSearch(data) {
     document.querySelectorAll("[data-signal-level-tab]").forEach(button=>button.addEventListener("click",()=>{
       document.querySelectorAll("[data-signal-level-tab]").forEach(tab=>tab.setAttribute("aria-selected",String(tab===button)));
       document.querySelectorAll("[data-signal-level-card]").forEach(card=>card.hidden=card.dataset.signalLevelCard!==button.dataset.signalLevelTab);
-      document.querySelectorAll("[data-signal-featured-group]").forEach(group=>group.hidden=group.dataset.signalFeaturedGroup!==button.dataset.signalLevelTab);
+      document.querySelectorAll("[data-signal-featured-panel]").forEach(panel=>panel.hidden=panel.dataset.signalFeaturedPanel!==button.dataset.signalLevelTab);
     }));
     async function playSignalAudio(type){
       const audio=document.getElementById(type==="epic"?"epicSignalAudio":"normalSignalAudio");
@@ -3612,7 +5339,9 @@ function renderSignalSearch(data) {
       }
     }
     function rewardIdentity(reward){
-      return reward.type==="market"
+      return reward.type==="character"
+        ? "character:"+reward.characterId
+        : reward.type==="market"
         ? "market:"+reward.itemId
         : reward.type==="bundle"
         ? "bundle:"+reward.bundleKey
@@ -3628,6 +5357,7 @@ function renderSignalSearch(data) {
       tenResults.replaceChildren();
       nextButton.hidden=true;
       const card=document.getElementById("signal3dCard"),camera=document.getElementById("signalCardCamera");
+      card.classList.remove("is-character-back","is-character-front");
       card.className="signal-card";
       card.style.animation="none";camera.style.animation="none";void card.offsetWidth;
       card.style.animation="";camera.style.animation="";
@@ -3639,9 +5369,11 @@ function renderSignalSearch(data) {
       if(!dialog.open)dialog.showModal();
     }
     function showRewardCard(reward,details){
-      const cardReward=reward.type==="cosmetic"
-        ? localContext.rewards[reward.cosmeticType+"-"+reward.cosmeticKey]
-        : null;
+      const cardReward=reward.type==="character"
+        ? localContext.rewards["character-"+reward.characterId]
+        : reward.type==="cosmetic"
+          ? localContext.rewards[reward.cosmeticType+"-"+reward.cosmeticKey]
+          : null;
       const displayReward=cardReward?{...cardReward,...reward,type:cardReward.type}:reward;
       setCardReward(displayReward,details,reward.rarity,false);
     }
@@ -3679,11 +5411,19 @@ function renderSignalSearch(data) {
         const art=document.createElement("span");
         art.className="signal-mini-art";
         art.setAttribute("aria-hidden","true");
-        art.textContent=reward.type==="bundle"?"❄":reward.type==="money"?"💷":reward.type==="market"?"📦":reward.type==="reset"?"↻":reward.cosmeticType==="outline"?"◫":"▧";
+        if(reward.type==="character"){
+          const image=document.createElement("img");
+          image.src=reward.imageUrl;
+          image.alt="";
+          image.loading="lazy";
+          art.append(image);
+        }else{
+          art.textContent=reward.type==="bundle"?"❄":reward.type==="money"?"💷":reward.type==="market"?"📦":reward.type==="reset"?"↻":reward.cosmeticType==="outline"?"◫":"▧";
+        }
         const name=document.createElement("strong");
         name.textContent=reward.name;
         const detail=document.createElement("small");
-        detail.textContent=reward.type==="money"?(reward.duplicateBundle?"Pacote repetido · "+reward.amountFormatted:reward.amountFormatted):reward.converted?"Convertido em SatCoins":reward.type==="market"?"Pedido local criado":reward.type==="reset"?"Prêmio do bot aplicado":reward.type==="bundle"?"Pacote adicionado":"Cosmético adicionado";
+        detail.textContent=reward.ascensionGranted?"Duplicado · +1 ponto de Ascensão":reward.type==="character"?"Personagem RPG recebido":reward.type==="money"?(reward.duplicateBundle?"Pacote repetido · "+reward.amountFormatted:reward.amountFormatted):reward.converted?"Convertido em SatCoins":reward.type==="market"?"Pedido local criado":reward.type==="reset"?"Prêmio do bot aplicado":reward.type==="bundle"?"Pacote adicionado":"Cosmético adicionado";
         card.append(rarity,art,name,detail);
         return card;
       }));
@@ -3697,8 +5437,14 @@ function renderSignalSearch(data) {
     }
     document.querySelectorAll("[data-signal-level]").forEach(button=>button.addEventListener("click",async()=>{
       const level=button.dataset.signalLevel,quantity=Number(button.dataset.signalQuantity),price=localContext.levels[level];
-      const levelName=level==="local"?"Local":level==="recruta"?"Recruta":"Especializada";
-      if(!window.confirm("Fazer "+(quantity===10?"dez buscas":"uma busca")+" "+levelName+" por "+((price*quantity)/100).toFixed(2)+" SatCoins? O pagamento sai da carteira, não do cofre."))return;
+      const levelName=level==="local"?"Local":"Especializada";
+      const availableMonochromes=Number(document.getElementById("signalMonochromes").textContent)||0;
+      const monochromesUsed=level==="especializada"?Math.min(availableMonochromes,quantity):0;
+      const satCoinsCost=price*(quantity-monochromesUsed);
+      const paymentSummary=monochromesUsed
+        ? "🎟️ "+monochromesUsed+" · 💷 "+(satCoinsCost/100).toFixed(2)
+        : "pagar "+(satCoinsCost/100).toFixed(2)+" SatCoins";
+      if(!await showStyledConfirm("Fazer "+(quantity===10?"dez buscas":"uma busca")+" "+levelName+", "+paymentSummary+"? O pagamento sai da carteira, não do cofre."))return;
       const buttons=[...document.querySelectorAll("[data-signal-level]")];
       buttons.forEach(item=>item.disabled=true);
       const feedback=document.getElementById("signalSearchFeedback");
@@ -3706,7 +5452,6 @@ function renderSignalSearch(data) {
       try{
         const result=await submitSignalSearch(level,quantity);
         document.getElementById("signalWalletBalance").textContent=result.balance;
-        document.getElementById("signalAvailableBalance").textContent=result.balance;
         const uniqueSpecials=new Map();
         if(quantity===10){
           result.rewards.filter(reward=>(reward.rarity==="epico"||reward.rarity==="lendario")&&reward.isNew).forEach(reward=>{
@@ -3723,7 +5468,7 @@ function renderSignalSearch(data) {
         if(!dialog.open)return;
         if(quantity===1){
           const reward=result.rewards[0];
-          const details=reward.type==="money"?(reward.duplicateBundle?"Pacote repetido · "+reward.amountFormatted:reward.amountFormatted):reward.converted?"Convertido em SatCoins":reward.type==="market"?"Pedido criado para entrega pelos administradores":reward.type==="reset"?"Prêmio do Bot aplicado à sua conta":reward.type==="bundle"?"Adicionado à coleção: "+reward.contentsLabel:"Adicionado à sua coleção";
+          const details=reward.ascensionGranted?"Personagem repetido · +1 ponto de Ascensão":reward.type==="character"?"Personagem RPG adicionado ao seu save":reward.type==="money"?(reward.duplicateBundle?"Pacote repetido · "+reward.amountFormatted:reward.amountFormatted):reward.converted?"Convertido em SatCoins":reward.type==="market"?"Pedido criado para entrega pelos administradores":reward.type==="reset"?"Prêmio do Bot aplicado à sua conta":reward.type==="bundle"?"Adicionado à coleção: "+reward.contentsLabel:"Adicionado à sua coleção";
           showRewardCard(reward,details);
         }else{
           for(let index=0;index<specials.length;index++){
@@ -3733,7 +5478,7 @@ function renderSignalSearch(data) {
               await wait(420);
             }
             const reward=specials[index];
-            const details=reward.duplicateBundle?"Pacote repetido · "+reward.amountFormatted:reward.converted?"Convertido em SatCoins":reward.type==="market"?"Pedido criado para entrega pelos administradores":reward.type==="reset"?"Prêmio do Bot aplicado à sua conta":reward.type==="bundle"?"Adicionado à coleção: "+reward.contentsLabel:"Adicionado à sua coleção";
+            const details=reward.ascensionGranted?"Personagem repetido · +1 ponto de Ascensão":reward.type==="character"?"Personagem RPG adicionado ao seu save":reward.duplicateBundle?"Pacote repetido · "+reward.amountFormatted:reward.converted?"Convertido em SatCoins":reward.type==="market"?"Pedido criado para entrega pelos administradores":reward.type==="reset"?"Prêmio do Bot aplicado à sua conta":reward.type==="bundle"?"Adicionado à coleção: "+reward.contentsLabel:"Adicionado à sua coleção";
             showRewardCard(reward,details);
             presentedSpecials.add(rewardIdentity(reward));
             if(specials.length>1){
@@ -3760,7 +5505,8 @@ function renderSignalSearch(data) {
           progress="Busca concluída. Épico garantido em até "+state.pullsUntilEpic+" busca(s).";
           if(state.pullsUntilWorkReset!==null)progress+=" Reset de trabalho em até "+state.pullsUntilWorkReset+" busca(s).";
         }
-        feedback.textContent=progress+audioNotice;
+        const paymentNotice=" · 💷 "+result.price+(result.monochromesUsed?" · 🎟️ x"+result.monochromesUsed:"");
+        feedback.textContent=progress+paymentNotice+audioNotice;
         if(audioNotice)feedback.classList.add("error");
       }catch(error){feedback.textContent="";feedback.classList.remove("error");showSignalError(error.message||"Não foi possível fazer esta busca.")}
       finally{buttons.forEach(item=>item.disabled=false)}
@@ -3781,6 +5527,22 @@ function renderCosmeticsStore(data) {
   const ownedOutlines = data.cosmetics.ownedOutlines || [];
   const ownedCircles = data.cosmetics.ownedCircles || [];
   const ownedEffects = data.cosmetics.ownedEffects || [];
+  const currentBackground = backgrounds[data.cosmetics.background];
+  const currentOutline = economy.PROFILE_OUTLINES[data.cosmetics.outline];
+  const currentCircle = economy.PROFILE_CIRCLES[data.cosmetics.circle];
+  const currentEffect = economy.PROFILE_EFFECTS[data.cosmetics.effect];
+  const liveBackgroundStyle = currentBackground
+    ? `linear-gradient(145deg,${currentBackground.stops[0]},${currentBackground.stops[1]} 55%,${currentBackground.stops[2]})`
+    : "linear-gradient(145deg,#17364a,#18324a 55%,#31234d)";
+  const liveProfileCard = `<section class="live-profile-card" id="liveProfileCard" style="background:${liveBackgroundStyle};--live-outline:${currentOutline?.color || "#58d6a3"}">
+      <div class="live-profile-heading"><span class="live-profile-avatar" id="liveProfileAvatar" aria-hidden="true">U</span><div><small>Cosméticos aplicados</small><strong>${escapeHtml(data.userName)}</strong><p>${escapeHtml(data.groupName)}</p></div></div>
+      <div class="live-profile-items">
+        <span id="liveBackgroundLabel">Fundo: ${escapeHtml(currentBackground?.label || "Original")}</span>
+        <span id="liveOutlineLabel">Borda: ${escapeHtml(currentOutline?.label || "Padrão")}</span>
+        <span id="liveCircleLabel">Círculo: ${escapeHtml(currentCircle?.label || "Nenhum")}</span>
+        <span id="liveEffectLabel">Efeito: ${escapeHtml(currentEffect?.label || "Nenhum")}</span>
+      </div>
+    </section>`;
   const groups = new Map();
   for (const [key, background] of Object.entries(backgrounds)) {
     if (!groups.has(background.rarity)) groups.set(background.rarity, []);
@@ -3794,7 +5556,7 @@ function renderCosmeticsStore(data) {
         const active = data.cosmetics.background === background.key;
         return `<article class="color-card${active ? " active" : ""}" data-color-card="${escapeHtml(background.key)}">
           <div class="color-swatch${background.rainbow ? " rainbow-background" : ""}" aria-hidden="true" style="${background.rainbow ? "background-image:linear-gradient(110deg,#ff1744,#ff9100,#ffea00,#00e676,#00b0ff,#651fff,#ff1744);background-size:300% 300%" : `background:linear-gradient(145deg,${background.stops[0]},${background.stops[1]} 55%,${background.stops[2]})`}"></div>
-          <div class="color-card-info"><div><h3>${escapeHtml(background.label)}</h3><p>ID ${background.id} · ${active ? "Em uso" : owned ? "Comprado" : `Preço: ${economy.formatMoney(economy.getProfileBackgroundPrice(background.key))}`}</p></div><button class="color-action" type="button" data-preview-color="${escapeHtml(background.key)}">Mostrar prévia</button></div>
+          <div class="color-card-info"><div><h3>${escapeHtml(background.label)}</h3><p>${active ? "Em uso" : owned ? "Comprado" : `Raro · ${economy.formatMoney(economy.getProfileBackgroundPrice(background.key))}`}</p></div><button class="color-action" type="button" data-preview-color="${escapeHtml(background.key)}" ${active ? "disabled" : ""}>${active ? "Em uso" : owned ? "Equipar" : "Comprar"}</button></div>
         </article>`;
       }).join("")}</div>
     </section>`).join("");
@@ -3817,7 +5579,7 @@ function renderCosmeticsStore(data) {
           : "";
         return `<article class="color-card${active ? " active" : ""}" data-outline-card="${escapeHtml(outline.key)}">
           <div class="color-swatch outline-swatch${outline.frozen ? " frozen-outline-swatch" : ""}" aria-hidden="true" style="height:86px;padding:16px;background:#111827;--frost-color:${outline.color}"><div class="outline-sample${outline.rainbow ? " rainbow-outline-sample" : ""}" style="height:54px;border:${outline.rainbow ? "6px solid transparent" : "4px solid " + outline.color};border-radius:14px${outline.rainbow ? ";background:linear-gradient(#111827,#111827) padding-box,linear-gradient(90deg,#ff1744,#ff9100,#ffea00,#00e676,#00b0ff,#651fff,#ff1744) border-box;background-size:100% 100%,300% 100%" : ""}"></div>${frostMarks}</div>
-          <div class="color-card-info"><div><h3>${escapeHtml(outline.label)}</h3><p>${active ? "Em uso" : owned ? "Comprado" : `ID ${outline.id} · ${escapeHtml(rarityLabels[outline.rarity] || outline.rarity)} · ${economy.formatMoney(price)}`}</p></div><button class="color-action" type="button" data-preview-outline="${escapeHtml(outline.key)}">Mostrar prévia</button></div>
+          <div class="color-card-info"><div><h3>${escapeHtml(outline.label)}</h3><p>${active ? "Em uso" : owned ? "Comprado" : `${escapeHtml(rarityLabels[outline.rarity] || outline.rarity)} · ${economy.formatMoney(price)}`}</p></div><button class="color-action" type="button" data-preview-outline="${escapeHtml(outline.key)}" ${active ? "disabled" : ""}>${active ? "Em uso" : owned ? "Equipar" : "Comprar"}</button></div>
         </article>`;
       }).join("")}</div>
     </section>`).join("");
@@ -3839,7 +5601,7 @@ function renderCosmeticsStore(data) {
           : "";
         return `<article class="color-card${active ? " active" : ""}" data-circle-card="${escapeHtml(circle.key)}">
           <div class="color-swatch circle-swatch${circle.frozen ? " frozen-circle-swatch" : ""}" aria-hidden="true" style="height:86px;padding:12px;background:#111827;display:grid;place-items:center;position:relative;--frost-color:${circle.color}"><div class="circle-sample${circle.rainbow ? " rainbow-outline-sample" : ""}${circle.saturn ? " saturn-circle-sample" : ""}" style="width:58px;height:58px;border:${circle.rainbow ? "5px solid transparent" : "4px solid " + circle.color};border-radius:50%${circle.rainbow ? ";background:linear-gradient(#111827,#111827) padding-box,linear-gradient(90deg,#ff1744,#ff9100,#ffea00,#00e676,#00b0ff,#651fff,#ff1744) border-box;background-size:100% 100%,300% 100%" : ""}"></div>${frostMarks}</div>
-          <div class="color-card-info"><div><h3>${escapeHtml(circle.label)}</h3><p>${active ? "Em uso" : owned ? "Comprado" : `ID ${circle.id} · ${escapeHtml(rarityLabels[circle.rarity] || circle.rarity)} · ${economy.formatMoney(price)}`}</p></div><button class="color-action" type="button" data-preview-circle="${escapeHtml(circle.key)}">Mostrar prévia</button></div>
+          <div class="color-card-info"><div><h3>${escapeHtml(circle.label)}</h3><p>${active ? "Em uso" : owned ? "Comprado" : `${escapeHtml(rarityLabels[circle.rarity] || circle.rarity)} · ${economy.formatMoney(price)}`}</p></div><button class="color-action" type="button" data-preview-circle="${escapeHtml(circle.key)}" ${active ? "disabled" : ""}>${active ? "Em uso" : owned ? "Equipar" : "Comprar"}</button></div>
         </article>`;
       }).join("")}</div>
     </section>`).join("");
@@ -3857,7 +5619,7 @@ function renderCosmeticsStore(data) {
         const price = economy.getProfileEffectPrice(effect.key);
         return `<article class="color-card${active ? " active" : ""}" data-effect-card="${escapeHtml(effect.key)}">
           <div class="color-swatch" aria-hidden="true" style="height:86px;display:grid;place-items:center;background:radial-gradient(circle,#253c55,#101722)"><span style="font-size:38px;color:#d9f4ff">❄</span></div>
-          <div class="color-card-info"><div><h3>${escapeHtml(effect.label)}</h3><p>${active ? "Em uso" : owned ? "Comprado" : `ID ${effect.id} · ${escapeHtml(rarityLabels[effect.rarity] || effect.rarity)} · ${economy.formatMoney(price)}`}</p></div><button class="color-action" type="button" data-preview-effect="${escapeHtml(effect.key)}">Mostrar prévia</button></div>
+          <div class="color-card-info"><div><h3>${escapeHtml(effect.label)}</h3><p>${active ? "Em uso" : owned ? "Comprado" : `${escapeHtml(rarityLabels[effect.rarity] || effect.rarity)} · ${economy.formatMoney(price)}`}</p></div><button class="color-action" type="button" data-preview-effect="${escapeHtml(effect.key)}" ${active ? "disabled" : ""}>${active ? "Em uso" : owned ? "Equipar" : "Comprar"}</button></div>
         </article>`;
       }).join("")}</div>
     </section>`).join("");
@@ -3929,11 +5691,45 @@ function renderCosmeticsStore(data) {
     .profile-frozen-preview{background-image:url("${profileSnowPattern(0.14)}")!important;background-size:90px 90px!important}
     @keyframes rainbow-cycle{to{background-position:100% 50%}}
     @media(prefers-reduced-motion:reduce){.rainbow-background,.rainbow-outline-sample,.rainbow-outline-preview,.signal-card.rainbow-outline .signal-card-face,.outline-art.rainbow-outline-art i{animation:none}}
+    .store-page{width:min(1120px,100%)}
+    .store-topbar{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:12px;padding:12px 15px;border:1px solid #ffffff12;border-radius:18px;background:#111724e8;box-shadow:0 16px 45px #06091366;backdrop-filter:blur(16px)}
+    .store-topbar>a,.store-refresh{display:grid;width:36px;height:36px;place-items:center;border:1px solid #ffffff12;border-radius:11px;background:#ffffff08;color:#d6b5ff;font:inherit;font-size:18px;text-decoration:none}
+    .store-topbar-copy{text-align:center}.store-topbar-copy strong,.store-topbar-copy small{display:block}.store-topbar-copy strong{font-size:15px}.store-topbar-copy small{margin-top:3px;color:#8290aa;font-size:10px}
+    .store-walletbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:14px 0 0;padding:11px 14px;border:1px solid #ffffff12;border-radius:14px;background:#111724cc}
+    .store-walletbar span{display:flex;align-items:center;gap:7px;color:#aab5ca;font-size:11px}.store-walletbar strong{color:#f5f7fb;font-size:12px}.store-walletbar .wallet{color:#72e7b0}.store-walletbar .monochrome{color:#c6bdff}
+    .store-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:10px;border-bottom:1px solid #ffffff12}
+    .store-nav a{display:flex;align-items:center;justify-content:center;gap:7px;min-height:48px;padding:8px 5px;border-bottom:2px solid transparent;color:#8290aa;font-size:11px;font-weight:800;text-decoration:none}
+    .store-nav a.active{border-bottom-color:#58d6a3;color:#9cf0cf}.store-nav a:hover{color:#dce2f3}
+    .store-hero{margin:18px 0;padding:25px;border:1px solid #f0a8c655;border-radius:20px;background:linear-gradient(120deg,#452b4a,#24263d 70%,#1b2435)}
+    .store-panel{border-color:#ffffff12;background:linear-gradient(145deg,#171d2b,#131925)}
+    .store-items{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+    .color-card{border-color:#ffffff12;background:#ffffff05}
+    .category-picker{border-color:#f0a8c655;background:#f0a8c610}
+    .live-profile-card{position:relative;overflow:hidden;margin:18px 0;padding:22px;border:2px solid var(--live-outline,#58d6a3);border-radius:20px;box-shadow:0 18px 50px #06091355}
+    .live-profile-card:after{content:"";position:absolute;width:220px;height:220px;right:-75px;top:-120px;border:1px solid #ffffff18;border-radius:50%;box-shadow:0 0 0 28px #ffffff08,0 0 0 58px #ffffff05}
+    .live-profile-heading{position:relative;z-index:1;display:flex;align-items:center;gap:13px}.live-profile-avatar{display:grid;width:58px;height:58px;flex:none;place-items:center;border:3px solid var(--live-outline,#58d6a3);border-radius:50%;background:#ffffff18;color:#fff;font-size:20px;font-weight:900}.live-profile-heading small,.live-profile-heading strong,.live-profile-heading p{display:block}.live-profile-heading small{color:#9cf0cf;font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}.live-profile-heading strong{margin-top:5px;font-size:18px}.live-profile-heading p{margin:4px 0 0;color:#c1c9df;font-size:11px}
+    .live-profile-items{position:relative;z-index:1;display:flex;flex-wrap:wrap;gap:7px;margin-top:15px}.live-profile-items span{padding:6px 9px;border:1px solid #ffffff18;border-radius:8px;background:#ffffff09;color:#dce2f3;font-size:10px;font-weight:700}
+    .cosmetic-category-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;margin:18px 0 14px;border:1px solid #ffffff12;border-radius:14px;background:#111724cc;overflow:hidden}
+    .cosmetic-category-nav button{min-height:46px;border:0;border-right:1px solid #ffffff12;border-radius:0;background:transparent;color:#8290aa;font:inherit;font-size:11px;font-weight:800;cursor:pointer}.cosmetic-category-nav button:last-child{border-right:0}.cosmetic-category-nav button.active{background:#8877ff18;color:#d8d2ff;box-shadow:inset 0 -2px #a99dff}
+    .category-catalog[hidden]{display:none}
+    .color-card{display:flex;align-items:center;gap:10px;padding:10px;border-radius:13px}
+    .color-swatch{width:44px;height:44px!important;flex:none;border:0!important;border-radius:12px}
+    .color-card-info{display:flex;width:100%;align-items:center;justify-content:space-between;gap:8px;padding:0}.color-card-info h3{font-size:13px}.color-card-info p{font-size:10px}
+    .color-action{min-height:34px;padding:7px 10px;font-size:11px}.color-action:disabled{opacity:.65;cursor:default}
+    @media(max-width:600px){body{padding:16px}.store-page{width:100%}.store-hero,.store-panel,.dialog-content{padding:18px}.store-items{grid-template-columns:1fr}.store-nav a{font-size:10px}.store-walletbar{padding:10px}.live-profile-card{padding:18px}.live-profile-items span{font-size:9px}.cosmetic-category-nav button{font-size:10px}.color-card-info h3{font-size:12px}}
   </style></head><body><main class="store-page">
-    <nav class="store-topbar"><a href="${profileLink}">← Voltar ao perfil</a><span>Loja de cosméticos · ${escapeHtml(data.groupName)}</span></nav>
+    <nav class="store-topbar"><a href="${profileLink}" aria-label="Voltar ao painel de membro">←</a><div class="store-topbar-copy"><strong>Lojas &amp; Sinais</strong><small>Loja de cosméticos · ${escapeHtml(data.groupName)}</small></div><button class="store-refresh" type="button" aria-label="Atualizar página" onclick="location.reload()">↻</button></nav>
+    <div class="store-walletbar" aria-label="Saldo e Monocromos"><span class="wallet">▣ Carteira <strong id="storeTopBalance">${pageContext.balance}</strong></span><span class="monochrome">◉ Monocromos <strong>${Number(data.account?.monochromes) || 0}</strong></span></div>
+    <nav class="store-nav" aria-label="Navegação das lojas"><a href="/mercado-local?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">▦ Mercado</a><a href="/tarefas-economia?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">⌁ Loja &amp; tarefas</a><a class="active" href="/loja-cosmeticos?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">◉ Cosméticos</a><a href="/busca-sinais?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">✦ Sinais</a></nav>
     <header class="store-hero"><h1>🎨 Loja de cosméticos</h1><p>Personalize os fundos, outlines, círculos e efeitos do perfil. Cosméticos comprados podem ser trocados sem custo.</p></header>
-    <section id="cosmeticCategories" class="store-panel"><h2>Categorias de cosméticos</h2><button id="showBackgrounds" class="category-picker" type="button"><span><strong>Fundos</strong><small>Confira os fundos disponíveis e suas categorias de raridade</small></span><span aria-hidden="true">→</span></button><button id="showOutlines" class="category-picker" type="button"><span><strong>Outlines</strong><small>Personalize as linhas dos cartões de perfil</small></span><span aria-hidden="true">→</span></button><button id="showCircles" class="category-picker" type="button"><span><strong>Círculos de perfil</strong><small>Contornos opcionais para as fotos de perfil</small></span><span aria-hidden="true">→</span></button><button id="showEffects" class="category-picker" type="button"><span><strong>Efeitos de perfil</strong><small>Sobreposições visuais exibidas junto ao perfil</small></span><span aria-hidden="true">→</span></button></section>
-    <div id="backgroundCatalog" class="category-catalog" hidden><section class="store-panel"><button id="backToCategories" class="reset-button" type="button">← Categorias de cosméticos</button></section>${categories}
+    ${liveProfileCard}
+    <nav id="cosmeticCategories" class="cosmetic-category-nav" aria-label="Categorias de cosméticos">
+      <button id="showBackgrounds" class="active" type="button" data-cosmetic-tab="background" aria-pressed="true">Fundos</button>
+      <button id="showOutlines" type="button" data-cosmetic-tab="outline" aria-pressed="false">Outlines</button>
+      <button id="showCircles" type="button" data-cosmetic-tab="circle" aria-pressed="false">Círculos</button>
+      <button id="showEffects" type="button" data-cosmetic-tab="effect" aria-pressed="false">Efeitos</button>
+    </nav>
+    <div id="backgroundCatalog" class="category-catalog">${categories}
       <section class="store-panel"><div class="store-balance"><span>Seu saldo local</span><strong id="storeBalance">${pageContext.balance}</strong></div><button id="resetBackground" class="reset-button" type="button">Restaurar fundo original</button><p id="storeFeedback" class="store-feedback" role="status" aria-live="polite"></p></section>
     </div>
     <div id="outlineCatalog" class="category-catalog" hidden><section class="store-panel"><button id="backFromOutlines" class="reset-button" type="button">← Categorias de cosméticos</button><header class="category-heading"><div><h2>Linha das bolhas (outline)</h2><p class="store-muted">Outlines organizadas por raridade; o modo padrão acompanha a cor do fundo.</p></div></header></section>${outlineCategories}<section class="store-panel"><div class="store-balance"><span>Seu saldo local</span><strong id="outlineStoreBalance">${pageContext.balance}</strong></div><button id="resetOutline" class="reset-button" type="button">Usar outline padrão</button><p id="outlineFeedback" class="store-feedback" role="status" aria-live="polite"></p></section></div>
@@ -3956,19 +5752,44 @@ function renderCosmeticsStore(data) {
     const frostPreviewStyles=document.createElement("style");
     frostPreviewStyles.textContent=".preview-profile{position:relative;overflow:visible}.preview-profile.profile-outline-preview{border:3px solid var(--preview-outline);box-shadow:0 0 0 1px var(--preview-outline)}.preview-profile.rainbow-outline-preview{border:5px solid #f5fcff;box-shadow:0 0 0 2px #f0a8c6}.preview-profile.frozen-outline-preview{border:3px double #f5fcff;outline:2px solid var(--preview-outline);box-shadow:0 0 0 3px var(--preview-outline),0 0 18px var(--preview-outline),inset 0 0 14px #c9f2ff66}.preview-frost-marks{position:absolute;inset:0;z-index:2;pointer-events:none}.preview-frost-mark{position:absolute;color:#f5fcff;font-size:12px;line-height:1;text-shadow:0 0 6px #fff,0 0 12px var(--preview-outline)}.preview-frost-top-left{left:8px;top:-7px}.preview-frost-top-center{left:50%;top:-7px;transform:translateX(-50%)}.preview-frost-top-right{right:8px;top:-7px}.preview-frost-right-mid{right:-7px;top:50%;transform:translateY(-50%)}.preview-frost-bottom-right{right:8px;bottom:-7px}.preview-frost-bottom-center{left:50%;bottom:-7px;transform:translateX(-50%)}.preview-frost-bottom-left{left:8px;bottom:-7px}.preview-frost-left-mid{left:-7px;top:50%;transform:translateY(-50%)}.preview-profile>*{position:relative;z-index:1}.preview-profile>.preview-frost-marks{position:absolute;z-index:2}.preview-avatar{position:relative;isolation:isolate;overflow:visible}.preview-avatar>span{position:relative;z-index:1}.preview-avatar.saturn-circle-preview>span{position:absolute;inset:0;display:grid;place-items:center;border-radius:50%;background:#171c2a;z-index:3}.preview-avatar.saturn-circle-preview:before,.preview-avatar.saturn-circle-preview:after{content:'';position:absolute;z-index:0;left:50%;top:50%;width:176%;height:56%;border:2px solid #a66b2b;border-radius:50%;transform:translate(-50%,-50%) rotate(-25deg);pointer-events:none}.preview-avatar.saturn-circle-preview:after{z-index:2;width:122%;height:42%;border-color:#f4d889;clip-path:inset(48% -15% -15% -15%);opacity:.88}.preview-avatar.frozen-circle-preview{position:relative;border:4px double #f5fcff!important;box-shadow:0 0 0 2px var(--preview-circle),0 0 18px var(--preview-circle),inset 0 0 10px #c9f2ff88}.preview-avatar.frozen-circle-preview:after{content:'❄';position:absolute;top:-3px;right:-2px;color:#f5fcff;font-size:13px;text-shadow:0 0 7px var(--preview-circle)}.preview-card.profile-frozen-preview{position:relative;isolation:isolate;overflow:hidden}.preview-card.profile-frozen-preview:after{content:'❄       ❄       ❄       ❄       ❄';position:absolute;inset:0;display:flex;align-items:center;justify-content:space-around;color:#f5fcff;font-size:23px;opacity:.1;text-shadow:0 0 8px #c9f2ff;pointer-events:none;z-index:0}.preview-card>*{position:relative;z-index:1}";
     document.head.appendChild(frostPreviewStyles);
-    document.getElementById("showBackgrounds").addEventListener("click",()=>{document.getElementById("cosmeticCategories").hidden=true;document.getElementById("backgroundCatalog").hidden=false});
-    document.getElementById("backToCategories").addEventListener("click",()=>{document.getElementById("backgroundCatalog").hidden=true;document.getElementById("cosmeticCategories").hidden=false});
-    document.getElementById("showOutlines").addEventListener("click",()=>{document.getElementById("cosmeticCategories").hidden=true;document.getElementById("outlineCatalog").hidden=false});
-    document.getElementById("backFromOutlines").addEventListener("click",()=>{document.getElementById("outlineCatalog").hidden=true;document.getElementById("cosmeticCategories").hidden=false});
-    document.getElementById("showCircles").addEventListener("click",()=>{document.getElementById("cosmeticCategories").hidden=true;document.getElementById("circleCatalog").hidden=false});
-    document.getElementById("backFromCircles").addEventListener("click",()=>{document.getElementById("circleCatalog").hidden=true;document.getElementById("cosmeticCategories").hidden=false});
-    document.getElementById("showEffects").addEventListener("click",()=>{document.getElementById("cosmeticCategories").hidden=true;document.getElementById("effectCatalog").hidden=false});
-    document.getElementById("backFromEffects").addEventListener("click",()=>{document.getElementById("effectCatalog").hidden=true;document.getElementById("cosmeticCategories").hidden=false});
+    const cosmeticCatalogs={background:"backgroundCatalog",outline:"outlineCatalog",circle:"circleCatalog",effect:"effectCatalog"};
+    function selectCosmeticCategory(type){
+      Object.entries(cosmeticCatalogs).forEach(([key,id])=>{document.getElementById(id).hidden=key!==type});
+      document.querySelectorAll("[data-cosmetic-tab]").forEach(button=>{
+        const active=button.dataset.cosmeticTab===type;
+        button.classList.toggle("active",active);
+        button.setAttribute("aria-pressed",String(active));
+      });
+    }
+    document.querySelectorAll("[data-cosmetic-tab]").forEach(button=>button.addEventListener("click",()=>selectCosmeticCategory(button.dataset.cosmeticTab)));
+    document.getElementById("backToCategories")?.addEventListener("click",()=>selectCosmeticCategory("background"));
+    document.getElementById("backFromOutlines")?.addEventListener("click",()=>selectCosmeticCategory("background"));
+    document.getElementById("backFromCircles")?.addEventListener("click",()=>selectCosmeticCategory("background"));
+    document.getElementById("backFromEffects")?.addEventListener("click",()=>selectCosmeticCategory("background"));
     function showFeedback(element,message,isError){element.textContent=message;element.classList.toggle("error",Boolean(isError))}
     function currentForType(type){return {background:appliedBackground,outline:appliedOutline,circle:appliedCircle,effect:appliedEffect}[type]}
     function ownedForType(type){return {background:storeContext.ownedBackgrounds,outline:storeContext.ownedOutlines,circle:storeContext.ownedCircles,effect:storeContext.ownedEffects}[type]}
     function itemsForType(type){return storeContext[type==="background"?"backgrounds":type==="outline"?"outlines":type==="circle"?"circles":"effects"]}
     function actionLabel(key,type=previewType){return currentForType(type)===key?"Em uso":ownedForType(type).includes(key)?"Equipar":"Comprar e equipar"}
+    function updateLiveProfile(){
+      const card=document.getElementById("liveProfileCard");
+      if(!card)return;
+      const background=storeContext.backgrounds[appliedBackground];
+      const outline=storeContext.outlines[appliedOutline];
+      const circle=storeContext.circles[appliedCircle];
+      const effect=storeContext.effects[appliedEffect];
+      card.style.background=background
+        ? "linear-gradient(145deg,"+background.stops[0]+","+background.stops[1]+" 55%,"+background.stops[2]+")"
+        : "linear-gradient(145deg,#17364a,#18324a 55%,#31234d)";
+      card.style.setProperty("--live-outline",outline?.color||"#58d6a3");
+      document.getElementById("liveBackgroundLabel").textContent="Fundo: "+(background?.label||"Original");
+      document.getElementById("liveOutlineLabel").textContent="Borda: "+(outline?.label||"Padrão");
+      document.getElementById("liveCircleLabel").textContent="Círculo: "+(circle?.label||"Nenhum");
+      document.getElementById("liveEffectLabel").textContent="Efeito: "+(effect?.label||"Nenhum");
+      const avatar=document.getElementById("liveProfileAvatar");
+      avatar.style.borderRadius=circle?"50%":"17px";
+      avatar.style.border=circle?"3px solid "+(circle.color||"#58d6a3"):"3px solid #58d6a3";
+    }
     function setPreviewOutline(outline){
       const element=document.getElementById("previewProfile");
       element.classList.toggle("profile-outline-preview",Boolean(outline));
@@ -4073,10 +5894,14 @@ function renderCosmeticsStore(data) {
         const key=card.dataset.colorCard,background=storeContext.backgrounds[key];
         const active=appliedBackground===key,owned=storeContext.ownedBackgrounds.includes(key);
         card.classList.toggle("active",active);
-        card.querySelector(".color-card-info p").textContent="ID "+background.id+" · "+(active?"Em uso":owned?"Comprado":"Preço: "+background.price);
+        card.querySelector(".color-card-info p").textContent=active?"Em uso":owned?"Comprado":(storeContext.rarityLabels[background.rarity]||background.rarity)+" · "+background.price;
+        const action=card.querySelector(".color-action");
+        action.textContent=active?"Em uso":owned?"Equipar":"Comprar";
+        action.disabled=active;
       });
       refreshOutlineCards();
       refreshCircleCards();refreshEffectCards();
+      updateLiveProfile();
       if(previewKey){const action=document.getElementById("previewAction");action.textContent=actionLabel(previewKey);action.disabled=currentForType(previewType)===previewKey;}
     }
     function refreshOutlineCards(){
@@ -4084,11 +5909,14 @@ function renderCosmeticsStore(data) {
         const key=card.dataset.outlineCard,outline=storeContext.outlines[key];
         const active=appliedOutline===key,owned=storeContext.ownedOutlines.includes(key);
         card.classList.toggle("active",active);
-        card.querySelector(".color-card-info p").textContent=active?"Em uso":owned?"Comprado":"ID "+outline.id+" · "+(storeContext.rarityLabels[outline.rarity]||outline.rarity)+" · "+outline.price;
+        card.querySelector(".color-card-info p").textContent=active?"Em uso":owned?"Comprado":(storeContext.rarityLabels[outline.rarity]||outline.rarity)+" · "+outline.price;
+        const action=card.querySelector(".color-action");
+        action.textContent=active?"Em uso":owned?"Equipar":"Comprar";
+        action.disabled=active;
       });
     }
-    function refreshCircleCards(){document.querySelectorAll("[data-circle-card]").forEach(card=>{const key=card.dataset.circleCard,item=storeContext.circles[key],active=appliedCircle===key,owned=storeContext.ownedCircles.includes(key);card.classList.toggle("active",active);card.querySelector(".color-card-info p").textContent=active?"Em uso":owned?"Comprado":"ID "+item.id+" · "+(storeContext.rarityLabels[item.rarity]||item.rarity)+" · "+item.price})}
-    function refreshEffectCards(){document.querySelectorAll("[data-effect-card]").forEach(card=>{const key=card.dataset.effectCard,item=storeContext.effects[key],active=appliedEffect===key,owned=storeContext.ownedEffects.includes(key);card.classList.toggle("active",active);card.querySelector(".color-card-info p").textContent=active?"Em uso":owned?"Comprado":"ID "+item.id+" · "+(storeContext.rarityLabels[item.rarity]||item.rarity)+" · "+item.price})}
+    function refreshCircleCards(){document.querySelectorAll("[data-circle-card]").forEach(card=>{const key=card.dataset.circleCard,item=storeContext.circles[key],active=appliedCircle===key,owned=storeContext.ownedCircles.includes(key);card.classList.toggle("active",active);card.querySelector(".color-card-info p").textContent=active?"Em uso":owned?"Comprado":(storeContext.rarityLabels[item.rarity]||item.rarity)+" · "+item.price;const action=card.querySelector(".color-action");action.textContent=active?"Em uso":owned?"Equipar":"Comprar";action.disabled=active})}
+    function refreshEffectCards(){document.querySelectorAll("[data-effect-card]").forEach(card=>{const key=card.dataset.effectCard,item=storeContext.effects[key],active=appliedEffect===key,owned=storeContext.ownedEffects.includes(key);card.classList.toggle("active",active);card.querySelector(".color-card-info p").textContent=active?"Em uso":owned?"Comprado":(storeContext.rarityLabels[item.rarity]||item.rarity)+" · "+item.price;const action=card.querySelector(".color-action");action.textContent=active?"Em uso":owned?"Equipar":"Comprar";action.disabled=active})}
     async function submitBackground(payload){
       const response=await fetch(backgroundUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...storeContext,...payload})});
       const result=await response.json();if(!response.ok)throw new Error(result.error||"Não foi possível atualizar seu perfil.");return result;
@@ -4115,6 +5943,7 @@ function renderCosmeticsStore(data) {
         storeContext["applied"+type[0].toUpperCase()+type.slice(1)]=key;
         storeContext.balance=result.balance;
         document.getElementById("storeBalance").textContent=result.balance;
+        document.getElementById("storeTopBalance").textContent=result.balance;
         for(const id of ["outlineStoreBalance","circleStoreBalance","effectStoreBalance"]){const balance=document.getElementById(id);if(balance)balance.textContent=result.balance}
         const ownedItems=ownedForType(type);
         if(result.boughtNow&&!ownedItems.includes(key))ownedItems.push(key);
@@ -4158,21 +5987,19 @@ function renderCosmeticsStore(data) {
 function renderShopCatalog(data, shopType) {
   const botShop = shopType === "bot";
   const title = botShop ? "Loja do Bot" : data.store.title || "Mercado Local";
-  const items = botShop ? data.items : data.store.items;
+  const items = botShop ? data.items.filter(item => item.product) : data.store.items;
   const account = data.account || {};
   const balance = Number(data.balance) || 0;
-  const resettableKeys = new Set(["work", "fishing", "mining", "robbery"]);
-  const isActivityAtLimit = item => Number(account[item.count]) >= Number(item.max);
   const groups = new Map();
   for (const item of items) {
     const category = botShop
-      ? item.product ? "Proteção" : "Resets"
+      ? item.key === "monocromo" ? "Busca" : item.product ? "Proteção" : "Resets"
       : String(item.category || "Geral").trim() || "Geral";
     if (!groups.has(category)) groups.set(category, []);
     groups.get(category).push(item);
   }
   const notice = botShop
-    ? "Compre resets e itens de proteção diretamente pelo painel. Resets só podem ser comprados quando o limite diário da atividade acabar."
+    ? "Compre itens de proteção e Monocromos. As tarefas econômicas e todos os resets agora estão reunidos na página de tarefas."
     : data.store.notice;
   const rarityLabels = {
     [economy.ITEM_RARITY.COMMON]: "Comum",
@@ -4187,26 +6014,29 @@ function renderShopCatalog(data, shopType) {
     shop: botShop ? "bot" : "market",
     shieldCharges: Number(data.shieldCharges) || 0
   };
-  const cosmeticThemeStyles = getCosmeticPanelStyles(data.profileBackground, "local", data.profileOutline);
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>${escapeHtml(title)} · ${escapeHtml(data.groupName)}</title><style>
-    :root{color-scheme:dark;font-family:Inter,Segoe UI,Arial,sans-serif;background:#10131c;color:#f5f7fb}*{box-sizing:border-box}body{margin:0;min-height:100vh;padding:24px;background:radial-gradient(circle at 15% 0,#252b48 0,#10131c 48%,#090b10 100%)}button,a{font:inherit}.catalog-page{width:min(900px,100%);margin:0 auto}.catalog-topbar{padding:8px 0 20px;border-bottom:1px solid #ffffff16}.catalog-topbar a{color:#b9c6ff;text-decoration:none;font-weight:700}.catalog-hero{margin:24px 0;padding:25px;border:1px solid #8797ff33;border-radius:20px;background:linear-gradient(120deg,#293454,#22263d 70%,#1b2435)}.catalog-hero h1{margin:0 0 9px;font-size:clamp(26px,5vw,38px)}.catalog-hero p{margin:0;color:#c1c9df;line-height:1.6}.catalog-balance{display:flex;justify-content:space-between;gap:12px;margin:16px 0;padding:14px 17px;border:1px solid #ffffff18;border-radius:13px;background:#ffffff06;color:#aab3c8}.catalog-balance strong{color:#f5f7fb}.catalog-category{margin-top:16px;padding:21px;border:1px solid #ffffff14;border-radius:17px;background:linear-gradient(145deg,#191e2d,#131824)}.catalog-category h2{margin:0 0 13px;font-size:18px}.catalog-items{display:grid;gap:8px}.catalog-item{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:13px;border:1px solid #ffffff0f;border-radius:12px;background:#ffffff05}.catalog-item h3{margin:0;font-size:14px}.catalog-item p{margin:5px 0 0;color:#aab3c8;font-size:11px}.catalog-item-action{display:flex;align-items:center;gap:12px}.catalog-item-action strong{white-space:nowrap;color:#c6bdff;font-size:13px}.catalog-buy{min-height:36px;padding:7px 12px;border:1px solid #8797ff66;border-radius:9px;background:#8797ff1a;color:#e3e7ff;font-size:12px;font-weight:750;cursor:pointer}.catalog-buy:hover{background:#8797ff32}.catalog-buy:disabled{opacity:.55;cursor:not-allowed}.catalog-unavailable{color:#aab3c8;font-size:11px;font-weight:700;text-align:right}.catalog-feedback{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}.catalog-empty{padding:18px;border:1px dashed #ffffff25;border-radius:12px;color:#aab3c8}.catalog-footer{margin:18px 0;color:#8390a9;font-size:12px}.purchase-dialog{position:fixed;inset:50% auto auto 50%;transform:translate(-50%,-50%);margin:0;width:min(440px,calc(100% - 28px));max-height:calc(100vh - 32px);overflow:auto;padding:0;border:1px solid #8797ff55;border-radius:18px;background:#171c2a;color:#f5f7fb;box-shadow:0 24px 90px #000b}.purchase-dialog::backdrop{background:#05070bcc;backdrop-filter:blur(4px)}.purchase-dialog-content{padding:22px}.purchase-dialog h2{margin:0 0 10px}.purchase-dialog p{margin:0;color:#c1c9df;line-height:1.6;overflow-wrap:anywhere}.purchase-dialog.success h2{color:#9cf0cf}.purchase-dialog.error h2{color:#ff9caa}.purchase-dialog-actions{display:flex;justify-content:flex-end;margin-top:20px}.purchase-dialog-actions button{min-height:38px;padding:8px 14px;border:1px solid #ffffff30;border-radius:9px;background:#ffffff0b;color:#f5f7fb;font-weight:700;cursor:pointer}@media(max-width:540px){body{padding:16px}.catalog-hero,.catalog-category{padding:18px}.catalog-item{align-items:flex-start;flex-direction:column}.catalog-item-action{width:100%;justify-content:space-between}}
+    :root{color-scheme:dark;font-family:Inter,Segoe UI,Arial,sans-serif;background:#10131c;color:#f5f7fb}*{box-sizing:border-box}body{margin:0;min-height:100vh;padding:24px;background:radial-gradient(circle at 15% 0,#252b48 0,#10131c 48%,#090b10 100%)}button,a{font:inherit}.catalog-page{width:min(1120px,100%);margin:0 auto}.catalog-topbar{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:12px;padding:12px 15px;border:1px solid #ffffff12;border-radius:18px;background:#111724e8;box-shadow:0 16px 45px #06091366;backdrop-filter:blur(16px)}.catalog-topbar>a,.catalog-refresh{display:grid;width:36px;height:36px;place-items:center;border:1px solid #ffffff12;border-radius:11px;background:#ffffff08;color:#b9c6ff;font:inherit;font-size:18px;text-decoration:none}.catalog-topbar-copy{text-align:center}.catalog-topbar-copy strong,.catalog-topbar-copy small{display:block}.catalog-topbar-copy strong{font-size:15px}.catalog-topbar-copy small{margin-top:3px;color:#8290aa;font-size:10px}.catalog-walletbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:14px 0 0;padding:11px 14px;border:1px solid #ffffff12;border-radius:14px;background:#111724cc}.catalog-walletbar span{display:flex;align-items:center;gap:7px;color:#aab5ca;font-size:11px}.catalog-walletbar strong{color:#f5f7fb;font-size:12px}.catalog-walletbar .wallet{color:#72e7b0}.catalog-walletbar .monochrome{color:#c6bdff}.catalog-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:10px;border-bottom:1px solid #ffffff12}.catalog-nav a{display:flex;align-items:center;justify-content:center;gap:7px;min-height:48px;padding:8px 5px;border-bottom:2px solid transparent;color:#8290aa;font-size:11px;font-weight:800;text-decoration:none}.catalog-nav a.active{border-bottom-color:#58d6a3;color:#9cf0cf}.catalog-nav a:hover{color:#dce2f3}.catalog-hero{margin:18px 0;padding:25px;border:1px solid #8797ff55;border-radius:20px;background:linear-gradient(120deg,#293454,#22263d 70%,#1b2435)}.catalog-hero h1{margin:0 0 9px;font-size:clamp(26px,5vw,38px)}.catalog-hero p{margin:0;color:#c1c9df;line-height:1.6}.catalog-hero-kicker{margin:0 0 7px!important;color:#9cf0cf!important;font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}.catalog-hero-link{display:inline-block;margin-top:14px;padding:9px 13px;border:1px solid #a99dff55;border-radius:10px;background:#a99dff14;color:#e3e7ff;text-decoration:none;font-size:12px;font-weight:750}.catalog-balance{display:none}.catalog-category{margin-top:16px;padding:21px;border:1px solid #ffffff14;border-radius:17px;background:linear-gradient(145deg,#191e2d,#131824)}.catalog-category h2{margin:0 0 13px;font-size:18px}.catalog-items{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.catalog-item{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:13px;border:1px solid #ffffff0f;border-radius:12px;background:#ffffff05}.catalog-item-main{display:flex;align-items:center;gap:10px;min-width:0}.catalog-item-icon{display:grid;width:30px;height:30px;flex:none;place-items:center;border:1px solid #48b9ea55;border-radius:9px;background:#48b9ea12;color:#80d7f7;font-size:14px}.catalog-item h3{margin:0;font-size:14px}.catalog-item p{margin:5px 0 0;color:#aab3c8;font-size:11px}.catalog-item-action{display:flex;align-items:center;gap:12px}.catalog-item-action strong{white-space:nowrap;color:#c6bdff;font-size:13px}.catalog-buy{min-height:36px;padding:7px 12px;border:1px solid #8797ff66;border-radius:9px;background:#8797ff1a;color:#e3e7ff;font-size:12px;font-weight:750;cursor:pointer}.catalog-buy:hover{background:#8797ff32}.catalog-buy:disabled{opacity:.55;cursor:not-allowed}.catalog-unavailable{color:#aab3c8;font-size:11px;font-weight:700;text-align:right}.catalog-feedback{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}.catalog-empty{padding:18px;border:1px dashed #ffffff25;border-radius:12px;color:#aab3c8}.catalog-footer{margin:18px 0;color:#8390a9;font-size:12px}.purchase-dialog{position:fixed;inset:50% auto auto 50%;transform:translate(-50%,-50%);margin:0;width:min(440px,calc(100% - 28px));max-height:calc(100vh - 32px);overflow:auto;padding:0;border:1px solid #8797ff55;border-radius:18px;background:#171c2a;color:#f5f7fb;box-shadow:0 24px 90px #000b}.purchase-dialog::backdrop{background:#05070bcc;backdrop-filter:blur(4px)}.purchase-dialog-content{padding:22px}.purchase-dialog h2{margin:0 0 10px}.purchase-dialog p{margin:0;color:#c1c9df;line-height:1.6;overflow-wrap:anywhere}.purchase-dialog.success h2{color:#9cf0cf}.purchase-dialog.error h2{color:#ff9caa}.purchase-dialog-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}.purchase-dialog-actions button{min-height:38px;padding:8px 14px;border:1px solid #ffffff30;border-radius:9px;background:#ffffff0b;color:#f5f7fb;font-weight:700;cursor:pointer}.purchase-quantity-input{width:100%;min-height:44px;margin:14px 0 10px;padding:10px;border:1px solid #626c8c;border-radius:9px;background:#0e1422;color:#fff;font:inherit;font-size:16px}.purchase-quantity-total{margin-top:8px!important}.purchase-dialog-actions .purchase-cancel{background:#ffffff08}@media(max-width:540px){body{padding:16px}.catalog-page{width:100%}.catalog-hero,.catalog-category{padding:18px}.catalog-items{grid-template-columns:1fr}.catalog-item{align-items:flex-start;flex-direction:column}.catalog-item-action{width:100%;justify-content:space-between}.catalog-nav a{font-size:10px}.catalog-walletbar{padding:10px}}
   </style></head><body><main class="catalog-page">
-    <nav class="catalog-topbar"><a href="/painel-local?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">← Voltar ao perfil</a></nav>
-    <header class="catalog-hero"><h1>${botShop ? "🛒 " : "🏪 "}${escapeHtml(title)}</h1><p>${escapeHtml(notice)}</p></header>
-    <div class="catalog-balance"><span>Seu saldo local</span><strong id="shopBalance">${escapeHtml(economy.formatMoney(data.balance))}</strong></div>
+    <nav class="catalog-topbar"><a href="/painel-local?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}" aria-label="Voltar ao painel de membro">←</a><div class="catalog-topbar-copy"><strong>Lojas &amp; Sinais</strong><small>${escapeHtml(title)}</small></div><button class="catalog-refresh" type="button" aria-label="Atualizar página" onclick="location.reload()">↻</button></nav>
+    <div class="catalog-walletbar" aria-label="Saldo e Monocromos"><span class="wallet">▣ Carteira <strong id="shopBalance">${escapeHtml(economy.formatMoney(data.balance))}</strong></span><span class="monochrome">◉ Monocromos <strong id="shopMonochromes">${Number(data.account?.monochromes) || 0}</strong></span></div>
+    <nav class="catalog-nav" aria-label="Navegação das lojas"><a class="${botShop ? "" : "active"}" href="/mercado-local?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">▦ Mercado</a><a class="${botShop ? "active" : ""}" href="/tarefas-economia?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">⌁ Loja &amp; tarefas</a><a href="/loja-cosmeticos?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">◉ Cosméticos</a><a href="/busca-sinais?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">✦ Sinais</a></nav>
+    <header class="catalog-hero"><h1>${botShop ? "🛒 " : "🏪 "}${escapeHtml(title)}</h1>${botShop ? "" : '<p class="catalog-hero-kicker">Itens disponíveis para o usuário</p>'}<p>${escapeHtml(notice)}</p></header>
     ${items.length ? [...groups].map(([category, entries]) => `
       <section class="catalog-category"><h2>${escapeHtml(category)}</h2>
         <div class="catalog-items">${entries.map(item => {
           const selection = botShop ? item.key : item.id;
+          const isVipOrder = Boolean(item.vipOrderOfferId);
           const outOfStock = !botShop && item.quantity === 0;
           const shieldActive = botShop && item.key === "shield" && shopContext.shieldCharges > 0;
-          const detail = botShop
+          const detail = isVipOrder
+            ? `Oferta #${item.vipOrderOfferId} · Pedido manual em reais`
+            : botShop
             ? rarityLabels[item.rarity] || "Item da economia"
-            : `ID ${item.id} · <span class="catalog-stock">${item.quantity === null ? "Estoque ilimitado" : `Estoque: ${item.quantity}`}</span>`;
+            : `<span class="catalog-stock">${item.quantity === null ? "Estoque ilimitado" : `${item.quantity} restando`}</span>`;
           return `<article class="catalog-item" data-shop-item="${escapeHtml(String(selection))}" data-shop-price="${Number(item.price) || 0}">
-            <div><h3>${escapeHtml(item.name)}</h3><p>${detail}</p></div>
+            <div class="catalog-item-main"><span class="catalog-item-icon" aria-hidden="true">${isVipOrder ? "★" : "◉"}</span><div><h3>${escapeHtml(item.name)}</h3><p>${detail}</p></div></div>
             ${(() => {
-              const affordable = balance >= Number(item.price);
+              const affordable = isVipOrder || balance >= Number(item.price);
               let ready = true;
               let unavailableReason = "";
               if (!affordable) unavailableReason = "Saldo insuficiente";
@@ -4218,22 +6048,16 @@ function renderShopCatalog(data, shopType) {
                   ready = false;
                   unavailableReason = `Saldo mínimo: ${economy.formatMoney(economy.MIN_SHIELD_BALANCE)}`;
                 }
-              } else if (botShop && item.key === "all") {
-                ready = [...resettableKeys].every(key => {
-                  const resetItem = data.items.find(candidate => candidate.key === key);
-                  return resetItem && isActivityAtLimit(resetItem);
-                });
-                if (!ready) unavailableReason = "Aguarde os limites de trabalho, pesca, mineração e roubo";
-              } else if (botShop && !item.product) {
-                ready = isActivityAtLimit(item);
-                if (!ready) unavailableReason = "Disponível após esgotar o limite diário";
               } else if (!botShop && item.quantity === 0) {
                 ready = false;
                 unavailableReason = "Esgotado";
               }
               const canPurchase = affordable && ready;
-              return `<div class="catalog-item-action"><strong>${economy.formatMoney(item.price)}</strong>${canPurchase
-                ? `<button class="catalog-buy" type="button" data-shop-purchase="${escapeHtml(String(selection))}">Comprar</button>`
+              const priceLabel = isVipOrder
+                ? `R$ ${(Number(item.priceCents) / 100).toFixed(2).replace(".", ",")}`
+                : economy.formatMoney(item.price);
+              return `<div class="catalog-item-action"><strong>${priceLabel}</strong>${canPurchase
+                ? `<button class="catalog-buy" type="button" data-shop-purchase="${escapeHtml(String(selection))}">${isVipOrder ? "Criar pedido" : "Comprar"}</button>`
                 : `<span class="catalog-unavailable">${escapeHtml(unavailableReason || "Indisponível")}</span>`}</div>`;
             })()}
           </article>`;
@@ -4241,10 +6065,12 @@ function renderShopCatalog(data, shopType) {
       </section>`).join("") : `<section class="catalog-category"><p class="catalog-empty">${botShop ? "Não há itens disponíveis." : "O Mercado Local ainda não tem itens cadastrados."}</p></section>`}
     <p id="shopFeedback" class="catalog-feedback" role="status" aria-live="polite"></p>
     <p class="catalog-footer">${botShop ? "A compra é aplicada imediatamente à sua economia local." : "Após a compra, seu pedido ficará pendente até a entrega manual pela equipe deste grupo/servidor."}</p>
-  </main><dialog id="purchaseDialog" class="purchase-dialog" aria-labelledby="purchaseDialogTitle" aria-describedby="purchaseDialogMessage"><div class="purchase-dialog-content"><h2 id="purchaseDialogTitle"></h2><p id="purchaseDialogMessage"></p><footer class="purchase-dialog-actions"><button type="button" id="closePurchaseDialog">Fechar</button></footer></div></dialog><style>${cosmeticThemeStyles}</style><script>
+  </main><dialog id="purchaseDialog" class="purchase-dialog" aria-labelledby="purchaseDialogTitle" aria-describedby="purchaseDialogMessage"><div class="purchase-dialog-content"><h2 id="purchaseDialogTitle"></h2><p id="purchaseDialogMessage"></p><footer class="purchase-dialog-actions"><button type="button" id="closePurchaseDialog">Fechar</button></footer></div></dialog>${botShop ? `<dialog id="monochromeQuantityDialog" class="purchase-dialog" aria-labelledby="monochromeQuantityTitle"><form id="monochromeQuantityForm" class="purchase-dialog-content"><h2 id="monochromeQuantityTitle">Quantos Monocromos deseja comprar?</h2><p>O preço é ${economy.formatMoney(items.find(item => item.key === "monocromo")?.price || 0)} por unidade. Comprando 10 ou mais, você ganha 10% de desconto.</p><input class="purchase-quantity-input" id="monochromeQuantityInput" name="quantity" type="number" min="1" step="1" value="1" required><p class="purchase-quantity-total">Total: <strong id="monochromeQuantityTotal"></strong></p><p id="monochromeQuantityError" role="status" aria-live="polite"></p><footer class="purchase-dialog-actions"><button type="button" class="purchase-cancel" id="cancelMonochromePurchase">Cancelar</button><button type="submit">Continuar compra</button></footer></form></dialog>` : ""}<script>
     const shopContext=${JSON.stringify(shopContext)};
     const feedback=document.getElementById("shopFeedback");
     const purchaseDialog=document.getElementById("purchaseDialog");
+    let shopBalanceValue=${balance};
+    const monochromePrice=${Number(items.find(item => item.key === "monocromo")?.price) || 0};
     function showPurchaseResult(title,message,isError){
       purchaseDialog.classList.toggle("error",Boolean(isError));
       purchaseDialog.classList.toggle("success",!isError);
@@ -4264,12 +6090,13 @@ function renderShopCatalog(data, shopType) {
     }
     document.getElementById("closePurchaseDialog").addEventListener("click",()=>purchaseDialog.close());
     purchaseDialog.addEventListener("click",event=>{if(event.target===purchaseDialog)purchaseDialog.close()});
-    document.querySelectorAll("[data-shop-purchase]").forEach(button=>button.addEventListener("click",async()=>{
+    async function submitShopPurchase(button,selection,quantity=1){
       if(button.disabled)return;
-      const selection=button.dataset.shopPurchase;let keepDisabled=false;button.disabled=true;showShopFeedback("Processando compra...",false);
+      let keepDisabled=false;button.disabled=true;showShopFeedback("Processando compra...",false);
       try{
-        const response=await fetch("/api/account/local/shop-purchase",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...shopContext,selection})});
+        const response=await fetch("/api/account/local/shop-purchase",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...shopContext,selection,quantity})});
         const result=await response.json();if(!response.ok)throw new Error(result.error||"Não foi possível concluir a compra.");
+        shopBalanceValue=result.balanceValue;
         document.getElementById("shopBalance").textContent=result.balance;
         hideUnaffordableButtons(result.balanceValue);
         if(shopContext.shop==="market"){
@@ -4278,19 +6105,54 @@ function renderShopCatalog(data, shopType) {
           const message="Pedido #"+result.orderId+" criado para "+result.itemName+". A equipe fará a entrega manualmente. Saldo atual: "+result.balance;
           showShopFeedback(message,false);showPurchaseResult("Compra concluída",message,false);
         }else{
+          if(result.monochromes!==undefined&&document.getElementById("shopMonochromes"))document.getElementById("shopMonochromes").textContent=String(result.monochromes);
           if(result.itemKey==="shield")replacePurchaseButton(button,"Escudo ativo ("+result.shieldCharges+")");
-          else {
+          else if(result.itemKey!=="monocromo") {
             replacePurchaseButton(button,"Comprado hoje");
             document.querySelectorAll("[data-shop-purchase]").forEach(availableButton=>{
               const key=availableButton.dataset.shopPurchase;
               if(key==="all"||result.itemKey==="all")replacePurchaseButton(availableButton,"Indisponível hoje");
             });
           }
-          const message=result.itemName+" comprado por "+result.price+". Saldo atual: "+result.balance;
+          const purchaseLabel=result.itemKey==="monocromo"?result.quantity+" Monocromo(s) comprado(s)"+(result.discount?" com "+result.discount+"% de desconto":"")+" por "+result.price:result.itemName+" comprado por "+result.price;
+          const message=purchaseLabel+". Saldo atual: "+result.balance+(result.monochromes!==undefined?" · Monocromos: "+result.monochromes:"");
           showShopFeedback(message,false);showPurchaseResult("Compra concluída",message,false);
         }
       }catch(error){showShopFeedback(error.message,true);showPurchaseResult("Compra recusada",error.message,true)}
       finally{button.disabled=keepDisabled}
+    }
+    if(shopContext.shop==="bot"){
+      const quantityDialog=document.getElementById("monochromeQuantityDialog");
+      const quantityInput=document.getElementById("monochromeQuantityInput");
+      const updateQuantityTotal=()=>{
+        const quantity=Number(quantityInput.value);const total=Math.round(quantity*monochromePrice*(quantity>=10?0.9:1));
+        document.getElementById("monochromeQuantityTotal").textContent=Number.isSafeInteger(quantity)&&quantity>0&&Number.isSafeInteger(total)?(total/100).toFixed(2).replace(/\\B(?=(\\d{3})+(?!\\d))/g," ")+"💷"+(quantity>=10?" (10% de desconto)":""):"—";
+      };
+      quantityInput.addEventListener("input",updateQuantityTotal);
+      document.getElementById("cancelMonochromePurchase").addEventListener("click",()=>quantityDialog.close());
+      document.getElementById("monochromeQuantityForm").addEventListener("submit",event=>{
+        event.preventDefault();
+        const quantity=Number(quantityInput.value);const total=Math.round(quantity*monochromePrice*(quantity>=10?0.9:1));
+        const error=document.getElementById("monochromeQuantityError");
+        if(!Number.isSafeInteger(quantity)||quantity<1||!Number.isSafeInteger(total)){error.textContent="Informe uma quantidade inteira válida.";return}
+        if(total>shopBalanceValue){error.textContent="Saldo insuficiente para essa quantidade.";return}
+        error.textContent="";quantityDialog.close();
+        submitShopPurchase(document.querySelector('[data-shop-purchase="monocromo"]'),"monocromo",quantity);
+      });
+    }
+    document.querySelectorAll("[data-shop-purchase]").forEach(button=>button.addEventListener("click",()=>{
+      if(button.disabled)return;
+      const selection=button.dataset.shopPurchase;
+      if(shopContext.shop==="bot"&&selection==="monocromo"){
+        const dialog=document.getElementById("monochromeQuantityDialog");
+        document.getElementById("monochromeQuantityInput").value="1";
+        document.getElementById("monochromeQuantityError").textContent="";
+        document.getElementById("monochromeQuantityTotal").textContent=(monochromePrice/100).toFixed(2).replace(/\\B(?=(\\d{3})+(?!\\d))/g," ")+"💷";
+        dialog.showModal();
+        document.getElementById("monochromeQuantityInput").focus();
+        return;
+      }
+      submitShopPurchase(button,selection);
     }));
   </script></body></html>`;
 }
@@ -4299,8 +6161,8 @@ function getCosmeticPanelStyles(backgroundKey, panelType, outlineKey) {
   const background = economy.PROFILE_BACKGROUNDS[backgroundKey];
   const outline = economy.PROFILE_OUTLINES[outlineKey];
   if (!background && !outline) return "";
-  const [start, middle, end] = background?.stops || ["#27365d", "#111827", "#090b10"];
-  const accent = background?.accent || "#7ea7ff";
+  const [start, middle, end] = background?.stops || ["#421c5a", "#1a1223", "#09070f"];
+  const accent = background?.accent || "#cf4cf2";
   const borderColor = outline?.color || accent;
   const rainbowGradient = "linear-gradient(110deg,#ff1744,#ff9100,#ffea00,#00e676,#00b0ff,#651fff,#ff1744)";
   const rainbowAnimation = background?.rainbow || outline?.rainbow
@@ -4311,6 +6173,16 @@ function getCosmeticPanelStyles(backgroundKey, panelType, outlineKey) {
     : `radial-gradient(circle at top,${start} 0,${middle} 48%,${end} 100%)`;
   const heroBackground = `linear-gradient(145deg,${start},${middle} 55%,${end})`;
   const panelBackground = `linear-gradient(145deg,${middle} 0%,${end} 100%)`;
+  if (panelType === "profile") {
+    const outlineStyles = outline?.rainbow
+      ? `.profile-card{border:6px solid transparent;background:${heroBackground} padding-box,${rainbowGradient} border-box;background-size:100% 100%,300% 100%;animation:cosmetic-rainbow-cycle 5s linear infinite}`
+      : outline
+        ? outline.frozen
+          ? `.profile-card{border:3px double #f5fcff;outline:1px solid ${borderColor};box-shadow:0 0 0 2px ${borderColor}66,0 0 18px ${borderColor}44;background:${heroBackground}}`
+          : `.profile-card{border:3px solid ${borderColor};background:${heroBackground}}`
+        : "";
+    return `${rainbowAnimation}.profile-card{border-color:${accent}88;background:${heroBackground}}${outlineStyles}`;
+  }
   if (panelType === "local") {
     const outlineStyles = outline?.rainbow
       ? `.local-hero,.local-panel,.catalog-hero{border:6px solid transparent;background:${heroBackground} padding-box,${rainbowGradient} border-box;background-size:100% 100%,300% 100%;animation:cosmetic-rainbow-cycle 5s linear infinite}.local-panel,.catalog-category{background:${panelBackground} padding-box,${rainbowGradient} border-box}.local-stat,.rank-link,.catalog-item{border:6px solid transparent;background:linear-gradient(${middle},${middle}) padding-box,${rainbowGradient} border-box;background-size:100% 100%,300% 100%;animation:cosmetic-rainbow-cycle 5s linear infinite}.local-avatar-frame{border:6px solid transparent;background:linear-gradient(#171d2b,#171d2b) padding-box,${rainbowGradient} border-box;background-size:100% 100%,300% 100%}`
@@ -4373,9 +6245,8 @@ function renderProtectionAdmin(data, setting) {
       ? '<option value="timeout">Silenciar temporariamente</option><option value="kick">Expulsar</option><option value="ban">Banir</option>'
       : '<option value="mute">Silenciar</option><option value="kick">Expulsar</option><option value="ban">Banir</option>';
   const antiraidNumericFields = [
-    ["maxMessagesPerWindow", "Mensagens no limite", 1, 100, "Máximo de mensagens na janela."],
+    ["maxMessagesPerWindow", "Mensagens no limite", 1, 100, "Este limite também vale para mensagens repetidas."],
     ["windowSeconds", "Janela (segundos)", 1, 300, ""],
-    ["repeatedMessageLimit", "Mensagens repetidas", 1, 100, ""],
     ["linkLimit", "Links", 1, 100, ""],
     ["inviteLimit", "Convites", 1, 100, ""],
     ["mentionLimit", "Menções", 0, 100, "0 desativa o limite de menções."],
@@ -4457,7 +6328,7 @@ function renderProtectionAdmin(data, setting) {
       }
       if(form.elements.words)form.elements.words.value=Array.isArray(config.words)?config.words.join("\\n"):"";
       if(form.elements.blockedCommands)form.elements.blockedCommands.value=Array.isArray(config.blockedCommands)?config.blockedCommands.join("\\n"):"";
-      for(const key of ["maxMessagesPerWindow","windowSeconds","repeatedMessageLimit","linkLimit","inviteLimit","mentionLimit","webhookLimit"]){
+      for(const key of ["maxMessagesPerWindow","windowSeconds","linkLimit","inviteLimit","mentionLimit","webhookLimit"]){
         if(form.elements[key])form.elements[key].value=Number.isFinite(config[key])?config[key]:"";
       }
       setInheritanceVisibility();
@@ -4510,7 +6381,7 @@ function renderProtectionAdmin(data, setting) {
         config.mediaTypes=[...form.querySelectorAll('input[name="mediaTypes"]:checked')].map(input=>input.value);
       }
       if(setting==="antiraid"){
-        for(const key of ["maxMessagesPerWindow","windowSeconds","repeatedMessageLimit","linkLimit","inviteLimit","mentionLimit","webhookLimit"]){
+        for(const key of ["maxMessagesPerWindow","windowSeconds","linkLimit","inviteLimit","mentionLimit","webhookLimit"]){
           if(form.elements[key])config[key]=Number(form.elements[key].value);
         }
       }
@@ -4713,10 +6584,10 @@ function renderRpSystemAdmin(data, setting) {
     const showError=message=>{feedback.classList.add("error");feedback.textContent=message};
     function renderUsers(items,total){users.replaceChildren();if(!items.length){const empty=document.createElement("p");empty.className="empty";empty.textContent="Nenhum registro encontrado.";users.append(empty);return}for(const user of items){const card=document.createElement("article");card.className="user-card";const name=document.createElement("strong");name.textContent=user.displayName||user.username||user.userId;const detail=document.createElement("small");detail.textContent=(user.username?(context.platform==="whatsapp"?"Nome salvo: ":"@")+user.username+" · ":"")+"ID: "+user.userId;const value=document.createElement("strong");value.className="value";value.textContent=setting==="xp"?(Number(user.value)||0)+" XP":(Number(user.value)||0)+" registros";const description=document.createElement("p");description.textContent=user.detail;card.append(name,value,detail,description);const actions=document.createElement("div");actions.className="user-actions";let amount=null;if(setting==="xp"){amount=document.createElement("input");amount.type="number";amount.min="0";amount.step="1";amount.placeholder="Quantidade de XP";amount.setAttribute("aria-label","Quantidade de XP para "+user.userId);actions.append(amount)}const addAction=(label,action)=>{const button=document.createElement("button");button.type="button";button.textContent=label;if(action==="reset")button.className="danger";button.addEventListener("click",()=>changeUser(button,user.userId,action,amount?.value));actions.append(button)};if(setting==="xp"){addAction("Definir","set");addAction("Adicionar","add");addAction("Retirar","subtract")}addAction(setting==="xp"?"Zerar XP":"Apagar registro","reset");card.append(actions);users.append(card)}if(total>items.length){const more=document.createElement("p");more.className="muted";more.textContent="Mostrando "+items.length+" de "+total+" registros. Refine a busca pelo nome ou ID.";users.append(more)}}
     async function loadUsers(query=""){feedback.classList.remove("error");feedback.textContent="Carregando registros...";try{const result=await api("/api/account/local/admin-rp-state",{scope,setting,query});renderUsers(result.users||[],result.total||0);feedback.textContent=(result.total||0)+" registro(s) encontrado(s)."}catch(error){showError(error.message)}}
-    async function changeUser(button,userId,action,amount){if(action==="reset"&&!window.confirm("Confirma zerar/remover os dados deste usuário?"))return;button.disabled=true;feedback.classList.remove("error");feedback.textContent="Atualizando registro...";try{await api("/api/account/local/admin-rp-action",{scope,setting,userId,action,amount});await loadUsers(document.getElementById("search").value)}catch(error){showError(error.message)}finally{button.disabled=false}}
+    async function changeUser(button,userId,action,amount){if(action==="reset"&&!await showStyledConfirm("Confirma zerar/remover os dados deste usuário?"))return;button.disabled=true;feedback.classList.remove("error");feedback.textContent="Atualizando registro...";try{await api("/api/account/local/admin-rp-action",{scope,setting,userId,action,amount});await loadUsers(document.getElementById("search").value)}catch(error){showError(error.message)}finally{button.disabled=false}}
     enabled.addEventListener("change",async()=>{const desired=enabled.checked;enabled.disabled=true;try{const result=await api("/api/account/local/admin-settings",{scope,setting,enabled:desired});enabled.checked=result.settings[setting]===true;state.textContent=enabled.checked?"Ativado":"Desativado";feedback.classList.toggle("error",Boolean(result.announcementWarning));feedback.textContent=result.announcementWarning||result.message||"Configuração atualizada."}catch(error){showError(error.message);enabled.checked=!desired}finally{enabled.disabled=false}});
     document.getElementById("searchForm").addEventListener("submit",event=>{event.preventDefault();loadUsers(document.getElementById("search").value)});
-    document.getElementById("resetAll").addEventListener("click",async event=>{if(!window.confirm("Esta ação é irreversível e vai resetar os dados de todos os membros neste escopo. Deseja continuar?"))return;const button=event.currentTarget;button.disabled=true;feedback.classList.remove("error");feedback.textContent="Resetando dados...";try{const result=await api("/api/account/local/admin-rp-action",{scope,setting,action:"resetAll"});await loadUsers(document.getElementById("search").value);feedback.textContent="Reset concluído para "+(Number(result.result?.resetCount)||0)+" registro(s)."}catch(error){showError(error.message)}finally{button.disabled=false}});
+    document.getElementById("resetAll").addEventListener("click",async event=>{if(!await showStyledConfirm("Esta ação é irreversível e vai resetar os dados de todos os membros neste escopo. Deseja continuar?"))return;const button=event.currentTarget;button.disabled=true;feedback.classList.remove("error");feedback.textContent="Resetando dados...";try{const result=await api("/api/account/local/admin-rp-action",{scope,setting,action:"resetAll"});await loadUsers(document.getElementById("search").value);feedback.textContent="Reset concluído para "+(Number(result.result?.resetCount)||0)+" registro(s)."}catch(error){showError(error.message)}finally{button.disabled=false}});
     if(setting==="xp"){const destination=document.getElementById("destination"),muted=document.getElementById("muted");document.getElementById("saveXp").addEventListener("click",async event=>{const button=event.currentTarget;button.disabled=true;feedback.classList.remove("error");feedback.textContent="Salvando configurações de XP...";try{const result=await api("/api/account/local/admin-xp",{scope,config:{muted:muted.checked,destination:destination.value}});feedback.classList.toggle("error",Boolean(result.announcementWarning));feedback.textContent=result.announcementWarning||"Configurações de XP salvas."}catch(error){showError(error.message)}finally{button.disabled=false}});api("/api/account/local/admin-xp-state",{scope}).then(({config,destinations})=>{muted.checked=config.muted;destination.replaceChildren(new Option(context.platform==="discord"?"Onde o XP foi ganho":"Tópico onde o XP foi ganho",""));for(const item of destinations||[])destination.add(new Option(item.name,item.id));destination.value=config.threadId||config.chatId||"";if(context.platform==="telegram"&&!(destinations||[]).length)document.getElementById("destinationHint").textContent="Nenhum tópico conhecido. Envie uma mensagem em cada tópico para que ele apareça nesta lista."}).catch(error=>showError(error.message))}
     api("/api/account/local/admin-settings-state",{scope}).then(({settings})=>{enabled.checked=settings[setting]===true;state.textContent=enabled.checked?"Ativado":"Desativado"}).catch(error=>{enabled.disabled=true;showError(error.message)});
     loadUsers();
@@ -4742,9 +6613,9 @@ function renderWelcomeAdmin(data) {
       <div><h2 id="formTitle">Mensagem de boas-vindas</h2><p id="scopeLabel" class="muted"></p></div>
       <label class="setting"><span><strong id="enabledLabel">Ativar boas-vindas</strong><small id="enabledStatus" class="muted">Carregando estado...</small></span><input id="enabled" type="checkbox" disabled></label>
       ${destinationField}
-      <label>Formato da mensagem<select name="mode"><option value="texto">Somente texto</option><option value="media">Mídia com legenda</option></select></label>
+      <label>Formato da mensagem<select name="mode"><option value="texto">Somente texto</option><option value="media">Mídia com legenda</option><option value="banner">Banner de boas-vindas</option></select><small id="modeHelp" class="muted">O banner combina a foto do perfil e o logo do grupo com uma imagem de fundo opcional.</small></label>
       <label>Mensagem<textarea name="text" maxlength="2000" rows="5" required></textarea><small class="muted">Variáveis disponíveis: {user}, {mention}, {group}, {server}, {count} e {members}.</small></label>
-      <section class="media"><strong>Mídia</strong><p id="mediaStatus">Nenhuma mídia configurada.</p><label>Enviar imagem ou vídeo (JPEG, PNG, WebP, GIF ou MP4; até 8 MB)<input type="file" name="mediaFile" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4"></label><div class="actions"><button type="button" id="uploadMedia">Enviar mídia</button><button type="button" id="removeMedia" hidden>Remover mídia</button></div></section>
+      <section class="media"><strong>Mídia</strong><p id="mediaStatus">Nenhuma mídia configurada.</p><p class="muted">No modo banner, somente uma imagem estática é usada como fundo. O fundo é desfocado e define as cores de destaque; sem imagem, será criado um fundo estilizado.</p><label>Enviar imagem ou vídeo (JPEG, PNG, WebP, GIF ou MP4; até 8 MB)<input type="file" name="mediaFile" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4"></label><div class="actions"><button type="button" id="uploadMedia">Enviar mídia</button><button type="button" id="removeMedia" hidden>Remover mídia</button></div></section>
       <p class="feedback" id="feedback" role="status" aria-live="polite"></p>
       <div class="actions"><button type="submit" class="primary">Salvar configurações</button></div>
     </form>
@@ -4752,18 +6623,20 @@ function renderWelcomeAdmin(data) {
     const context=${context};
     let requestedScope=null;try{requestedScope=JSON.parse(new URLSearchParams(location.search).get("scope")||"null")}catch{}
     let activeSetting="welcome",activeScope=requestedScope||{level:context.platform==="whatsapp"?"chat":"server"},isTopicScope=context.platform==="telegram"&&activeScope.level==="topic";
-    const form=document.getElementById("welcomeForm"),feedback=document.getElementById("feedback"),mediaStatus=document.getElementById("mediaStatus"),enabled=document.getElementById("enabled"),enabledStatus=document.getElementById("enabledStatus");
+    const form=document.getElementById("welcomeForm"),feedback=document.getElementById("feedback"),mediaStatus=document.getElementById("mediaStatus"),enabled=document.getElementById("enabled"),enabledStatus=document.getElementById("enabledStatus"),modeSelect=form.elements.mode,bannerOption=modeSelect.querySelector('option[value="banner"]'),modeHelp=document.getElementById("modeHelp");
     const destination=document.getElementById("destinationChannel"),topicSelect=document.getElementById("topicSelect");
     function showError(message){feedback.classList.add("error");feedback.textContent=message}
     async function api(path,body={}){const response=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({platform:context.platform,groupId:context.groupId,...body})});const result=await response.json();if(!response.ok)throw new Error(result.error||"Não foi possível atualizar a configuração.");return result}
     function setMedia(media){mediaStatus.textContent=media?(media.fileName||"Mídia configurada")+" · "+(media.type||"arquivo"):"Nenhuma mídia configurada.";document.getElementById("removeMedia").hidden=!media}
+    function updateModeHelp(){bannerOption.textContent=activeSetting==="welcome"?"Banner de boas-vindas":"Banner de despedida";modeHelp.textContent=modeSelect.value==="banner"?"Inclui o nome e a foto do perfil, o logo do grupo quando disponível e uma imagem estática como fundo desfocado.":modeSelect.value==="media"?"Envia a mídia configurada junto com a mensagem.":"Envia somente a mensagem de texto."}
     function scopeName(){if(context.platform==="telegram"&&isTopicScope)return "Tópico · "+(topicSelect.selectedOptions[0]?.textContent||"selecionado");return context.platform==="discord"?"Servidor inteiro":context.platform==="telegram"?"Grupo todo + chat principal":"Grupo"}
-    async function loadConfig(){let loaded=false;feedback.classList.remove("error");feedback.textContent="Carregando configurações...";enabled.disabled=true;enabledStatus.textContent="Carregando estado...";form.querySelectorAll("input,textarea,select,button").forEach(control=>control.disabled=true);try{const [{config},{settings}]=await Promise.all([api("/api/account/local/admin-"+activeSetting+"-state",{scope:activeScope}),api("/api/account/local/admin-settings-state",{scope:activeScope})]);form.elements.mode.value=config.mode||"texto";form.elements.text.value=config.text||"";if(destination)destination.value=config.channelId||"";setMedia(config.media);document.getElementById("scopeLabel").textContent=scopeName();document.getElementById("enabledLabel").textContent=(activeSetting==="welcome"?"Ativar boas-vindas":"Ativar despedidas");enabled.checked=settings[activeSetting]===true;enabledStatus.textContent=enabled.checked?"Ativado":"Desativado";feedback.textContent="";loaded=true}catch(error){showError(error.message)}finally{form.querySelectorAll("input,textarea,select,button").forEach(control=>control.disabled=false);enabled.disabled=!loaded}}
-    document.querySelectorAll("[data-setting]").forEach(button=>button.addEventListener("click",()=>{activeSetting=button.dataset.setting;document.querySelectorAll("[data-setting]").forEach(tab=>tab.setAttribute("aria-selected",String(tab===button)));document.getElementById("formTitle").textContent=activeSetting==="welcome"?"Mensagem de boas-vindas":"Mensagem de despedida";document.getElementById("enabledLabel").textContent=activeSetting==="welcome"?"Ativar boas-vindas":"Ativar despedidas";loadConfig()}));
+    async function loadConfig(){let loaded=false;feedback.classList.remove("error");feedback.textContent="Carregando configurações...";enabled.disabled=true;enabledStatus.textContent="Carregando estado...";form.querySelectorAll("input,textarea,select,button").forEach(control=>control.disabled=true);try{const [{config},{settings}]=await Promise.all([api("/api/account/local/admin-"+activeSetting+"-state",{scope:activeScope}),api("/api/account/local/admin-settings-state",{scope:activeScope})]);modeSelect.value=config.mode||"texto";updateModeHelp();form.elements.text.value=config.text||"";if(destination)destination.value=config.channelId||"";setMedia(config.media);document.getElementById("scopeLabel").textContent=scopeName();document.getElementById("enabledLabel").textContent=(activeSetting==="welcome"?"Ativar boas-vindas":"Ativar despedidas");enabled.checked=settings[activeSetting]===true;enabledStatus.textContent=enabled.checked?"Ativado":"Desativado";feedback.textContent="";loaded=true}catch(error){showError(error.message)}finally{form.querySelectorAll("input,textarea,select,button").forEach(control=>control.disabled=false);enabled.disabled=!loaded;updateModeHelp()}}
+    document.querySelectorAll("[data-setting]").forEach(button=>button.addEventListener("click",()=>{activeSetting=button.dataset.setting;updateModeHelp();document.querySelectorAll("[data-setting]").forEach(tab=>tab.setAttribute("aria-selected",String(tab===button)));document.getElementById("formTitle").textContent=activeSetting==="welcome"?"Mensagem de boas-vindas":"Mensagem de despedida";document.getElementById("enabledLabel").textContent=activeSetting==="welcome"?"Ativar boas-vindas":"Ativar despedidas";loadConfig()}));
+    modeSelect.addEventListener("change",updateModeHelp);
     if(context.platform==="telegram"){const groupButton=document.getElementById("groupScope"),topicsButton=document.getElementById("topicsScope"),topicField=document.getElementById("topicField");topicsButton.addEventListener("click",()=>{isTopicScope=true;topicsButton.setAttribute("aria-pressed","true");groupButton.setAttribute("aria-pressed","false");topicField.hidden=false;if(topicSelect.value){activeScope={level:"topic",topicId:topicSelect.value};loadConfig()}else{feedback.textContent="Selecione um tópico para carregar as configurações."}});groupButton.addEventListener("click",()=>{isTopicScope=false;topicsButton.setAttribute("aria-pressed","false");groupButton.setAttribute("aria-pressed","true");topicField.hidden=true;activeScope={level:"server"};loadConfig()});topicSelect.addEventListener("change",()=>{if(topicSelect.value){activeScope={level:"topic",topicId:topicSelect.value};loadConfig()}})}
     enabled.addEventListener("change",async()=>{const desired=enabled.checked;enabled.disabled=true;feedback.classList.remove("error");feedback.textContent="Atualizando estado...";try{const result=await api("/api/account/local/admin-settings",{setting:activeSetting,scope:activeScope,enabled:desired});enabled.checked=result.settings[activeSetting]===true;enabledStatus.textContent=enabled.checked?"Ativado":"Desativado";feedback.classList.toggle("error",Boolean(result.announcementWarning));feedback.textContent=result.announcementWarning||"Estado atualizado."}catch(error){enabled.checked=!desired;showError(error.message)}finally{enabled.disabled=false}});
     document.getElementById("uploadMedia").addEventListener("click",async()=>{const file=form.elements.mediaFile.files?.[0];if(!file){showError("Selecione uma imagem ou vídeo antes de enviar.");return}if(file.size>8*1024*1024){showError("A mídia deve ter até 8 MB.");return}const button=document.getElementById("uploadMedia");button.disabled=true;feedback.classList.remove("error");feedback.textContent="Enviando mídia...";try{const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(new Error("Não foi possível ler o arquivo selecionado."));reader.readAsDataURL(file)});const result=await api("/api/account/local/admin-"+activeSetting+"-media",{scope:activeScope,mimeType:file.type,data});setMedia(result.config.media);form.elements.mediaFile.value="";feedback.textContent="Mídia atualizada."}catch(error){showError(error.message)}finally{button.disabled=false}});
-    document.getElementById("removeMedia").addEventListener("click",async()=>{if(!window.confirm("Remover a mídia configurada?"))return;const button=document.getElementById("removeMedia");button.disabled=true;feedback.classList.remove("error");feedback.textContent="Removendo mídia...";try{const result=await api("/api/account/local/admin-"+activeSetting+"-media",{scope:activeScope,remove:true});setMedia(result.config.media);feedback.textContent="Mídia removida."}catch(error){showError(error.message)}finally{button.disabled=false}});
+    document.getElementById("removeMedia").addEventListener("click",async()=>{if(!await showStyledConfirm("Remover a mídia configurada?"))return;const button=document.getElementById("removeMedia");button.disabled=true;feedback.classList.remove("error");feedback.textContent="Removendo mídia...";try{const result=await api("/api/account/local/admin-"+activeSetting+"-media",{scope:activeScope,remove:true});setMedia(result.config.media);feedback.textContent="Mídia removida."}catch(error){showError(error.message)}finally{button.disabled=false}});
     form.addEventListener("submit",async event=>{event.preventDefault();const button=form.querySelector('[type="submit"]');button.disabled=true;feedback.classList.remove("error");feedback.textContent="Salvando...";try{const config={mode:form.elements.mode.value,text:form.elements.text.value};if(destination)config.channelId=destination.value;const result=await api("/api/account/local/admin-"+activeSetting,{scope:activeScope,config});setMedia(result.config.media);feedback.textContent="Configurações salvas."}catch(error){showError(error.message)}finally{button.disabled=false}});
     async function initialize(){try{const options=await api("/api/account/local/admin-systems-options");if(destination){destination.innerHTML='<option value="">Selecione um canal</option>';for(const channel of options.chatChannels||[]){const option=document.createElement("option");option.value=channel.id;option.textContent=channel.name;destination.append(option)}}if(context.platform==="telegram"){topicSelect.innerHTML='<option value="">Selecione um tópico</option>';for(const topic of options.topics||[]){const option=document.createElement("option");option.value=topic.id;option.textContent=topic.name;topicSelect.append(option)}if(!options.isForum){document.getElementById("topicsScope").hidden=true;document.getElementById("topicField").hidden=true;isTopicScope=false;activeScope={level:"server"}}else if(isTopicScope){document.getElementById("topicsScope").setAttribute("aria-pressed","true");document.getElementById("groupScope").setAttribute("aria-pressed","false");document.getElementById("topicField").hidden=false;topicSelect.value=activeScope.topicId||""}}await loadConfig()}catch(error){showError(error.message)}}
     initialize();
@@ -4825,7 +6698,7 @@ function renderSchedulesAdmin(data) {
     document.getElementById("uploadMedia").addEventListener("click",uploadMedia);
     document.getElementById("removeMedia").addEventListener("click",async()=>{if(!activeMedia||!form.elements.id.value)return;try{const result=await api("/api/account/local/admin-schedules",{scope:activeScope,action:"removeMedia",id:form.elements.id.value});setMedia(result.schedule.message.media);await loadList();showFeedback("Mídia removida.")}catch(error){showFeedback(error.message,true)}});
     form.addEventListener("submit",async event=>{event.preventDefault();const button=form.querySelector('[type="submit"]');button.disabled=true;showFeedback("Salvando agendamento...");try{if(!isEditing)activeScope=buildScope();const id=form.elements.id.value;const result=await api("/api/account/local/admin-schedules",{scope:activeScope,action:id?"update":"create",id,config:collectConfig()});form.elements.id.value=result.schedule.id;isEditing=true;document.getElementById("targetPicker").hidden=true;document.getElementById("formTarget").textContent="Destino: "+scheduleTarget(activeScope);setMedia(result.schedule.message.media);await loadList();showFeedback("Agendamento salvo.")}catch(error){showFeedback(error.message,true)}finally{button.disabled=false}});
-    list.addEventListener("click",async event=>{const button=event.target.closest("[data-action]");if(!button)return;const item=activeItems.find(schedule=>schedule.id===button.dataset.id);if(!item)return;if(button.dataset.action==="edit"){activeScope=item.scope;switchTab("create");isEditing=true;setForm(item);return}const action=button.dataset.action;if(action==="delete"&&!confirm('Remover o agendamento "'+item.name+'"?'))return;if(action==="test"&&!confirm("Enviar agora uma mensagem de teste para "+item.targetName+"?"))return;button.disabled=true;try{await api("/api/account/local/admin-schedules",{scope:item.scope,action:action==="on"||action==="off"?"toggle":action,id:item.id,enabled:action==="on"});await loadList()}catch(error){window.alert(error.message)}finally{button.disabled=false}});
+    list.addEventListener("click",async event=>{const button=event.target.closest("[data-action]");if(!button)return;const item=activeItems.find(schedule=>schedule.id===button.dataset.id);if(!item)return;if(button.dataset.action==="edit"){activeScope=item.scope;switchTab("create");isEditing=true;setForm(item);return}const action=button.dataset.action;if(action==="delete"&&!await showStyledConfirm('Remover o agendamento "'+item.name+'"?'))return;if(action==="test"&&!await showStyledConfirm("Enviar agora uma mensagem de teste para "+item.targetName+"?"))return;button.disabled=true;try{await api("/api/account/local/admin-schedules",{scope:item.scope,action:action==="on"||action==="off"?"toggle":action,id:item.id,enabled:action==="on"});await loadList()}catch(error){await showStyledAlert(error.message)}finally{button.disabled=false}});
     async function initialize(){try{options=await api("/api/account/local/admin-systems-options");if(context.platform==="discord"){const category=document.getElementById("scheduleCategory"),channel=document.getElementById("scheduleChannel");const map=new Map();for(const item of options.chatChannels||[]){const key=item.categoryId||"__none__";if(!map.has(key))map.set(key,key==="__none__"?"Sem categoria":options.categories.find(cat=>cat.id===key)?.name||"Categoria")}for(const [id,name]of map)category.add(new Option(name,id));function fillChannels(categoryId){channel.innerHTML='<option value="">Selecione um chat</option>';const actualCategoryId=categoryId==="__none__"?"":categoryId;for(const item of options.chatChannels||[]){if(item.categoryId!==actualCategoryId)continue;channel.add(new Option(item.name,item.id))}channel.disabled=!(options.chatChannels||[]).some(item=>item.categoryId===actualCategoryId)}category.addEventListener("change",()=>fillChannels(category.value));if(requestedScope?.channelId){category.value=requestedScope.categoryId||"__none__";fillChannels(category.value);channel.value=requestedScope.channelId}}else if(context.platform==="telegram"){for(const topic of options.topics||[])document.getElementById("scheduleTopic").add(new Option(topic.name,topic.id));const topicsButton=document.getElementById("scheduleTopicScope"),groupButton=document.getElementById("scheduleGroupScope");topicsButton.addEventListener("click",()=>{topicsButton.setAttribute("aria-pressed","true");groupButton.setAttribute("aria-pressed","false");document.getElementById("scheduleTopicField").hidden=false});groupButton.addEventListener("click",()=>{topicsButton.setAttribute("aria-pressed","false");groupButton.setAttribute("aria-pressed","true");document.getElementById("scheduleTopicField").hidden=true});if(requestedScope?.level==="topic"){topicsButton.click();document.getElementById("scheduleTopic").value=requestedScope.topicId||""}if(!options.isForum)topicsButton.hidden=true}await loadList()}catch(error){list.innerHTML="";const message=document.createElement("p");message.className="feedback error";message.textContent=error.message;list.append(message)}}
     initialize();
   </script></body></html>`;
@@ -4936,9 +6809,10 @@ function renderEconomyAdmin(data) {
     </section>
     <section id="signalPanel" class="panel" role="tabpanel" hidden><h2>Busca de Sinais Local</h2><p class="muted">Configure preço, chances, garantias e os prêmios possíveis de cada raridade. As chances devem totalizar 100%.</p>
       <form id="signalForm" novalidate><label class="setting"><span><strong>Ativar Busca Local</strong><small class="muted">Disponibiliza a busca local no painel de Busca de Sinais.</small></span><input name="enabled" type="checkbox"></label>
+        <label class="setting"><span><strong>Permitir Busca Especializada</strong><small class="muted">Desative para ocultar a modalidade Especializada neste grupo, sem pausar a Busca Local.</small></span><input name="specializedEnabled" type="checkbox"></label>
         <label style="margin-top:12px">Preço por busca em SatCoins<input name="price" inputmode="decimal" required></label>
         <nav id="signalRarityTabs" class="tabs" role="tablist" aria-label="Raridade da Busca Local"></nav><div id="signalTiers"></div>
-        <label style="margin-top:14px">Destaques (até 2)<select id="signalFeatured" multiple size="6"></select><small class="muted">Use Ctrl ou Cmd para selecionar mais de um.</small></label>
+        <label style="margin-top:14px">Destaque da Busca Local (escolha 1)<select id="signalFeatured" multiple size="6"></select><small class="muted">Escolha no máximo um prêmio que esteja configurado em alguma raridade.</small></label>
         <div class="actions"><button class="primary" type="submit">Salvar Busca Local</button></div>
       </form><p id="signalFeedback" class="feedback" role="status"></p>
       <style>
@@ -5002,7 +6876,7 @@ function renderEconomyAdmin(data) {
           button.addEventListener("click",async()=>{
             const value=amount.value.trim();
             if(!/^\\d+(?:[.,]\\d{1,2})?$/.test(value)){show("balanceFeedback","Informe um valor válido com até duas casas decimais.",true);amount.focus();return}
-            if(action==="subtract"&&!window.confirm("Retirar "+value+" SatCoins da carteira de "+(user.displayName||user.userId)+"?"))return;
+            if(action==="subtract"&&!await showStyledConfirm("Retirar "+value+" SatCoins da carteira de "+(user.displayName||user.userId)+"?"))return;
             button.disabled=true;show("balanceFeedback","Atualizando carteira...");
             try{
               await api("/api/account/local/admin-rp-action",{scope:balanceScope,setting:"economy",userId:user.userId,action,amount:value});
@@ -5023,6 +6897,9 @@ function renderEconomyAdmin(data) {
       document.querySelectorAll("#vaultPanel,#storePanel,#signalPanel,#balancesPanel").forEach(panel=>{panel.hidden=panel.id!==tab.getAttribute("aria-controls")});
       if(tab.dataset.economyTab==="balances"&&!balancesLoaded)loadBalanceUsers("");
     }));
+    const requestedEconomyTab=new URLSearchParams(location.search).get("aba");
+    const initialEconomyTab=Array.from(document.querySelectorAll("[data-economy-tab]")).find(tab=>tab.dataset.economyTab===requestedEconomyTab);
+    if(initialEconomyTab)initialEconomyTab.click();
     document.querySelectorAll("[data-store-tab]").forEach(tab=>tab.addEventListener("click",()=>{
       document.querySelectorAll("[data-store-tab]").forEach(item=>item.setAttribute("aria-selected",String(item===tab)));
       document.querySelectorAll("#storeCreatePanel,#storeEditPanel,#storeOrdersPanel").forEach(panel=>{panel.hidden=panel.id!==tab.getAttribute("aria-controls")});
@@ -5103,7 +6980,7 @@ function renderEconomyAdmin(data) {
       for(const item of state.store.items){const row=document.createElement("article"),name=document.createElement("strong"),detail=document.createElement("p"),actions=document.createElement("div"),edit=document.createElement("button"),remove=document.createElement("button");
         row.className="row";name.textContent=item.name;detail.textContent="#"+item.id+" · "+item.category+" · "+formatMoney(item.price)+" · Estoque: "+(item.quantity===null?"infinito":item.quantity)+(item.rarity?" · "+item.rarity:"");
         actions.className="actions";edit.type="button";edit.textContent="Editar";edit.addEventListener("click",()=>{storeItemEditForm.elements.id.value=item.id;storeItemEditForm.elements.name.value=item.name;storeItemEditForm.elements.category.value=item.category;storeItemEditForm.elements.price.value=money(item.price);storeItemEditForm.elements.quantity.value=item.quantity===null?"infinito":String(item.quantity);storeItemEditForm.elements.rarity.value=item.rarity||"";storeItemEditForm.hidden=false;document.getElementById("storeEditTab").click();storeItemEditForm.scrollIntoView({block:"center"})});
-        remove.type="button";remove.className="danger";remove.textContent="Remover";remove.addEventListener("click",async()=>{if(!window.confirm("Remover "+item.name+" do catálogo?"))return;await saveStore({action:"remove",itemId:item.id},"Item removido.")});
+        remove.type="button";remove.className="danger";remove.textContent="Remover";remove.addEventListener("click",async()=>{if(!await showStyledConfirm("Remover "+item.name+" do catálogo?"))return;await saveStore({action:"remove",itemId:item.id},"Item removido.")});
         actions.append(edit,remove);row.append(name,detail,actions);storeItems.append(row);
       }
       storeOrders.replaceChildren();if(!state.orders.length){const empty=document.createElement("p");empty.className="empty";empty.textContent="Nenhum pedido pendente.";storeOrders.append(empty)}
@@ -5132,7 +7009,7 @@ function renderEconomyAdmin(data) {
       parent.append(group);
     }
     function renderSignal(state){
-      signalState=state;const cfg=state.localSignalSearch||state;document.getElementById("signalForm").elements.enabled.checked=cfg.enabled;document.getElementById("signalForm").elements.price.value=money(cfg.price);tiersNode.replaceChildren();
+      signalState=state;const cfg=state.localSignalSearch||state;document.getElementById("signalForm").elements.enabled.checked=cfg.enabled;document.getElementById("signalForm").elements.specializedEnabled.checked=cfg.specializedEnabled;document.getElementById("signalForm").elements.price.value=money(cfg.price);tiersNode.replaceChildren();
       rarityTabs.replaceChildren();
       for(const rarity of rarities){const tab=document.createElement("button");tab.type="button";tab.id="signalRarityTab-"+rarity.key;tab.setAttribute("role","tab");tab.setAttribute("aria-controls","signalRarityPanel-"+rarity.key);tab.setAttribute("aria-selected",String(rarity.key===activeRarity));tab.textContent=rarity.label;tab.addEventListener("click",()=>{activeRarity=rarity.key;renderSignalVisibility()});rarityTabs.append(tab)}
       for(const rarity of rarities){const tier=cfg.tiers[rarity.key],fieldset=document.createElement("fieldset"),legend=document.createElement("legend"),grid=document.createElement("div");fieldset.className="tier";fieldset.id="signalRarityPanel-"+rarity.key;fieldset.setAttribute("role","tabpanel");fieldset.setAttribute("aria-labelledby","signalRarityTab-"+rarity.key);fieldset.dataset.rarity=rarity.key;fieldset.hidden=rarity.key!==activeRarity;legend.textContent=rarity.label;grid.className="grid";
@@ -5143,13 +7020,15 @@ function renderEconomyAdmin(data) {
         checkboxGroup(fieldset,"Itens da Loja do Bot",cfg.botItems,tier.botItems,"bot");
         checkboxGroup(fieldset,"Itens do Mercado Local",cfg.marketItems,tier.marketItems.map(String),"market");
         checkboxGroup(fieldset,"Fundos de perfil",cfg.backgrounds,tier.backgrounds,"background");
-        checkboxGroup(fieldset,"Outlines de perfil",cfg.outlines,tier.outlines,"outline");tiersNode.append(fieldset);
+        checkboxGroup(fieldset,"Outlines de perfil",cfg.outlines,tier.outlines,"outline");
+        checkboxGroup(fieldset,"Personagens RPG",cfg.characters.filter(item=>item.rarity===rarity.key),tier.characters,"character");tiersNode.append(fieldset);
       }
-      featuredNode.replaceChildren();const selected=cfg.featured.map(item=>item.type==="market"?"market:"+item.id:item.type+":"+item.key),options=[];
+      featuredNode.replaceChildren();const selected=cfg.featured.map(item=>item.type==="market"||item.type==="character"?item.type+":"+item.id:item.type+":"+item.key),options=[];
       for(const rarity of rarities){const tier=cfg.tiers[rarity.key];for(const key of tier.botItems)options.push({type:"bot",key,label:cfg.botItems.find(item=>item.key===key)?.name});
         for(const id of tier.marketItems)options.push({type:"market",key:id,label:cfg.marketItems.find(item=>item.id===id)?.name});
         for(const key of tier.backgrounds)options.push({type:"background",key,label:"Fundo "+cfg.backgrounds.find(item=>item.key===key)?.name});
         for(const key of tier.outlines)options.push({type:"outline",key,label:"Outline "+cfg.outlines.find(item=>item.key===key)?.name});
+        for(const id of tier.characters)options.push({type:"character",key:id,label:cfg.characters.find(item=>item.id===id)?.name});
       }
       const seen=new Set();for(const option of options){const value=option.type+":"+option.key;if(seen.has(value))continue;seen.add(value);const node=new Option(option.label||value,value);node.selected=selected.includes(value);featuredNode.add(node)}
     }
@@ -5167,13 +7046,13 @@ function renderEconomyAdmin(data) {
       for(const fieldset of tiersNode.querySelectorAll("[data-rarity]")){const rarity=fieldset.dataset.rarity,cashMin=fieldset.elements.cashMin.value.trim(),cashMax=fieldset.elements.cashMax.value.trim();
         if(Boolean(cashMin)!==Boolean(cashMax)){const message="Informe mínimo e máximo de SatCoins ou deixe ambos vazios.";show("signalFeedback",message,true);showSignalSaveResult("Não foi possível salvar",message,true);return}
         const selected=type=>[...fieldset.querySelectorAll('[data-prize-type="'+type+'"]:checked')].map(input=>input.value);
-        tiers[rarity]={chance:Number(fieldset.elements.chance.value),guaranteeAfter:Number(fieldset.elements.guaranteeAfter.value)||null,cashMin:cashMin||null,cashMax:cashMax||null,botItems:selected("bot"),marketItems:selected("market").map(Number),backgrounds:selected("background"),outlines:selected("outline")};
+        tiers[rarity]={chance:Number(fieldset.elements.chance.value),guaranteeAfter:Number(fieldset.elements.guaranteeAfter.value)||null,cashMin:cashMin||null,cashMax:cashMax||null,botItems:selected("bot"),marketItems:selected("market").map(Number),backgrounds:selected("background"),outlines:selected("outline"),characters:selected("character").map(Number)};
       }
-      const featured=[...featuredNode.selectedOptions].map(option=>{const [type,value]=option.value.split(":");return type==="market"?{type,id:Number(value)}:{type,key:value}});
-      if(featured.length>2){const message="Escolha no máximo dois destaques.";show("signalFeedback",message,true);showSignalSaveResult("Não foi possível salvar",message,true);return}
+      const featured=[...featuredNode.selectedOptions].map(option=>{const [type,value]=option.value.split(":");return type==="market"||type==="character"?{type,id:Number(value)}:{type,key:value}});
+      if(featured.length>1){const message="Escolha somente um destaque.";show("signalFeedback",message,true);showSignalSaveResult("Não foi possível salvar",message,true);return}
       const button=form.querySelector('[type="submit"]');button.disabled=true;show("signalFeedback","Salvando...");
       try{
-        const result=await api("/api/account/local/admin-local-signal-search",{config:{enabled:form.elements.enabled.checked,price:form.elements.price.value,tiers,featured}});
+        const result=await api("/api/account/local/admin-local-signal-search",{config:{enabled:form.elements.enabled.checked,specializedEnabled:form.elements.specializedEnabled.checked,price:form.elements.price.value,tiers,featured}});
         renderSignal(result);show("signalFeedback","Busca Local salva.");showSignalSaveResult("Busca Local salva","As configurações e os itens selecionados foram salvos com sucesso.");
       }catch(error){show("signalFeedback",error.message,true);showSignalSaveResult("Falha ao salvar Busca Local",error.message,true)}
       finally{button.disabled=false}
@@ -5204,43 +7083,58 @@ function renderCommunityVipAdmin(data) {
     <nav class="top"><a href="/painel-admin?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">← Administração</a><a href="/painel-local?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">Painel do membro</a></nav>
     <header class="hero"><small>CONFIGURAÇÃO LOCAL · ${escapeHtml(data.platform)}</small><h1>VIP de ${escapeHtml(data.groupName)}</h1><p class="muted">Gerencie assinaturas, ofertas da loja em SatCoins, pedidos em reais, comandos VIP e o cargo automático do Discord. Estas opções não alteram o VIPG global.</p></header>
     <section class="panel"><div><h2>Conceder VIP a um membro</h2><p class="muted">A duração é somada ao VIP atual; escolha permanente para remover a expiração.</p></div><form id="memberForm" class="offer-form"><div class="grid"><label>ID ou menção do membro<input name="userId" required maxlength="128" placeholder="ID da plataforma"></label><label>Duração<input name="duration" placeholder="30d, 2h30m"></label></div><label class="toggle"><input name="permanent" type="checkbox"> VIP permanente</label><div class="actions"><button class="primary" type="submit">Conceder VIP</button><button type="button" id="removeVip">Remover VIP</button></div></form><div class="list" id="members">${memberRows || '<p class="muted">Nenhum membro com VIP ativo registrado.</p>'}</div></section>
-    <section class="panel"><div><h2>Ofertas do VIP local</h2><p class="muted">Cadastre quantas durações e preços precisar. O preço manual é exibido em reais, sem cobrança automática.</p></div><form id="offerForm" class="offer-form"><input type="hidden" name="id"><div class="grid"><label>Tipo<select name="type"><option value="shop">Loja · SatCoins</option><option value="manual">Pedido · reais</option></select></label><label>Duração<input name="duration" required placeholder="30d"></label><label id="offerPriceLabel">Preço em SatCoins<input name="price" type="number" min="0" step="1" required></label></div><div class="actions"><button class="primary" type="submit">Salvar oferta</button><button type="button" id="clearOffer">Limpar</button></div></form><div class="grid"><div><h3>Loja local · SatCoins</h3><div class="list" id="shopOffers">${offerRows(data.communityVip.shopOffers, "shop") || '<p class="muted">Nenhuma oferta.</p>'}</div></div><div><h3>Pedido manual · reais</h3><div class="list" id="manualOffers">${offerRows(data.communityVip.manualOffers, "manual") || '<p class="muted">Nenhuma oferta.</p>'}</div></div></div></section>
+    <section class="panel"><div><h2>Ofertas do VIP local</h2><p class="muted">Cadastre quantas durações e preços precisar. O preço manual é exibido em reais, sem cobrança automática.</p></div><form id="offerForm" class="offer-form" novalidate><input type="hidden" name="id"><div class="grid"><label>Tipo<select name="type"><option value="shop">Loja · SatCoins</option><option value="manual">Pedido · reais</option></select></label><label>Duração<input name="duration" required placeholder="30d"></label><label id="offerPriceLabel">Preço em SatCoins<input name="price" type="number" min="0" step="0.01" required><small>Ex.: 700 ou 700.00 = 700 SatCoins.</small></label></div><div class="actions"><button class="primary" type="submit">Salvar oferta</button><button type="button" id="clearOffer">Limpar</button></div></form><div class="grid"><div><h3>Loja local · SatCoins</h3><div class="list" id="shopOffers">${offerRows(data.communityVip.shopOffers, "shop") || '<p class="muted">Nenhuma oferta.</p>'}</div></div><div><h3>Pedido manual · reais</h3><div class="list" id="manualOffers">${offerRows(data.communityVip.manualOffers, "manual") || '<p class="muted">Nenhuma oferta.</p>'}</div></div></div></section>
     <section class="panel"><div><h2>Pedidos manuais pendentes</h2><p class="muted">A aprovação concede o período salvo no pedido. Confirme o pagamento fora do bot antes de aprovar.</p></div><div class="list" id="orders">${pendingOrders || '<p class="muted">Nenhum pedido pendente.</p>'}</div></section>
-    <section class="panel"><div><h2>Comandos exclusivos para VIP</h2><p class="muted">A restrição usa o VIP local deste grupo/servidor; VIPG não controla estes comandos.</p></div><form id="commandForm" class="grid"><label>Nome do comando<input name="command" maxlength="64" required placeholder="comando"></label><label>Ação<select name="enabled"><option value="true">Adicionar à lista VIP</option><option value="false">Remover da lista VIP</option></select></label><button class="primary" type="submit">Salvar comando</button></form><div class="list" id="commands"></div></section>
+    <section class="panel"><div><h2>Comandos exclusivos para VIP</h2><p class="muted">Use o VIP local; ao ativar “Seguir VIPG”, assinantes globais também terão acesso.</p></div><form id="commandForm" class="grid"><label>Nome do comando<input name="command" maxlength="64" required placeholder="comando"></label><label>Ação<select name="enabled"><option value="true">Adicionar à lista VIP</option><option value="false">Remover da lista VIP</option></select></label><button class="primary" type="submit">Salvar comando</button></form><div class="list" id="commands"></div></section>
+    <section class="panel"><div><h2>Benefícios e metadados locais</h2><p class="muted">O VIPG global só conta como VIP local quando “Seguir VIPG” estiver ativado.</p></div><form id="vipSettingsForm" class="offer-form"><label class="toggle"><input name="followGlobalVip" type="checkbox"${data.communityVip.followGlobalVip ? " checked" : ""}> Seguir VIPG global e liberar os benefícios VIP locais</label>${data.platform === "whatsapp" ? `<label>Descrição local das figurinhas<textarea name="stickerDescription" maxlength="500" rows="3" placeholder="Vazia = usar a descrição global">${escapeHtml(data.communityVip.stickerDescription || "")}</textarea></label><label class="toggle"><input name="customStickerTagVipOnly" type="checkbox"${data.communityVip.customStickerTagVipOnly ? " checked" : ""}> Exigir VIP local (ou VIPG com “Seguir VIPG”) para usar a tag pessoal nas figurinhas</label>` : ""}<div class="actions"><button class="primary" type="submit">Salvar configurações</button><button type="button" id="clearStickerDescription"${data.platform === "whatsapp" ? "" : " hidden"}>Restaurar descrição global</button></div></form></section>
     ${data.platform === "discord" ? `<section class="panel"><div><h2>Cargo automático do Discord</h2><p class="muted">O bot precisa de Gerenciar Cargos e seu cargo mais alto deve estar acima do cargo VIP.</p></div><form id="roleForm" class="grid"><label>ID do cargo<input name="roleId" maxlength="32" value="${escapeHtml(data.communityVip.discordRoleId || "")}" placeholder="ID ou menção"></label><button class="primary" type="submit">Salvar cargo</button><button type="button" id="clearRole">Remover cargo</button></form></section>` : ""}
     <p class="feedback" id="feedback" role="status" aria-live="polite"></p>
   </main><script>
     const context=${context},feedback=document.getElementById("feedback"),offerForm=document.getElementById("offerForm");
     async function api(action,payload={}){const response=await fetch("/api/account/local/admin-community-vip",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...context,action,...payload})});const result=await response.json();if(!response.ok)throw new Error(result.error||"Não foi possível atualizar o VIP local.");return result}
     function show(message,error=false){feedback.textContent=message;feedback.classList.toggle("error",error)}
-    function durationMs(value){const text=String(value||"").toLowerCase(),regex=/(\d+(?:[.,]\d+)?)\\s*(d|dia|dias|h|hora|horas|m|min|minuto|minutos|s|seg|segundo|segundos)/g;let total=0,match;const scale={d:86400000,dia:86400000,dias:86400000,h:3600000,hora:3600000,horas:3600000,m:60000,min:60000,minuto:60000,minutos:60000,s:1000,seg:1000,segundo:1000,segundos:1000};while((match=regex.exec(text)))total+=Number(match[1].replace(",","."))*scale[match[2]];return Math.round(total)}
+    function showError(message){show(message,true);if(typeof window.showStyledAlert==="function")window.showStyledAlert(message)}
+    function durationMs(value){const text=String(value||"").toLowerCase(),regex=/([0-9]+(?:[.,][0-9]+)?)\\s*(d|dia|dias|h|hora|horas|m|min|minuto|minutos|s|seg|segundo|segundos)/g;let total=0,match;const scale={d:86400000,dia:86400000,dias:86400000,h:3600000,hora:3600000,horas:3600000,m:60000,min:60000,minuto:60000,minutos:60000,s:1000,seg:1000,segundo:1000,segundos:1000};while((match=regex.exec(text)))total+=Number(match[1].replace(",","."))*scale[match[2]];return Math.round(total)}
+    function parsePrice(value){const text=String(value||"").trim().replace(",",".");if(!/^\\d+(?:\\.\\d{1,2})?$/.test(text))return null;const [units,cents=""]=text.split(".");return Number(units)*100+Number(cents.padEnd(2,"0"))}
     function renderCommands(commands){const root=document.getElementById("commands");root.replaceChildren();if(!commands.length){root.textContent="Nenhum comando VIP configurado.";return}for(const command of commands){const row=document.createElement("div");row.className="vip-command";const name=document.createElement("span");name.textContent=command;const remove=document.createElement("button");remove.type="button";remove.textContent="Remover";remove.addEventListener("click",()=>saveCommand(command,false));row.append(name,remove);root.append(row)}}
-    function renderState(vip){renderCommands(vip.vipCommands||[])}
+    function renderState(vip){renderCommands(vip.vipCommands||[]);const form=document.getElementById("vipSettingsForm");form.elements.followGlobalVip.checked=vip.followGlobalVip===true;if(form.elements.stickerDescription)form.elements.stickerDescription.value=vip.stickerDescription||"";if(form.elements.customStickerTagVipOnly)form.elements.customStickerTagVipOnly.checked=vip.customStickerTagVipOnly===true}
     async function run(action,payload){const result=await api(action,payload);renderState(result.communityVip);show(result.message||"VIP local atualizado.");if(action==="member-set"||action==="member-remove"||action==="order-resolve"||action==="offer-upsert"||action==="offer-remove")window.setTimeout(()=>window.location.reload(),500);return result}
     document.getElementById("memberForm").addEventListener("submit",async event=>{event.preventDefault();const form=event.currentTarget,userId=form.elements.userId.value.trim(),permanent=form.elements.permanent.checked,ms=durationMs(form.elements.duration.value);if(!permanent&&!ms){show("Informe uma duração válida.",true);return}try{await run("member-set",{userId,permanent,durationMs:ms})}catch(error){show(error.message,true)}});
     async function removeMember(userId){try{await run("member-remove",{userId})}catch(error){show(error.message,true)}}
     document.getElementById("removeVip").addEventListener("click",()=>{const id=document.querySelector('#memberForm [name="userId"]').value.trim();if(id)removeMember(id);else show("Informe o ID do membro.",true)});
     document.getElementById("members").addEventListener("click",event=>{const button=event.target.closest("[data-remove-member]");if(button)removeMember(button.dataset.removeMember)});
-    offerForm.elements.type.addEventListener("change",()=>{const manual=offerForm.elements.type.value==="manual";document.getElementById("offerPriceLabel").innerHTML=manual?'Preço em reais<input name="price" type="number" min="0" step="0.01" required>':'Preço em SatCoins<input name="price" type="number" min="0" step="1" required';});
+    offerForm.elements.type.addEventListener("change",()=>{const manual=offerForm.elements.type.value==="manual";document.getElementById("offerPriceLabel").innerHTML=manual?'Preço em reais<input name="price" type="number" min="0" step="0.01" required>':'Preço em SatCoins<input name="price" type="number" min="0" step="0.01" required><small>Ex.: 700 ou 700.00 = 700 SatCoins.</small>';});
     document.getElementById("clearOffer").addEventListener("click",()=>{offerForm.reset();offerForm.elements.id.value="";offerForm.elements.type.dispatchEvent(new Event("change"))});
     document.querySelectorAll("[data-edit-offer]").forEach(button=>button.addEventListener("click",()=>{offerForm.elements.type.value=button.dataset.editOffer;offerForm.elements.type.dispatchEvent(new Event("change"));offerForm.elements.id.value=button.dataset.id;offerForm.elements.duration.value=(Number(button.dataset.duration)/86400000)+"d";offerForm.elements.price.value=button.dataset.editOffer==="manual"?(Number(button.dataset.price)/100).toFixed(2):button.dataset.price;offerForm.scrollIntoView({block:"center"})}));
     document.querySelectorAll("[data-delete-offer]").forEach(button=>button.addEventListener("click",async()=>{try{await run("offer-remove",{type:button.dataset.deleteOffer,offerId:Number(button.dataset.id)})}catch(error){show(error.message,true)}}));
-    offerForm.addEventListener("submit",async event=>{event.preventDefault();const type=offerForm.elements.type.value,ms=durationMs(offerForm.elements.duration.value),raw=offerForm.elements.price.value,price=type==="manual"?Math.round(Number(raw)*100):Number(raw);if(!ms||!Number.isSafeInteger(price)||price<0){show("Informe duração e preço válidos.",true);return}try{await run("offer-upsert",{type,offerId:offerForm.elements.id.value||null,durationMs:ms,...(type==="manual"?{priceCents:price}:{price})})}catch(error){show(error.message,true)}});
+    offerForm.addEventListener("submit",async event=>{event.preventDefault();const type=offerForm.elements.type.value,duration=offerForm.elements.duration.value.trim(),ms=durationMs(duration),price=parsePrice(offerForm.elements.price.value);if(!ms){showError("Duração inválida: "+JSON.stringify(duration)+". Use formatos como 1d, 2h30m ou 30 minutos.");return}if(price===null||!Number.isSafeInteger(price)||price<0){showError(type==="manual"?"Preço inválido. Informe um valor em reais, por exemplo 10,00.":"Preço inválido. Informe um valor em SatCoins, por exemplo 700 ou 700.00.");return}try{await run("offer-upsert",{type,offerId:offerForm.elements.id.value||null,durationMs:ms,...(type==="manual"?{priceCents:price}:{price})})}catch(error){showError(error.message)}});
     document.getElementById("orders").addEventListener("click",async event=>{const button=event.target.closest("[data-order-action]");if(!button)return;try{await run("order-resolve",{orderId:Number(button.dataset.id),status:button.dataset.orderAction})}catch(error){show(error.message,true)}});
     async function saveCommand(command,enabled){try{await run("command-set",{command,enabled})}catch(error){show(error.message,true)}}
     document.getElementById("commandForm").addEventListener("submit",async event=>{event.preventDefault();const form=event.currentTarget;await saveCommand(form.elements.command.value.trim(),form.elements.enabled.value==="true");form.reset()});
+    const vipSettingsForm=document.getElementById("vipSettingsForm");vipSettingsForm.addEventListener("submit",async event=>{event.preventDefault();const settings={followGlobalVip:vipSettingsForm.elements.followGlobalVip.checked};if(vipSettingsForm.elements.stickerDescription){settings.stickerDescription=vipSettingsForm.elements.stickerDescription.value;settings.customStickerTagVipOnly=vipSettingsForm.elements.customStickerTagVipOnly.checked}try{await run("settings-set",settings)}catch(error){show(error.message,true)}});
+    const clearStickerDescription=document.getElementById("clearStickerDescription");if(clearStickerDescription)clearStickerDescription.addEventListener("click",()=>{vipSettingsForm.elements.stickerDescription.value="";vipSettingsForm.requestSubmit()});
     const roleForm=document.getElementById("roleForm");if(roleForm){roleForm.addEventListener("submit",async event=>{event.preventDefault();try{await run("role-set",{roleId:roleForm.elements.roleId.value.trim()})}catch(error){show(error.message,true)}});document.getElementById("clearRole").addEventListener("click",async()=>{try{await run("role-set",{roleId:null})}catch(error){show(error.message,true)}})}
     renderCommands(${initialCommands});
   </script></body></html>`;
 }
 
-function renderGroupAdmin(data) {
+function canManageLocalVipPanel(permissionSnapshot) {
+  return Boolean(permissionSnapshot?.canManage ||
+    permissionSnapshot?.adminPermissions?.some(item =>
+      ["manageGroup", "manageRoles"].includes(item.key) && item.allowed
+    ));
+}
+
+function renderGroupAdmin(data, pageMode = "overview") {
   const groupType = data.platform === "discord" ? "Servidor" : "Grupo";
   const warningRows = data.moderation.entries.map(item =>
     `<li><div class="warning-identity"><strong>${escapeHtml(item.name || item.userId)}</strong><small>ID: ${escapeHtml(item.userId)}</small></div><strong class="warning-count">${item.count}/${data.moderation.max}</strong><details class="warning-history"><summary>Motivos das advertências (${item.count})</summary><ul>${item.legacyCount ? `<li>${item.legacyCount} advertência(s) antiga(s) sem motivo registrado</li>` : ""}${(item.records || []).map(record => `<li>${escapeHtml(record.reason || "Motivo não informado")}<small>${escapeHtml(formatWarningDate(record.createdAt))}</small></li>`).join("")}</ul></details><button type="button" class="moderation-action danger" data-warning-user="${escapeHtml(item.userId)}">Remover advertências</button></li>`
   ).join("");
   const rootLevel = data.platform === "whatsapp" ? "chat" : "server";
+  const punishmentSettingKeys = new Set(["antilink", "antimedia", "antipalavras", "antiraid", "blockcmd"]);
   const settingDefinitions = ADMIN_SYSTEM_SETTINGS.filter(setting => setting.scopes[data.platform]);
+  const punishmentSettings = settingDefinitions.filter(setting => punishmentSettingKeys.has(setting.key));
+  const generalSettings = settingDefinitions.filter(setting => !punishmentSettingKeys.has(setting.key));
   const localSignalRarityLabels = {
     comum: "Comum",
     incomum: "Incomum",
@@ -5261,14 +7155,16 @@ function renderGroupAdmin(data) {
       <div class="local-signal-choice-group"><strong>Itens do Mercado Local que podem sair</strong><div class="local-signal-check-list" data-local-market-items></div><small>Ao ganhar um item do Mercado Local, um pedido gratuito será criado para os administradores.</small></div>
       <div class="local-signal-choice-group"><strong>Fundos de perfil que podem sair</strong><div class="local-signal-check-list" data-local-background-items></div></div>
       <div class="local-signal-choice-group"><strong>Outlines de perfil que podem sair</strong><div class="local-signal-check-list" data-local-outline-items></div></div>
+      <div class="local-signal-choice-group"><strong>Personagens RPG que podem sair</strong><div class="local-signal-check-list" data-local-character-items></div><small>Repetir um personagem concede 1 ponto de Ascensão.</small></div>
     </fieldset>`).join("");
   const localSignalDialog = `<dialog class="antilink-dialog store2-dialog local-signal-dialog" id="localSignalDialog" aria-labelledby="localSignalTitle">
     <form id="localSignalForm">
       <header class="antilink-dialog-heading"><div><h2 id="localSignalTitle">Busca de Sinais Local</h2><p id="localSignalScopeLabel">Configure os prêmios e probabilidades deste grupo ou servidor.</p></div><button type="button" class="dialog-close" data-close-local-signal aria-label="Fechar">×</button></header>
-      <label class="autorepo-global-toggle"><input type="checkbox" name="enabled"><span><strong>Ativar Busca Local</strong><small>Quando ativa, aparece como um terceiro nível na página de Busca de Sinais.</small></span></label>
+      <label class="autorepo-global-toggle"><input type="checkbox" name="enabled"><span><strong>Ativar Busca Local</strong><small>Disponibiliza esta modalidade na página de Busca de Sinais.</small></span></label>
+      <label class="autorepo-global-toggle"><input type="checkbox" name="specializedEnabled"><span><strong>Permitir Busca Especializada</strong><small>Desative para pausar somente a modalidade Especializada neste grupo.</small></span></label>
       <label>Preço de uma busca em SatCoins<input type="text" name="price" inputmode="decimal" placeholder="100,00" required><small>O preço da busca x10 é calculado automaticamente.</small></label>
       <div class="local-signal-tier-list">${localSignalTierFields}</div>
-      <fieldset class="local-signal-featured"><legend>Destaques nos cartões (marque até 2)</legend><div class="local-signal-check-list" id="localSignalFeatured"></div></fieldset>
+      <fieldset class="local-signal-featured"><legend>Destaque da Busca Local (escolha 1)</legend><div class="local-signal-check-list" id="localSignalFeatured"></div></fieldset>
       <p class="antilink-form-feedback" id="localSignalFeedback" role="status" aria-live="polite"></p>
       <footer class="antilink-dialog-actions"><button type="button" data-close-local-signal>Cancelar</button><button type="submit" class="primary">Salvar Busca Local</button></footer>
     </form>
@@ -5342,14 +7238,47 @@ function renderGroupAdmin(data) {
         ? `<span class="state ${enabled ? "on" : "off"}" data-state="${setting.key}">${enabled ? "Ativo" : "Sem agendamentos ativos"}</span>${configButton}`
         : `<span class="state ${enabled ? "on" : "off"}" data-state="${setting.key}">${enabled ? "Ativado" : "Desativado"}</span><button type="button" data-setting="${setting.key}" data-enabled="${enabled ? "true" : "false"}" data-scope="${escapeHtml(JSON.stringify(scope))}">${enabled ? "Desativar" : "Ativar"}</button>${configButton}`;
       const cardScopeLabel = supportedInScope ? scopeLabel : hasChatScopeOnly ? "Escopo específico" : "Não disponível";
-      return `${categoryHeading}<article class="setting-card"><div class="setting-info"><span class="setting-scope">${escapeHtml(cardScopeLabel)}</span><h2>${escapeHtml(setting.label)}</h2><p>${escapeHtml(setting.description)}</p></div><div class="setting-controls">${controls}</div></article>`;
+      const cardHref = dedicatedProtection
+        ? `/painel-${setting.key}?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}&scope=${encodeURIComponent(JSON.stringify(scope))}`
+        : dedicatedWelcome
+          ? welcomePageHref
+          : setting.key === "agendar" || dedicatedAutomation || isMonitor || ["xp", "activity"].includes(setting.key)
+            ? `/painel-${dedicatedPage}?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}&scope=${encodeURIComponent(JSON.stringify(scope))}`
+            : setting.key === "economy"
+              ? `/painel-economia?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}`
+              : null;
+      const icon = escapeHtml(ADMIN_SETTING_CARD_ICONS[setting.key] || "⚙");
+      if (cardHref && supportedInScope) {
+        return `${categoryHeading}<a class="setting-card setting-card-link" href="${cardHref}"><span class="setting-card-icon" aria-hidden="true">${icon}</span><div class="setting-info"><span class="setting-scope">${escapeHtml(cardScopeLabel)}</span><h2>${escapeHtml(setting.label)}</h2><p>${escapeHtml(setting.description)}</p></div><span class="setting-card-open">Abrir →</span></a>`;
+      }
+      return `${categoryHeading}<article class="setting-card"><span class="setting-card-icon" aria-hidden="true">${icon}</span><div class="setting-info"><span class="setting-scope">${escapeHtml(cardScopeLabel)}</span><h2>${escapeHtml(setting.label)}</h2><p>${escapeHtml(setting.description)}</p></div><div class="setting-controls">${controls}</div></article>`;
     }).join("");
   };
   const rootScope = { level: rootLevel };
-  const settingCards = renderSettingCards(settingDefinitions, data.settings, rootScope, getScopeLabel(rootScope));
+  const settingCards = renderSettingCards(generalSettings, data.settings, rootScope, getScopeLabel(rootScope));
+  const punishmentSettingCards = renderSettingCards(punishmentSettings, data.settings, rootScope, getScopeLabel(rootScope));
+  const adminQuickLinks = [
+    ["✦", "Busca de Sinais Local", "Configure prêmios, chances, garantias e destaque deste grupo.", `/painel-economia?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}&aba=signal`],
+    ["⚖", "Moderação", "Gerencie membros, advertências e sistemas de punição.", `/painel-moderacao?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}`],
+    ["⚙", "Sistemas do grupo", "Acesse proteção, mensagens, automações e recursos.", "#systemSettings"],
+    ["◷", "Agendamentos", "Programe mensagens recorrentes ou futuras.", `/painel-agendamentos?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}`],
+    ["◉", "Monitores", "Configure avisos de clima, café e cotações.", `/painel-monitores?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}`]
+  ];
+  const canManageLocalVip = canManageLocalVipPanel(data.permissionSnapshot);
+  if (canManageLocalVip) {
+    adminQuickLinks.push([
+      "♛",
+      "VIP local",
+      "Gerencie os benefícios disponíveis neste grupo ou servidor.",
+      `/painel-vip-local?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}`
+    ]);
+  }
+  const adminQuickCards = adminQuickLinks.map(([icon, title, description, href]) =>
+    `<a class="admin-quick-card" href="${href}"><span class="admin-quick-icon" aria-hidden="true">${icon}</span><strong>${title}</strong><small>${description}</small><span class="admin-quick-open">Abrir →</span></a>`
+  ).join("");
   const autorespostaDialog = `<dialog class="antilink-dialog autoresposta-dialog" id="autorepoDialog" aria-labelledby="autorepoDialogTitle"><form id="autorepoForm"><header class="antilink-dialog-heading"><div><h2 id="autorepoDialogTitle">Respostas automáticas</h2><p id="autorepoScopeLabel"></p></div><button type="button" class="dialog-close" data-close-autorepo aria-label="Fechar">×</button></header><label class="autorepo-global-toggle"><input type="checkbox" name="useGlobal"><span><strong>Usar respostas oficiais globais</strong><small><span id="autorepoGlobalCount">0</span> resposta(s) disponível(is), mantidas pelos administradores do bot.</small></span></label><section class="autorepo-responses"><div class="autorepo-section-heading"><div><h3>Respostas deste grupo</h3><p>Gatilhos locais são usados antes das respostas globais.</p></div><button type="button" id="addAutoresposta">Adicionar resposta</button></div><div id="autorepoResponseList" class="autorepo-response-list"></div></section><p class="antilink-form-feedback" id="autorepoFormFeedback" role="status" aria-live="polite"></p><footer class="antilink-dialog-actions"><button type="button" data-close-autorepo>Cancelar</button><button type="submit" class="primary">Salvar respostas</button></footer></form></dialog>`;
   const autodownloadDialog = `<dialog class="antilink-dialog welcome-dialog" id="autodownloadDialog" aria-labelledby="autodownloadDialogTitle"><form id="autodownloadForm"><header class="antilink-dialog-heading"><div><h2 id="autodownloadDialogTitle">Configurações do download automático</h2><p id="autodownloadScopeLabel"></p></div><button type="button" class="dialog-close" data-close-autodownload aria-label="Fechar">×</button></header><label class="autorepo-global-toggle"><input type="checkbox" name="deletelink"><span><strong>Excluir a mensagem com o link original</strong><small>Depois que o bot enviar a mídia baixada, remove do chat a mensagem que contém o link.</small></span></label><p class="antilink-form-feedback" id="autodownloadFormFeedback" role="status" aria-live="polite"></p><footer class="antilink-dialog-actions"><button type="button" data-close-autodownload>Cancelar</button><button type="submit" class="primary">Salvar configurações</button></footer></form></dialog>`;
-  const autoApproveDialog = `<dialog class="antilink-dialog welcome-dialog" id="autoApproveDialog" aria-labelledby="autoApproveDialogTitle"><form id="autoApproveForm"><header class="antilink-dialog-heading"><div><h2 id="autoApproveDialogTitle">Configurações da autoaprovação</h2><p id="autoApproveScopeLabel"></p></div><button type="button" class="dialog-close" data-close-autoApprove aria-label="Fechar">×</button></header><label>Intervalo entre aprovações (segundos)<input name="intervalSeconds" type="number" min="0" max="86400" step="1" required></label><label>Nomes bloqueados<textarea name="blockedNames" rows="3" placeholder="um texto por linha"></textarea></label><label>Símbolos bloqueados<textarea name="blockedSymbols" rows="3" placeholder="um símbolo por linha"></textarea></label><label>Horários permitidos (HH:MM-HH:MM, uma faixa por linha)<textarea name="schedules" rows="3" placeholder="08:00-18:00"></textarea><small>Sem faixas, a autoaprovação pode ocorrer a qualquer horário local.</small></label><p class="antilink-form-feedback" id="autoApproveFormFeedback" role="status" aria-live="polite"></p><footer class="antilink-dialog-actions"><button type="button" data-close-autoApprove>Cancelar</button><button type="submit" class="primary">Salvar configurações</button></footer></form></dialog>`;
+  const autoApproveDialog = `<dialog class="antilink-dialog welcome-dialog" id="autoApproveDialog" aria-labelledby="autoApproveDialogTitle"><form id="autoApproveForm"><header class="antilink-dialog-heading"><div><h2 id="autoApproveDialogTitle">Configurações da autoaprovação</h2><p id="autoApproveScopeLabel"></p></div><button type="button" class="dialog-close" data-close-autoApprove aria-label="Fechar">×</button></header><label>Intervalo entre aprovações (segundos)<input name="intervalSeconds" type="number" min="0" max="86400" step="1" required></label><label>Máximo de membros do grupo<input name="maxMembers" type="number" min="0" max="1000000" step="1" required><small>Use 0 para não limitar. Os pedidos aguardam uma vaga quando o grupo atingir esse total.</small></label><label>Nomes bloqueados<textarea name="blockedNames" rows="3" placeholder="um texto por linha"></textarea></label><label>Símbolos bloqueados<textarea name="blockedSymbols" rows="3" placeholder="um símbolo por linha"></textarea></label><label>Horários permitidos (HH:MM-HH:MM, uma faixa por linha)<textarea name="schedules" rows="3" placeholder="08:00-18:00"></textarea><small>Sem faixas, a autoaprovação pode ocorrer a qualquer horário local.</small></label><p class="antilink-form-feedback" id="autoApproveFormFeedback" role="status" aria-live="polite"></p><footer class="antilink-dialog-actions"><button type="button" data-close-autoApprove>Cancelar</button><button type="submit" class="primary">Salvar configurações</button></footer></form></dialog>`;
   const rpManagerDialog = `<dialog class="antilink-dialog rp-manager-dialog" id="rpManagerDialog" aria-labelledby="rpManagerTitle"><header class="antilink-dialog-heading"><div><h2 id="rpManagerTitle">Gerenciar sistema</h2><p id="rpManagerScopeLabel"></p></div><button type="button" class="dialog-close" data-close-rp-manager aria-label="Fechar">×</button></header><section id="rpXpSettings" class="rp-xp-settings" hidden><h3>Mensagens de level-up</h3><label class="autorepo-global-toggle"><input id="rpXpMuted" type="checkbox"><span><strong>Silenciar avisos de level-up</strong><small>O ganho de XP continua ativo; somente os avisos serão silenciados.</small></span></label><label><span id="rpXpDestinationLabel">Canal para mensagens de level-up</span><select id="rpXpDestination"><option value="">Canal onde o XP foi ganho</option></select><small id="rpXpDestinationHint">Deixe o destino padrão para avisar onde o XP foi ganho.</small></label><button type="button" id="saveRpXpSettings">Salvar configurações de XP</button></section><div class="rp-manager-toolbar"><button type="button" id="resetRpSystem" class="moderation-action danger">Resetar sistema</button></div><form id="rpSearchForm" class="moderation-search"><input id="rpSearch" type="search" maxlength="100" autocomplete="off" placeholder="Buscar por nome, username ou ID"><button type="submit">Buscar</button></form><p class="moderation-help" id="rpManagerDescription"></p><div id="rpManagerUsers" class="rp-manager-users" aria-live="polite"></div><p class="antilink-form-feedback" id="rpManagerFeedback" role="status" aria-live="polite"></p><footer class="antilink-dialog-actions"><button type="button" data-close-rp-manager>Fechar</button></footer></dialog>`;
   const store2Dialog = `<dialog class="antilink-dialog store2-dialog" id="store2Dialog" aria-labelledby="store2Title"><header class="antilink-dialog-heading"><div><h2 id="store2Title">Loja 2</h2><p id="store2ScopeLabel">Catálogo e pedidos deste grupo ou servidor.</p></div><button type="button" class="dialog-close" data-close-store2 aria-label="Fechar">×</button></header><form id="store2DetailsForm"><label>Título da loja<input name="title" maxlength="120" required></label><label>Aviso<textarea name="notice" maxlength="1000" rows="3" required></textarea></label><div class="antilink-dialog-actions"><button type="submit" class="primary">Salvar título e aviso</button></div></form><section><h3>Itens do catálogo</h3><form id="store2ItemForm"><input name="id" type="hidden"><label>Nome<input name="name" maxlength="120" required></label><div class="antilink-form-grid"><label>Preço em SatCoins<input name="price" type="text" inputmode="decimal" placeholder="250,00" required></label><label>Categoria<input name="category" maxlength="80" required></label></div><div class="antilink-form-grid"><label>Quantidade (ou “infinito”)<input name="quantity" type="text" inputmode="numeric" placeholder="5 ou infinito" required></label><label>Importância<select name="rarity"><option value="">Não definida</option><option value="comum">Comum</option><option value="incomum">Incomum</option><option value="raro">Raro</option><option value="epico">Épico</option><option value="lendario">Lendário</option></select></label></div><div class="antilink-dialog-actions"><button type="submit" class="primary" id="store2ItemSubmit">Adicionar item</button><button type="button" id="store2ItemCancel" hidden>Cancelar edição</button></div></form><div id="store2Items" class="store2-list" aria-live="polite"></div></section><section><h3>Pedidos pendentes</h3><div id="store2Orders" class="store2-list" aria-live="polite"></div></section><p class="antilink-form-feedback" id="store2Feedback" role="status" aria-live="polite"></p><footer class="antilink-dialog-actions"><button type="button" data-close-store2>Fechar</button></footer></dialog>`;
   const monitorDialog = `<dialog class="antilink-dialog monitor-dialog" id="monitorDialog" aria-labelledby="monitorDialogTitle"><form id="monitorForm"><header class="antilink-dialog-heading"><div><h2 id="monitorDialogTitle">Configurações do monitor</h2><p id="monitorScopeLabel"></p></div><button type="button" class="dialog-close" data-close-monitor aria-label="Fechar">×</button></header><div id="monitorFormFields" class="monitor-form-fields"></div><p class="antilink-form-feedback" id="monitorFormFeedback" role="status" aria-live="polite"></p><footer class="antilink-dialog-actions"><button type="button" data-close-monitor>Cancelar</button><button type="submit" class="primary">Salvar configurações</button></footer></form></dialog>`;
@@ -5358,7 +7287,35 @@ function renderGroupAdmin(data) {
   const adminHtml = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Painel de administração · ${escapeHtml(data.groupName)}</title><style>
     :root{color-scheme:dark;font-family:Inter,Segoe UI,Arial,sans-serif;background:#10131c;color:#f5f7fb;--line:#334366;--muted:#9da8bd}*{box-sizing:border-box}body{margin:0;min-height:100vh;padding:24px;background:radial-gradient(circle at top,#27365d 0,#10131c 48%,#090b10 100%)}button,a{font:inherit}.admin-page{width:min(1000px,100%);margin:0 auto}.topbar{display:flex;justify-content:space-between;gap:12px;padding:8px 0 20px;border-bottom:1px solid var(--line)}.topbar a{color:#b9c6ff;text-decoration:none;font-weight:700}.hero{display:flex;align-items:center;gap:18px;margin:28px 0 20px;padding:24px;border:1px solid var(--line);border-radius:18px;background:linear-gradient(145deg,#1c2438,#131925)}.avatar{width:68px;height:68px;flex:none;border-radius:18px;object-fit:cover}.eyebrow{color:#b9c6ff;font-size:11px;font-weight:800;letter-spacing:.16em;text-transform:uppercase}h1{margin:6px 0;font-size:clamp(24px,4vw,34px)}.hero p,.intro,.setting-card p{color:var(--muted);line-height:1.55}.hero p{margin:0}.intro{margin:0 0 16px}.overview-nav{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 24px}.overview-nav a{padding:9px 13px;border:1px solid var(--line);border-radius:10px;background:#ffffff08;color:#dce2f3;text-decoration:none;font-size:12px;font-weight:700}.overview-nav a:hover{border-color:#9b8cff;background:#8b7bff20}.overview-section{scroll-margin-top:18px;margin:24px 0}.section-title{margin:0 0 5px;font-size:20px}.section-intro{margin:0 0 14px;color:var(--muted);font-size:13px;line-height:1.5}.overview-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.overview-card{min-width:0;padding:18px;border:1px solid var(--line);border-radius:16px;background:linear-gradient(145deg,#171d2b,#131925)}.overview-card h2{margin:0;font-size:15px}.card-heading{display:flex;justify-content:space-between;align-items:center;gap:10px}.permission-count{color:#b9c6ff;font-size:11px;font-weight:800}.permission-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 14px;margin:14px 0 0;padding:0;list-style:none}.permission-list li{display:flex;align-items:center;gap:7px;color:#aab5cb;font-size:11px}.permission-list li span{display:grid;width:17px;height:17px;flex:none;place-items:center;border-radius:6px;font-size:11px;font-weight:800}.permission-list .allowed span{background:#58d6a320;color:#9cf0cf}.permission-list .restricted span{background:#f6c46a18;color:#ffd37f}.card-note{margin:12px 0 0;color:#8e9bb4;font-size:11px;line-height:1.5}.connection-card{display:flex;align-items:center;gap:12px;margin-bottom:12px;padding:14px 16px;border:1px solid #58d6a344;border-radius:14px;background:#58d6a30b}.connection-dot{width:9px;height:9px;flex:none;border-radius:50%;background:#58d6a3;box-shadow:0 0 12px #58d6a377}.connection-card strong,.connection-card small{display:block}.connection-card strong{font-size:13px}.connection-card small{margin-top:3px;color:var(--muted);font-size:11px}.resource-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.resource-card{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:6px 9px;padding:13px;border:1px solid var(--line);border-radius:13px;background:#ffffff05}.resource-card strong{grid-column:2;color:#ffd37f;font-size:11px}.resource-card:has(.resource-indicator.active) strong{color:#9cf0cf}.resource-indicator{width:8px;height:8px;border-radius:50%;background:#7c879d}.resource-indicator.active{background:#58d6a3;box-shadow:0 0 10px #58d6a377}.alert-list{display:grid;gap:9px}.alert-card,.info-card,.success-card{display:flex;align-items:flex-start;gap:11px;padding:13px 15px;border:1px solid;border-radius:13px}.alert-card{border-color:#f6c46a44;background:#f6c46a0b}.info-card{border-color:#6f9dff3d;background:#6f9dff0b}.success-card{border-color:#58d6a344;background:#58d6a30b}.alert-icon{display:grid;width:23px;height:23px;flex:none;place-items:center;border-radius:8px;background:#ffffff0a;font-weight:800}.alert-card .alert-icon{color:#ffd37f}.info-card .alert-icon{color:#9bbaff}.success-card .alert-icon{color:#9cf0cf}.alert-card strong,.info-card strong,.success-card strong{font-size:12px}.alert-card p,.info-card p,.success-card p{margin:4px 0 0;color:var(--muted);font-size:11px;line-height:1.5}.shortcut-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.shortcut-card{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px;border:1px solid var(--line);border-radius:12px;background:#ffffff05}.shortcut-card strong,.shortcut-card code{display:block}.shortcut-card strong{font-size:12px}.shortcut-card code{margin-top:5px;color:#b9c6ff;font-size:10px;overflow-wrap:anywhere}.copy-command{flex:none;padding:8px 10px;border:1px solid #7582a344;border-radius:9px;background:#ffffff08;color:#dce2f3;font-size:10px;font-weight:700;cursor:pointer}.copy-command:hover{border-color:#9b8cff;background:#8b7bff20}.overview-feedback{min-height:18px;margin:8px 0 0;color:#9cf0cf;font-size:11px}.settings{display:grid;gap:12px}.setting-card{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:20px;border:1px solid var(--line);border-radius:16px;background:linear-gradient(145deg,#171d2b,#131925)}.setting-card h2{margin:0;font-size:16px}.setting-card p{margin:6px 0 0;font-size:13px}.setting-controls{display:flex;align-items:center;gap:12px;flex:none}.state{min-width:92px;padding:7px 10px;border-radius:999px;text-align:center;font-size:11px;font-weight:800}.state.on{background:#58d6a320;color:#9cf0cf}.state.off{background:#f6c46a18;color:#ffd37f}.setting-controls button{min-width:102px;padding:10px 13px;border:1px solid #6f7fa5;border-radius:10px;background:#ffffff0b;color:#f5f7fb;font-weight:700;cursor:pointer}.setting-controls button:hover{border-color:#9b8cff;background:#8b7bff20}.setting-controls button:disabled{opacity:.55;cursor:wait}.feedback{min-height:22px;margin:12px 0;color:#9cf0cf;font-size:13px}.feedback.error{color:#ff9eaa}.notice{margin-top:20px;padding:14px 16px;border:1px solid #f6c46a33;border-radius:12px;background:#f6c46a0b;color:#d6c8a6;font-size:12px;line-height:1.55}@media(max-width:680px){body{padding:16px}.overview-grid,.shortcut-list{grid-template-columns:1fr}.resource-grid{grid-template-columns:1fr}.permission-list{grid-template-columns:1fr 1fr}.setting-card{align-items:flex-start;flex-direction:column}.setting-controls{width:100%;justify-content:space-between}}@media(max-width:440px){.hero{align-items:flex-start;padding:18px}.permission-list{grid-template-columns:1fr}.shortcut-card{align-items:flex-start;flex-direction:column}.copy-command{width:100%}}
   </style><style>
-    .setting-category{margin:12px 0 0;color:#b9c6ff;font-size:14px}
+    .admin-page{width:min(1080px,100%)}
+    .overview-page #moderation{display:none}
+    .moderation-page #systemSettings,.moderation-page .admin-quick-grid{display:none}
+    .moderation-page #moderation{display:block}
+    .hero{border-radius:22px;background:radial-gradient(circle at 92% 10%,#8479ff20,transparent 35%),linear-gradient(145deg,#171e2d,#111722)}
+    .overview-nav{gap:8px;padding:14px 0 0}
+    .overview-nav a{border-radius:999px;background:#ffffff06;color:#c6beff}
+    .admin-quick-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(195px,1fr));gap:14px;margin:18px 0 26px}
+    .admin-quick-card{display:flex;min-height:180px;flex-direction:column;align-items:flex-start;gap:10px;padding:18px;border:1px solid #ffffff16;border-radius:18px;background:radial-gradient(circle at 88% 9%,#8479ff20,transparent 35%),linear-gradient(145deg,#181f30,#111722);color:#f5f7fb;text-decoration:none;transition:transform .18s ease,border-color .18s ease}
+    .admin-quick-card:hover,.admin-quick-card:focus-visible{transform:translateY(-3px);border-color:#a99dff88;outline:2px solid #a99dff44;outline-offset:2px}
+    .admin-quick-icon{display:grid;width:42px;height:42px;place-items:center;border:1px solid #a99dff55;border-radius:50%;background:#a99dff15;color:#d9d3ff;font-size:20px}
+    .admin-quick-card strong{font-size:15px}
+    .admin-quick-card small{color:var(--muted);font-size:11px;line-height:1.55}
+    .admin-quick-open{margin-top:auto;color:#c3baff;font-size:11px;font-weight:800}
+    .settings{grid-template-columns:repeat(3,minmax(0,1fr));align-items:stretch}
+    #rootSettings.settings{grid-template-columns:repeat(auto-fit,minmax(195px,1fr))}
+    #punishmentSettingsGrid.settings{grid-template-columns:repeat(auto-fit,minmax(195px,1fr))}
+    .settings .setting-card{height:100%;min-height:180px;align-items:flex-start;flex-direction:column;position:relative;gap:10px;padding:18px;border-color:#ffffff16;border-radius:18px;background:radial-gradient(circle at 88% 9%,#8479ff20,transparent 35%),linear-gradient(145deg,#181f30,#111722)}
+    .settings .setting-info{width:100%}
+    .settings .setting-card h2{font-size:15px}
+    .settings .setting-card p{margin-top:7px;font-size:12px}
+    .settings .setting-controls{width:100%;margin-top:auto;justify-content:space-between}
+    .setting-card-link{text-decoration:none;color:#f5f7fb;transition:transform .18s ease,border-color .18s ease,background .18s ease}
+    .setting-card-link:hover,.setting-card-link:focus-visible{transform:translateY(-3px);border-color:#a99dff88;outline:2px solid #a99dff44;outline-offset:2px}
+    .setting-card-icon{display:grid;width:42px;height:42px;flex:none;margin-bottom:2px;place-items:center;border:1px solid #a99dff55;border-radius:50%;background:#a99dff15;color:#ddd7ff;font-size:18px}
+    .setting-card-open{margin-top:auto;color:#c3baff;font-size:11px;font-weight:800}
+    @media(max-width:820px){.settings{grid-template-columns:repeat(2,minmax(0,1fr))}#rootSettings.settings,#punishmentSettingsGrid.settings{grid-template-columns:repeat(auto-fit,minmax(195px,1fr))}}
+    @media(max-width:520px){.settings{grid-template-columns:1fr}#rootSettings.settings,#punishmentSettingsGrid.settings{grid-template-columns:1fr}}
+    .setting-category{grid-column:1/-1;margin:12px 0 0;color:#b9c6ff;font-size:14px}
     .welcome-dialog{width:min(620px,calc(100vw - 32px));overflow-x:hidden}
     .welcome-dialog form,.welcome-dialog .antilink-form-grid,.welcome-dialog .welcome-media-section{min-width:0}
     .welcome-dialog .antilink-form-grid{grid-template-columns:minmax(0,1fr)}
@@ -5392,6 +7349,8 @@ function renderGroupAdmin(data) {
     @media(max-width:520px){.autorepo-response-fields{grid-template-columns:1fr}.autorepo-response-fields label.autorepo-content-field{grid-column:auto}.autorepo-section-heading{align-items:flex-start;flex-direction:column}}
     .moderation-layout{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(320px,.8fr);gap:14px}.moderation-card{min-width:0;padding:18px;border:1px solid var(--line);border-radius:16px;background:linear-gradient(145deg,#171d2b,#131925)}.moderation-card h3{margin:0 0 7px;font-size:15px}.moderation-search{display:flex;gap:8px}.moderation-search input,.moderation-fields input,.moderation-fields textarea,.moderation-fields select{width:100%;min-width:0;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:#0e121b;color:#f5f7fb;font:inherit}.moderation-fields textarea{min-height:74px;resize:vertical}.moderation-search button,.moderation-card button,.moderation-action{padding:9px 12px;border:1px solid #6f7fa5;border-radius:10px;background:#ffffff0b;color:#f5f7fb;font-weight:700;cursor:pointer}.moderation-card button:hover,.moderation-action:hover{border-color:#9b8cff;background:#8b7bff20}.moderation-card button:disabled,.moderation-action:disabled{opacity:.5;cursor:not-allowed}.moderation-help,.moderation-feedback{margin:9px 0 0;color:var(--muted);font-size:12px;line-height:1.5}.moderation-feedback.error{color:#ff9eaa}.moderation-results,.warning-list{display:grid;gap:8px;margin:14px 0 0;padding:0;list-style:none}.moderation-result,.warning-list li{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px;border:1px solid var(--line);border-radius:10px;background:#ffffff05}.moderation-result span{min-width:0;overflow-wrap:anywhere;font-size:12px}.moderation-result small,.warning-identity small{display:block;margin-top:3px;color:var(--muted);font-size:11px;overflow-wrap:anywhere}.warning-list li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px 10px}.warning-identity{grid-column:1;min-width:0}.warning-identity strong{display:block;overflow-wrap:anywhere;font-size:12px}.warning-list li .warning-count{grid-column:2;white-space:nowrap}.warning-history{grid-column:1/-1;width:100%;color:var(--muted);font-size:11px}.warning-history summary{cursor:pointer}.warning-history ul{display:grid;gap:6px;margin:8px 0 0;padding-left:18px}.warning-history li{display:list-item;grid-column:auto;grid-template-columns:none;align-items:initial;justify-content:initial;gap:0;padding:0;border:0;border-radius:0;background:none;overflow-wrap:anywhere}.warning-history li small{display:block;color:var(--muted);font-size:10px}.warning-list li button{grid-column:1/-1;width:100%;min-width:0;white-space:normal}.moderation-fields{display:grid;gap:9px;margin-top:14px}.moderation-fields[hidden]{display:none}.moderation-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.moderation-actions[hidden],.moderation-role-select[hidden]{display:none}.moderation-actions button[aria-pressed=true]{border-color:#9b8cff;background:#8b7bff20}.moderation-action.danger{border-color:#b65b6a66;color:#ffb3bd}.member-admin{margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}.member-admin h4{margin:0;font-size:13px}.moderation-role-select{width:100%;margin-top:12px;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:#0e121b;color:#f5f7fb;font:inherit}.warning-list button{flex:none;font-size:11px}.warning-empty{margin:10px 0 0;color:var(--muted);font-size:12px}.permission-help{margin:12px 0 0;color:var(--muted);font-size:11px;line-height:1.5}@media(max-width:700px){.moderation-layout{grid-template-columns:1fr}.moderation-search{align-items:stretch;flex-direction:column}.moderation-result{align-items:flex-start;flex-direction:column}.moderation-result button,.warning-list button{width:100%}}
   .settings{gap:8px}.setting-card{gap:12px;padding:13px 15px}.setting-card h2{font-size:14px}.setting-card p{margin-top:4px;font-size:11px}.setting-controls{gap:8px}.state{min-width:82px;padding:6px 8px}.setting-controls button{min-width:88px;padding:8px 10px;font-size:12px}.setting-category{grid-column:1/-1;margin:10px 0 0}.setting-scope{display:inline-block;margin-bottom:5px;padding:3px 7px;border:1px solid #8195d344;border-radius:999px;background:#8297d014;color:#b9c6ff;font-size:9px;font-weight:800;letter-spacing:.04em;text-transform:uppercase}.setting-icon-button{display:grid;min-width:34px!important;width:34px;height:34px;padding:7px!important;place-items:center}.setting-controls a.setting-icon-button{display:inline-flex;width:auto!important;min-width:0!important;height:auto;padding:8px 10px!important;place-items:center;text-decoration:none;color:#f5f7fb}.setting-icon-button svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.scope-list-label{grid-column:1/-1;margin:4px 0 -2px;color:#dce2f3;font-size:12px;font-weight:800}.scope-picker{display:flex;flex-wrap:wrap;align-items:end;gap:10px;margin:10px 0}.scope-picker label{display:grid;gap:5px;color:#b9c6ff;font-size:11px;font-weight:700}.scope-picker select{min-width:min(260px,80vw);padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:#171d2b;color:#f5f7fb}.scope-panel{margin-top:12px;padding:12px;border:1px solid var(--line);border-radius:14px;background:#ffffff04}.scope-panel[hidden]{display:none}.scope-panel-heading{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px}.scope-panel h3{margin:0;font-size:14px}.scope-current{color:#b9c6ff;font-size:11px;font-weight:700}.scope-note{margin:5px 0 0;color:var(--muted);font-size:11px;line-height:1.45}.antilink-dialog{width:min(720px,calc(100vw - 24px));max-height:90vh;overflow:auto;padding:20px;border:1px solid #53668f;border-radius:16px;background:#151c2b;color:#f5f7fb;box-shadow:0 24px 90px #000a}.antilink-dialog::backdrop{background:#080b12bb;backdrop-filter:blur(3px)}.antilink-dialog form{display:grid;gap:14px}.antilink-dialog-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}.antilink-dialog-heading h2{margin:0;font-size:18px}.antilink-dialog-heading p{margin:5px 0 0;color:#b9c6ff;font-size:12px}.dialog-close{width:32px;height:32px;border:1px solid var(--line);border-radius:9px;background:#ffffff08;color:#fff;font-size:21px;cursor:pointer}.antilink-form-grid,.antilink-list-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.antilink-dialog label{display:grid;gap:6px;color:#dce2f3;font-size:12px;font-weight:700}.antilink-dialog textarea,.antilink-dialog select{width:100%;min-width:0;padding:9px 10px;border:1px solid var(--line);border-radius:9px;background:#0e121b;color:#f5f7fb;font:inherit;font-size:12px}.antilink-dialog textarea{resize:vertical}.antilink-dialog small{color:var(--muted);font-size:10px;font-weight:400;line-height:1.4}.antilink-options{display:grid;gap:8px;margin:0;padding:12px;border:1px solid var(--line);border-radius:10px}.antilink-options legend{padding:0 6px;color:#b9c6ff;font-size:12px;font-weight:700}.antilink-options label{display:flex;align-items:flex-start;gap:8px;font-weight:400}.antilink-options input{margin:2px 0 0;accent-color:#9b8cff}.antilink-form-feedback{min-height:16px;margin:0;color:#9cf0cf;font-size:12px}.antilink-form-feedback.error{color:#ff9eaa}.antilink-dialog-actions{display:flex;justify-content:flex-end;gap:8px}.antilink-dialog-actions button{padding:9px 12px;border:1px solid #6f7fa5;border-radius:9px;background:#ffffff0b;color:#f5f7fb;font:inherit;font-size:12px;font-weight:700;cursor:pointer}.antilink-dialog-actions .primary{border-color:#9b8cff;background:#8b7bff20}.antilink-dialog-actions button:disabled{opacity:.55;cursor:wait}.monitor-form-fields{display:grid;gap:12px}.monitor-form-fields input[type="text"],.monitor-form-fields input[type="number"]{width:100%;min-width:0;padding:9px 10px;border:1px solid var(--line);border-radius:9px;background:#0e121b;color:#f5f7fb;font:inherit;font-size:12px}.monitor-check-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px}.monitor-check-list label{display:flex;align-items:center;gap:8px;padding:9px;border:1px solid  var(--line);border-radius:9px;background:#ffffff05}.monitor-check-list input{accent-color:#9b8cff}.monitor-job{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;padding:12px;border:1px solid var(--line);border-radius:10px;background:#ffffff05}.monitor-job button{grid-column:1/-1;justify-self:end;padding:6px 9px;border:1px solid #b65b6a66;border-radius:8px;background:#ffffff08;color:#ffb3bd;cursor:pointer}.monitor-field-caption{margin:0;color:var(--muted);font-size:11px;line-height:1.45}@media(min-width:640px){#rootSettings{grid-template-columns:repeat(2,minmax(0,1fr))}.setting-card{align-items:flex-start;flex-direction:column;justify-content:flex-start}.setting-controls{width:100%;justify-content:space-between}}@media(max-width:520px){.antilink-form-grid,.antilink-list-grid{grid-template-columns:1fr}.antilink-dialog{padding:15px}.monitor-job{grid-template-columns:1fr}}
+    @media(max-width:520px){.admin-quick-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.admin-quick-card{min-height:160px;padding:14px}}
+    @media(max-width:360px){.admin-quick-grid{grid-template-columns:1fr}}
   </style><style>
     .setting-controls .setting-store2-button{display:flex;width:auto;min-width:max-content!important;height:34px;padding:7px 10px!important;align-items:center;gap:6px;border-color:#9b8cff77;background:#8b7bff14;color:#d5ceff;font-size:11px;font-weight:700;white-space:nowrap}
     .setting-controls .setting-store2-button:hover{border-color:#b3a8ff;background:#8b7bff30}
@@ -5436,10 +7395,11 @@ function renderGroupAdmin(data) {
     .rp-user-actions .moderation-action:only-child{grid-column:1/-1}
     .rp-manager-dialog .antilink-dialog-actions button{min-width:108px}
     @media(max-width:480px){.rp-user-actions{grid-template-columns:1fr}}
-  </style></head><body><main class="admin-page">
-    <nav class="topbar"><a href="/painel-local?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">← Painel do membro</a><span>${escapeHtml(config.getBotName())} · Administração</span></nav>
-    <header class="hero"><img class="avatar" src="${escapeHtml(data.avatarUrl || "/semfoto.jpg")}" alt="Foto de ${escapeHtml(data.userName)}" onerror="this.onerror=null;this.src='/semfoto.jpg'"><div><div class="eyebrow">Painel de administração</div><h1>${escapeHtml(data.groupName)}</h1><p>${groupType} · ${escapeHtml(data.platform)} · Acesso verificado para ${escapeHtml(data.userName)}</p></div></header>
-    <nav class="overview-nav" aria-label="Navegação do painel"><a href="#moderation">Moderação</a><a href="#systemSettings">${data.platform === "whatsapp" ? "Sistemas do grupo" : "Sistemas do SatBot"}</a><a href="/painel-agendamentos?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">Agendamentos</a><a href="/painel-monitores?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">Monitores</a>${data.permissionSnapshot.adminPermissions.some(item => ["manageGroup", "manageRoles"].includes(item.key) && item.allowed) ? `<a href="/painel-vip-local?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}" style="border-color:#f6c46a66;background:#f6c46a18;color:#ffd37f">👑 VIP local</a>` : ""}</nav>
+  </style></head><body class="${pageMode === "moderation" ? "moderation-page" : "overview-page"}"><main class="admin-page">
+    <nav class="topbar"><a href="${pageMode === "moderation" ? `/painel-admin?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}` : `/painel-local?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}`}">${pageMode === "moderation" ? "← Visão geral da administração" : "← Painel do membro"}</a><span>${escapeHtml(config.getBotName())} · Administração</span></nav>
+    <header class="hero"><img class="avatar" src="${escapeHtml(data.avatarUrl || "/semfoto.jpg")}" alt="Foto de ${escapeHtml(data.userName)}" onerror="this.onerror=null;this.src='/semfoto.jpg'"><div><div class="eyebrow">${pageMode === "moderation" ? "Moderação e punições" : "Painel de administração"}</div><h1>${escapeHtml(data.groupName)}</h1><p>${groupType} · ${escapeHtml(data.platform)} · Acesso verificado para ${escapeHtml(data.userName)}</p></div></header>
+    <nav class="overview-nav" aria-label="Navegação do painel">${pageMode === "moderation" ? `<a href="/painel-admin?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">← Visão geral</a>` : `<a href="/painel-moderacao?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">Moderação</a><a href="#systemSettings">${data.platform === "whatsapp" ? "Sistemas do grupo" : "Sistemas do SatBot"}</a><a href="/painel-agendamentos?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">Agendamentos</a><a href="/painel-monitores?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">Monitores</a>${canManageLocalVip ? `<a href="/painel-vip-local?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}" style="border-color:#f6c46a66;background:#f6c46a18;color:#ffd37f">👑 VIP local</a>` : ""}`}</nav>
+    <section class="admin-quick-grid" aria-label="Atalhos do painel">${adminQuickCards}</section>
     <section class="overview-section" id="moderation" aria-labelledby="moderationTitle">
       <h2 class="section-title" id="moderationTitle">Moderação</h2>
       <p class="section-intro">Gerencie advertências e aplique ações compatíveis com esta plataforma. Sua permissão e a do bot são verificadas ao executar cada ação.</p>
@@ -5448,6 +7408,11 @@ function renderGroupAdmin(data) {
         <article class="moderation-card"><h3>Configuração de advertências</h3><p class="moderation-help">Defina o limite e a punição automática. Ao atingir o limite, o histórico de advertências do membro é zerado.</p><form id="warningConfigForm" class="moderation-fields"><label for="warningMax">Limite de advertências</label><input id="warningMax" name="max" type="number" min="1" max="1000000" step="1" value="${data.moderation.max}" required><label for="warningAction">Ação ao atingir o limite</label><select id="warningAction" name="action" required><option value="ban" ${data.moderation.action === "ban" ? "selected" : ""}>Banir</option><option value="kick" ${data.moderation.action === "kick" ? "selected" : ""}>Expulsar</option></select><button type="submit">Salvar configuração de warns</button><p class="moderation-feedback" id="warningConfigFeedback" role="status" aria-live="polite"></p></form></article>
         <article class="moderation-card"><h3>Usuários com advertências</h3><p class="moderation-help">Abra “Ver motivos” para consultar o histórico. Advertências anteriores à atualização aparecem sem motivo registrado. Remover pela lista apaga todas as advertências da pessoa.</p><ul class="warning-list" id="warningList">${warningRows || ""}</ul><p class="warning-empty" id="warningEmpty" ${warningRows ? "hidden" : ""}>Nenhum usuário com advertências registradas.</p><p class="warning-empty" id="warningMore" ${data.moderation.total > data.moderation.entries.length ? "" : "hidden"}>Mostrando ${data.moderation.entries.length} de ${data.moderation.total}. Pesquise pelo ID para localizar outros registros.</p></article>
       </div>
+      <section class="overview-section" id="punishmentSettings" aria-labelledby="punishmentSettingsTitle">
+        <h2 class="section-title" id="punishmentSettingsTitle">Sistemas de punição</h2>
+        <p class="section-intro">Configure filtros, bloqueios e ações automáticas aplicadas aos membros.</p>
+        <section class="settings" id="punishmentSettingsGrid" aria-label="Sistemas de punição">${punishmentSettingCards}</section>
+      </section>
     </section>
     <section class="overview-section" id="systemSettings" aria-labelledby="systemSettingsTitle">
       <h2 class="section-title" id="systemSettingsTitle">Sistemas do grupo</h2>
@@ -5611,7 +7576,7 @@ function renderGroupAdmin(data) {
     }
     async function saveSetting(button){
       const setting=button.dataset.setting,enabled=button.dataset.enabled!=="true",scope=JSON.parse(button.dataset.scope||'{"level":"server"}');
-      if(!enabled&&!window.confirm("Desativar esta função neste escopo? Os dados existentes serão preservados."))return;
+      if(!enabled&&!await showStyledConfirm("Desativar esta função neste escopo? Os dados existentes serão preservados."))return;
       button.disabled=true;feedback.classList.remove("error");feedback.textContent="";
       try{
         const result=await requestAdminApi("/api/account/local/admin-settings",{setting,enabled,scope});
@@ -5664,6 +7629,7 @@ function renderGroupAdmin(data) {
       autoApproveDialog.showModal();
       requestAdminApi("/api/account/local/admin-autoApprove-state",{scope:activeAutoApproveScope}).then(({config})=>{
         autoApproveForm.elements.intervalSeconds.value=Number(config.intervalSeconds)||0;
+        autoApproveForm.elements.maxMembers.value=Number(config.maxMembers)||0;
         autoApproveForm.elements.blockedNames.value=Array.isArray(config.blockedNames)?config.blockedNames.join("\\n"):"";
         autoApproveForm.elements.blockedSymbols.value=Array.isArray(config.blockedSymbols)?config.blockedSymbols.join("\\n"):"";
         autoApproveForm.elements.schedules.value=Array.isArray(config.schedules)?config.schedules.map(item=>item.start+"-"+item.end).join("\\n"):"";
@@ -5684,6 +7650,7 @@ function renderGroupAdmin(data) {
       try{
         const result=await requestAdminApi("/api/account/local/admin-autoApprove",{scope:activeAutoApproveScope,config:{
           intervalSeconds:Number(autoApproveForm.elements.intervalSeconds.value),
+          maxMembers:Number(autoApproveForm.elements.maxMembers.value),
           blockedNames:readLines("blockedNames"),
           blockedSymbols:readLines("blockedSymbols"),
           schedules
@@ -5708,7 +7675,7 @@ function renderGroupAdmin(data) {
       const button=document.createElement("button");button.type="button";button.className="moderation-action"+(action==="reset"?" danger":"");button.textContent=label;
       button.addEventListener("click",async()=>{
         const amount=amountInput?.value;
-        if(action==="reset"&&!window.confirm("Confirma zerar/remover os dados deste usuário?"))return;
+        if(action==="reset"&&!await showStyledConfirm("Confirma zerar/remover os dados deste usuário?"))return;
         button.disabled=true;rpManagerFeedback.classList.remove("error");rpManagerFeedback.textContent="Atualizando...";
         try{
           await requestAdminApi("/api/account/local/admin-rp-action",{scope:activeRpScope,setting:activeRpSetting,userId,action,amount});
@@ -5787,7 +7754,7 @@ function renderGroupAdmin(data) {
     }
     rpResetSystem.addEventListener("click",async()=>{
       const resetName=activeRpSetting==="economy"?"todos os saldos da economia":activeRpSetting==="xp"?"o XP de todos os membros":"todos os registros de atividade";
-      if(!window.confirm("Esta ação é irreversível e vai resetar "+resetName+" neste escopo. Deseja continuar?"))return;
+      if(!await showStyledConfirm("Esta ação é irreversível e vai resetar "+resetName+" neste escopo. Deseja continuar?"))return;
       rpResetSystem.disabled=true;rpManagerFeedback.classList.remove("error");rpManagerFeedback.textContent="Resetando dados...";
       try{
         const result=await requestAdminApi("/api/account/local/admin-rp-action",{scope:activeRpScope,setting:activeRpSetting,action:"resetAll"});
@@ -6068,8 +8035,8 @@ function renderGroupAdmin(data) {
       const schedule=activeScheduleItems.find(item=>item.id===button.dataset.scheduleId);if(!schedule)return;
       const action=button.dataset.scheduleAction;
       if(action==="edit"){setScheduleFormFields(schedule);return}
-      if(action==="delete"&&!window.confirm('Remover o agendamento "'+schedule.name+'"?'))return;
-      if(action==="test"&&!window.confirm("Enviar agora uma mensagem de teste para este chat?"))return;
+      if(action==="delete"&&!await showStyledConfirm('Remover o agendamento "'+schedule.name+'"?'))return;
+      if(action==="test"&&!await showStyledConfirm("Enviar agora uma mensagem de teste para este chat?"))return;
       button.disabled=true;
       try{
         const result=await requestAdminApi("/api/account/local/admin-schedules",{scope:activeScheduleScope,action:action==="on"||action==="off"?"toggle":action,id:schedule.id,enabled:action==="on"});
@@ -6206,6 +8173,7 @@ function renderGroupAdmin(data) {
       const config=result.localSignalSearch||result;
       localSignalState=config;
       localSignalForm.elements.enabled.checked=config.enabled;
+      localSignalForm.elements.specializedEnabled.checked=config.specializedEnabled;
       localSignalForm.elements.price.value=(config.price/100).toFixed(2);
       for(const fieldset of localSignalForm.querySelectorAll("[data-local-signal-tier]")){
         const rarity=fieldset.dataset.localSignalTier,tier=config.tiers[rarity];
@@ -6217,10 +8185,14 @@ function renderGroupAdmin(data) {
         const marketItems=config.marketItems.map(item=>({value:item.id,label:"#"+item.id+" · "+item.name,detail:formatStoreMoney(item.price)}));
         const backgrounds=config.backgrounds.map(item=>({value:item.key,label:"Fundo "+item.name,detail:formatStoreMoney(item.price)}));
         const outlines=config.outlines.map(item=>({value:item.key,label:"Outline "+item.name,detail:formatStoreMoney(item.price)}));
+        const characters=config.characters
+          .filter(item=>item.rarity===rarity)
+          .map(item=>({value:item.id,label:item.id+" · "+item.name,detail:"Personagem RPG · "+item.rarity}));
         renderLocalSignalChecks(fieldset.querySelector("[data-local-bot-items]"),botItems,tier.botItems,"botItem");
         renderLocalSignalChecks(fieldset.querySelector("[data-local-market-items]"),marketItems,tier.marketItems,"marketItem");
         renderLocalSignalChecks(fieldset.querySelector("[data-local-background-items]"),backgrounds,tier.backgrounds,"backgroundItem");
         renderLocalSignalChecks(fieldset.querySelector("[data-local-outline-items]"),outlines,tier.outlines,"outlineItem");
+        renderLocalSignalChecks(fieldset.querySelector("[data-local-character-items]"),characters,tier.characters,"characterItem");
       }
       const featuredOptions=[
         ...config.botItems.filter(item=>Object.values(config.tiers).some(tier=>tier.botItems.includes(item.key)))
@@ -6230,12 +8202,14 @@ function renderGroupAdmin(data) {
         ...config.backgrounds.filter(item=>Object.values(config.tiers).some(tier=>tier.backgrounds.includes(item.key)))
           .map(item=>({value:"background:"+item.key,label:"Fundo "+item.name,detail:"Cosmético de perfil"})),
         ...config.outlines.filter(item=>Object.values(config.tiers).some(tier=>tier.outlines.includes(item.key)))
-          .map(item=>({value:"outline:"+item.key,label:"Outline "+item.name,detail:"Cosmético de perfil"}))
+          .map(item=>({value:"outline:"+item.key,label:"Outline "+item.name,detail:"Cosmético de perfil"})),
+        ...config.characters.filter(item=>Object.values(config.tiers).some(tier=>tier.characters.includes(item.id)))
+          .map(item=>({value:"character:"+item.id,label:item.name,detail:"Personagem RPG · "+item.rarity}))
       ];
       renderLocalSignalChecks(
         localSignalFeatured,
         featuredOptions,
-        config.featured.map(item=>item.type==="market"?"market:"+item.id:item.type+":"+item.key),
+        config.featured.map(item=>item.type==="market"||item.type==="character"?item.type+":"+item.id:item.type+":"+item.key),
         "featuredItem"
       );
     }
@@ -6251,7 +8225,7 @@ function renderGroupAdmin(data) {
     localSignalDialog.addEventListener("click",event=>{if(event.target===localSignalDialog)localSignalDialog.close()});
     localSignalFeatured.addEventListener("change",event=>{
       const selected=[...localSignalFeatured.querySelectorAll('input[type="checkbox"]:checked')];
-      if(selected.length>2){event.target.checked=false;setLocalSignalFeedback("Escolha no máximo dois destaques.",true)}
+      if(selected.length>1){event.target.checked=false;setLocalSignalFeedback("Escolha somente um destaque.",true)}
       else setLocalSignalFeedback("");
     });
     localSignalForm.addEventListener("submit",async event=>{
@@ -6269,18 +8243,19 @@ function renderGroupAdmin(data) {
           botItems:[...fieldset.querySelectorAll("[data-local-bot-items] input:checked")].map(input=>input.value),
           marketItems:[...fieldset.querySelectorAll("[data-local-market-items] input:checked")].map(input=>Number(input.value)),
           backgrounds:[...fieldset.querySelectorAll("[data-local-background-items] input:checked")].map(input=>input.value),
-          outlines:[...fieldset.querySelectorAll("[data-local-outline-items] input:checked")].map(input=>input.value)
+          outlines:[...fieldset.querySelectorAll("[data-local-outline-items] input:checked")].map(input=>input.value),
+          characters:[...fieldset.querySelectorAll("[data-local-character-items] input:checked")].map(input=>Number(input.value))
         };
       }
       const featured=[...localSignalFeatured.querySelectorAll('input[type="checkbox"]:checked')].map(input=>{
         const [type,value]=input.value.split(":");
-        return type==="market"?{type,id:Number(value)}:{type,key:value};
+        return type==="market"||type==="character"?{type,id:Number(value)}:{type,key:value};
       });
-      if(featured.length>2){setLocalSignalFeedback("Escolha no máximo dois destaques.",true);return}
+      if(featured.length>1){setLocalSignalFeedback("Escolha somente um destaque.",true);return}
       submit.disabled=true;setLocalSignalFeedback("Salvando configuração...");
       try{
         const result=await requestAdminApi("/api/account/local/admin-local-signal-search",{
-          config:{enabled:localSignalForm.elements.enabled.checked,price:localSignalForm.elements.price.value,tiers,featured}
+          config:{enabled:localSignalForm.elements.enabled.checked,specializedEnabled:localSignalForm.elements.specializedEnabled.checked,price:localSignalForm.elements.price.value,tiers,featured}
         });
         renderLocalSignalState(result);setLocalSignalFeedback("Busca Local salva.");
       }catch(error){setLocalSignalFeedback(error.message,true)}
@@ -6384,7 +8359,7 @@ function renderGroupAdmin(data) {
         store2ItemSubmit.textContent="Salvar alterações";store2ItemCancel.hidden=false;store2ItemForm.elements.name.focus();return;
       }
       const remove=event.target.closest("[data-store2-remove]");
-      if(remove&&window.confirm("Remover este item do catálogo? Pedidos já realizados não serão alterados.")){
+      if(remove&&await showStyledConfirm("Remover este item do catálogo? Pedidos já realizados não serão alterados.")){
         remove.disabled=true;
         if(await saveStore2Action({action:"remove",itemId:remove.dataset.store2Remove},"Item removido do catálogo."))resetStore2ItemForm();
         remove.disabled=false;
@@ -6393,7 +8368,7 @@ function renderGroupAdmin(data) {
     store2OrderList.addEventListener("click",async event=>{
       const button=event.target.closest("[data-store2-order]");
       if(!button)return;
-      if(button.dataset.store2Order==="cancelled"&&!window.confirm("Cancelar este pedido e devolver o valor ao comprador?"))return;
+      if(button.dataset.store2Order==="cancelled"&&!await showStyledConfirm("Cancelar este pedido e devolver o valor ao comprador?"))return;
       button.disabled=true;
       const successMessage=button.dataset.store2Order==="delivered"?"Pedido marcado como entregue.":"Pedido cancelado e valor estornado.";
       await saveStore2Action({action:button.dataset.store2Order,orderId:button.dataset.orderId},successMessage);
@@ -6656,7 +8631,7 @@ function renderGroupAdmin(data) {
       finally{button.disabled=false}
     });
     async function removeWarningFromList(userId,button){
-      if(!window.confirm("Remover todas as advertências registradas para "+userId+"?"))return;
+      if(!await showStyledConfirm("Remover todas as advertências registradas para "+userId+"?"))return;
       button.disabled=true;moderationFeedback.classList.remove("error");moderationFeedback.textContent="";
       try{
         await moderationRequest("moderation-action",{userId,action:"removeWarnings"});
@@ -6673,7 +8648,7 @@ function renderGroupAdmin(data) {
     async function runModerationAction(action,button){
       if(!selectedUser)return;
       const labels={kick:"expulsar",ban:"banir",unban:"desbanir"};
-      if(labels[action]&&!window.confirm("Confirma "+labels[action]+" "+selectedUser.label+"?"))return;
+      if(labels[action]&&!await showStyledConfirm("Confirma "+labels[action]+" "+selectedUser.label+"?"))return;
       button.disabled=true;moderationFeedback.classList.remove("error");moderationFeedback.textContent="";
       try{
         const durationMinutes=Number(document.getElementById("moderationDuration")?.value||10);
@@ -6700,7 +8675,7 @@ function renderGroupAdmin(data) {
         addRole:"atribuir o cargo selecionado",
         removeRole:"remover o cargo selecionado"
       };
-      if(!window.confirm("Confirma "+descriptions[action]+" para "+selectedUser.label+"?"))return;
+      if(!await showStyledConfirm("Confirma "+descriptions[action]+" para "+selectedUser.label+"?"))return;
       if(button)button.disabled=true;
       moderationFeedback.classList.remove("error");moderationFeedback.textContent="";
       try{
@@ -6775,9 +8750,6 @@ async function readProfile(url, { allowEmpty = false } = {}) {
   const activityResult = activity.ranking(message);
   const activityUser = activityResult?.users?.find(user => String(user.userId) === String(userId)) || null;
   const central = centralAccounts.findByPlatform(platform, userId);
-  const nofap = central
-    ? nofapHelper.getNofapStatus(central.id)
-    : { active: false, currentDays: 0, recordDays: 0, totalResets: 0, title: "🌱 Iniciante" };
   const marriageStatuses = marriage.getMarriages(message, userId).map(currentMarriage => ({
     ...currentMarriage,
     duration: marriage.formatDuration(currentMarriage.marriedAt)
@@ -6838,7 +8810,6 @@ async function readProfile(url, { allowEmpty = false } = {}) {
       permanent: Boolean(communityVipMember?.permanent),
       expiresAt: communityVipMember?.expiresAt || null
     },
-    nofap,
     marriage: marriageStatus,
     marriages: marriageStatuses
   };
@@ -6854,6 +8825,13 @@ function escapeHtml(value) {
 }
 
 function sendJson(response, statusCode, payload, headers = {}) {
+  if (response._webLog) {
+    if (statusCode >= 400 && typeof payload?.error === "string" && !response._webLog.error) {
+      response._webLog.error = payload.error;
+    } else if (statusCode < 400 && typeof payload?.message === "string" && !response._webLog.detail) {
+      response._webLog.detail = payload.message;
+    }
+  }
   response.writeHead(statusCode, {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
@@ -6861,6 +8839,246 @@ function sendJson(response, statusCode, payload, headers = {}) {
     ...headers
   });
   response.end(JSON.stringify(payload));
+}
+
+function buildSignalSearchApiPayload({
+  platform,
+  data,
+  searchState,
+  localSearch
+}) {
+  const specialized = searchState.levels.especializada;
+  const monochromePrice = Number(specialized?.price) ||
+    Number(economy.SIGNAL_SEARCH_LEVELS.especializada.price) || 0;
+  const levels = Object.fromEntries(Object.entries(searchState.levels).map(([key, level]) => [
+    key,
+    {
+      label: level.label,
+      priceMinorUnits: Number(level.price) || 0,
+      priceFormatted: economy.formatMoney(Number(level.price) || 0),
+      pullsUntilEpic: Number(level.pullsUntilEpic) || 0,
+      monochromeEligible: key === "especializada"
+    }
+  ]));
+
+  return {
+    apiVersion: 2,
+    platform,
+    group: { id: data.groupId, name: data.groupName },
+    user: { id: data.platformId, name: data.userName },
+    economyEnabled: data.economyEnabled,
+    balanceMinorUnits: Number(searchState.balance) || 0,
+    balanceFormatted: economy.formatMoney(Number(searchState.balance) || 0),
+    monochromes: Number(searchState.monochromes) || 0,
+    monochromePriceMinorUnits: monochromePrice,
+    monochromePriceFormatted: economy.formatMoney(monochromePrice),
+    monochromePurchase: {
+      discountPercent: 10,
+      minimumQuantityForDiscount: 10,
+      unitPriceMinorUnits: monochromePrice,
+      unitPriceFormatted: economy.formatMoney(monochromePrice)
+    },
+    specializedEnabled: localSearch.specializedEnabled !== false,
+    levels,
+    local: {
+      enabled: localSearch.enabled,
+      specializedEnabled: localSearch.specializedEnabled !== false,
+      rpgEnabled: localSearch.rpgEnabled !== false,
+      priceMinorUnits: Number(localSearch.price) || 0,
+      priceFormatted: economy.formatMoney(Number(localSearch.price) || 0),
+      tiers: localSearch.tiers,
+      featured: localSearch.featured,
+      pullsUntilGuarantee: localSearch.pullsUntilGuarantee,
+      marketItems: localSearch.marketItems,
+      botItems: localSearch.botItems,
+      backgrounds: localSearch.backgrounds,
+      outlines: localSearch.outlines,
+      characters: localSearch.characters
+    }
+  };
+}
+
+function buildEconomyStoreTasksApiPayload({
+  platform,
+  data,
+  taskState,
+  taskStatuses,
+  storeItems,
+  cooldownSeconds,
+  robberyTargets
+}) {
+  const statusByKey = new Map(taskStatuses.map(status => [status.key, status]));
+  const resetRequirements = {
+    work: ["trabalho"],
+    fishing: ["pesca"],
+    mining: ["mineracao"],
+    casino: ["cassino"],
+    transfer: ["transferencia"],
+    robbery: ["roubo"],
+    all: ["trabalho", "pesca", "mineracao", "roubo"]
+  };
+  const balance = Number(data.account?.balance) || 0;
+  const monochromes = Number(data.account?.monochromes) || 0;
+  const shieldCharges = Number(data.account?.shieldCharges) || 0;
+  const rpgBattleRewardRemaining = Number(
+    data.account?.rpgBattleRewardRemaining ?? economy.RPG_BATTLE_REWARD_STOCK
+  );
+  const actionsAvailable = data.economyEnabled && !data.platformOffline;
+  const pending = taskState?.status === "pending";
+  const pendingTask = pending
+    ? {
+        task: taskState.task,
+        id: taskState.id,
+        startedAt: taskState.startedAt,
+        completesAt: taskState.completesAt,
+        remainingMs: Math.max(0, Number(taskState.completesAt) - Date.now())
+      }
+    : null;
+  const items = storeItems.map(item => {
+    const requirements = resetRequirements[item.key] || [];
+    let availabilityReason = null;
+    if (!data.economyEnabled) availabilityReason = "economy_disabled";
+    else if (data.platformOffline) availabilityReason = "platform_offline";
+    else if (pending) availabilityReason = "pending_task";
+    else if (item.key === "monocromo") {
+      if (monochromes >= Number.MAX_SAFE_INTEGER) availabilityReason = "monochrome_limit";
+    } else if (item.key === "shield") {
+      if (shieldCharges > 0) availabilityReason = "shield_active";
+      else if (balance < economy.MIN_SHIELD_BALANCE) availabilityReason = "shield_min_balance";
+    } else if (item.key === "rpg_battle" && rpgBattleRewardRemaining > 0) {
+      availabilityReason = "not_ready";
+    } else if (requirements.length &&
+        !requirements.every(key => Number(statusByKey.get(key)?.remaining) === 0)) {
+      availabilityReason = "not_ready";
+    }
+    if (!availabilityReason && balance < Number(item.price)) {
+      availabilityReason = "insufficient_balance";
+    }
+    const price = Number(item.price) || 0;
+    return {
+      key: item.key,
+      name: item.name,
+      position: item.position,
+      priceMinorUnits: price,
+      priceFormatted: economy.formatMoney(price),
+      rarity: item.rarity,
+      product: Boolean(item.product),
+      requirements,
+      available: availabilityReason === null,
+      availabilityReason
+    };
+  });
+
+  return {
+    apiVersion: 1,
+    platform,
+    group: { id: data.groupId, name: data.groupName },
+    user: { id: data.platformId, name: data.userName },
+    economyEnabled: data.economyEnabled,
+    platformOffline: data.platformOffline,
+    actionsAvailable,
+    balanceMinorUnits: balance,
+    balanceFormatted: economy.formatMoney(balance),
+    monochromes,
+    shieldCharges,
+    rpgBattleRewardRemaining,
+    cooldownSeconds: Math.max(1, Number(cooldownSeconds) || 1),
+    taskState,
+    pendingTask,
+    tasks: ECONOMY_TASK_DEFINITIONS.map(task => ({
+      ...task,
+      status: statusByKey.get(task.key) || null
+    })),
+    taskStatuses,
+    store: {
+      title: "Loja da economia",
+      items
+    },
+    monochromePurchase: {
+      unitPriceMinorUnits: Number(storeItems.find(item => item.key === "monocromo")?.price) || 0,
+      unitPriceFormatted: economy.formatMoney(Number(storeItems.find(item => item.key === "monocromo")?.price) || 0),
+      discountPercent: 10,
+      minimumQuantityForDiscount: 10
+    },
+    robberyTargets: robberyTargets.map(target => ({
+      id: String(target.id),
+      name: target.name,
+      username: target.username,
+      walletMinorUnits: Number(target.walletMinorUnits) || 0,
+      walletFormatted: target.walletFormatted || economy.formatMoney(Number(target.walletMinorUnits) || 0),
+      vaultMinorUnits: Number(target.vaultMinorUnits) || 0,
+      vaultFormatted: target.vaultFormatted || economy.formatMoney(Number(target.vaultMinorUnits) || 0)
+    }))
+  };
+}
+
+function buildBankApiPayload({
+  platform,
+  data,
+  balance,
+  vaultBalance,
+  totalBalance,
+  transferMinimum,
+  today,
+  vaultConfig,
+  minimumVaultAmount,
+  depositUsedToday,
+  withdrawalUsedToday,
+  statementEntries
+}) {
+  const groupType = platform === "discord" ? "server" : "group";
+  const groupTypeLabel = platform === "discord" ? "Servidor" : "Grupo";
+
+  return {
+    apiVersion: 3,
+    platform,
+    group: {
+      id: data.groupId,
+      name: data.groupName,
+      type: groupType,
+      typeLabel: groupTypeLabel
+    },
+    user: {
+      id: data.platformId,
+      name: data.userName,
+      avatarUrl: data.avatarUrl
+    },
+    economyEnabled: data.economyEnabled,
+    balances: {
+      walletMinorUnits: balance,
+      walletFormatted: economy.formatMoney(balance),
+      vaultMinorUnits: vaultBalance,
+      vaultFormatted: economy.formatMoney(vaultBalance),
+      totalMinorUnits: totalBalance,
+      totalFormatted: economy.formatMoney(totalBalance),
+      position: data.ranks.balance
+    },
+    statement: {
+      date: today,
+      entries: statementEntries,
+      netMinorUnits: Number(data.dailyProfitTotal) || 0,
+      netFormatted: economy.formatMoney(Number(data.dailyProfitTotal) || 0)
+    },
+    limits: {
+      transferMinimumMinorUnits: transferMinimum,
+      transferMinimumFormatted: economy.formatMoney(transferMinimum),
+      transfersPerDay: economy.MAX_TRANSFERS_PER_DAY,
+      depositsPerDay: 1,
+      withdrawalsPerDay: 1
+    },
+    vault: {
+      enabled: data.economyEnabled,
+      mode: vaultConfig.mode,
+      modeDescription: vaultModeDescription(vaultConfig),
+      configuredMinimumMinorUnits: vaultConfig.minimumMovement,
+      minimumAmountMinorUnits: minimumVaultAmount,
+      minimumAmountFormatted: economy.formatMoney(minimumVaultAmount),
+      depositUsedToday,
+      depositsRemainingToday: depositUsedToday ? 0 : 1,
+      withdrawalUsedToday,
+      withdrawalsRemainingToday: withdrawalUsedToday ? 0 : 1
+    }
+  };
 }
 
 async function readJsonBody(request, maxBytes = 8192) {
@@ -6942,10 +9160,15 @@ async function getSessionCentral(request) {
       webSessions.delete(match[1]);
       return null;
     }
+    if (request._webLog) request._webLog.central = central;
     return central;
   }
   const central = await centralAccounts.getCentralByRememberedWebSession(match[1]);
-  return isDashboardAccount(central) ? central : null;
+  if (isDashboardAccount(central)) {
+    if (request._webLog) request._webLog.central = central;
+    return central;
+  }
+  return null;
 }
 
 function createWebSession(centralId) {
@@ -7226,7 +9449,6 @@ function renderHome(botName, central = null, loginError = "", hasSession = Boole
   const safeBotName = escapeHtml(botName);
   if (central) {
     const vipHelper = require("./vipHelper");
-    const nofapStatus = nofapHelper.getNofapStatus(central.id);
     const vipStatus = vipHelper.getVipStatus(central.id);
     const vipLabel = vipStatus.permanent
       ? "Permanente"
@@ -7236,22 +9458,14 @@ function renderHome(botName, central = null, loginError = "", hasSession = Boole
     const platformLabels = { whatsapp: "WhatsApp", discord: "Discord", telegram: "Telegram" };
     const platformIcons = { whatsapp: "◉", discord: "◈", telegram: "➤" };
     const platformAccounts = Array.isArray(central.platformAccounts) ? central.platformAccounts : [];
-    const canUnlinkPlatform = platformAccounts.length > 1;
-    const formatDate = value => {
-        if (!value) return "—";
-        const date = new Date(value);
-        return Number.isNaN(date.getTime())
-          ? escapeHtml(value)
-          : escapeHtml(date.toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }));
-    };
     const platforms = platformAccounts.map(account => {
         const platform = String(account.platform || "");
         const label = platformLabels[platform] || platform;
-        const name = account.displayName || account.username || account.platformId;
-        const unlinkButtonState = canUnlinkPlatform
-          ? ""
-          : 'disabled title="Mantenha ao menos uma plataforma conectada à Conta Central."';
-        return `<div class="platform-entry"><button class="platform-card" type="button" data-platform="${escapeHtml(platform)}" aria-label="Ver grupos e servidores vinculados ao ${escapeHtml(label)}"><span class="platform-icon ${escapeHtml(platform)}">${platformIcons[platform] || "◉"}</span><div class="platform-details"><strong>${escapeHtml(label)}</strong><small>${escapeHtml(name || "Conta conectada")}</small><small class="platform-account-meta">ID: ${escapeHtml(account.platformId || "—")} · Vinculada em: ${formatDate(account.linkedAt)}</small></div><span class="connected">Conectada</span></button><button class="platform-unlink" type="button" data-unlink-platform="${escapeHtml(platform)}" aria-label="Desvincular ${escapeHtml(label)}" ${unlinkButtonState}>Desvincular</button></div>`;
+        const accountName = account.displayName || account.username || account.platformId || "Conta conectada";
+        const status = platform === "whatsapp"
+          ? (whatsappConnection.isConnected(global.whatsappSock) ? "Online" : "Offline")
+          : "Conectada";
+        return `<div class="platform-entry"><button class="platform-card ${escapeHtml(platform)}" type="button" data-platform="${escapeHtml(platform)}" aria-label="Ver grupos e servidores vinculados ao ${escapeHtml(label)}" aria-expanded="false" aria-controls="platformDetails"><span class="platform-icon">${platformIcons[platform] || "◉"}</span><span class="platform-copy"><strong class="platform-name">${escapeHtml(label)}</strong><small>${escapeHtml(accountName)}</small></span><span class="platform-status ${platform === "whatsapp" && status === "Offline" ? "offline" : "online"}">${escapeHtml(status)}</span><span class="platform-chevron" aria-hidden="true">⌄</span></button></div>`;
     }).join("");
     return `<!doctype html>
 <html lang="pt-BR">
@@ -7262,88 +9476,72 @@ function renderHome(botName, central = null, loginError = "", hasSession = Boole
   <title>Dashboard · ${safeBotName}</title>
   <style>
     ${homeStyles()}
-    .dashboard{width:min(1040px,100%);margin:0 auto;padding:38px 0 56px}
-    .topbar{display:flex;align-items:center;justify-content:space-between;gap:20px;padding-bottom:26px;border-bottom:1px solid var(--line)}
-    .brand{display:flex;align-items:center;gap:12px;font-weight:800;letter-spacing:.02em}
-    .brand-mark{width:42px;height:42px;display:grid;place-items:center;border-radius:14px;background:linear-gradient(145deg,#8f79ff,#536eff);box-shadow:0 8px 24px #645fff55;font-size:21px}
-    .brand small{display:block;margin-top:2px;color:var(--muted);font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase}
-    .top-actions{display:flex;align-items:center;justify-content:flex-end;gap:12px;flex-wrap:wrap}
-    .secure-badge,.connected{display:inline-flex;align-items:center;gap:7px;color:#9cf0cf;font-size:12px;font-weight:700}
-    .secure-badge:before,.connected:before{content:"";width:7px;height:7px;border-radius:50%;background:#58d6a3;box-shadow:0 0 12px #58d6a377}
-    .button{display:inline-flex;align-items:center;justify-content:center;gap:9px;border:1px solid var(--line);border-radius:12px;background:#ffffff08;color:var(--text);padding:11px 16px;font:inherit;font-size:14px;font-weight:700;text-decoration:none;cursor:pointer;transition:transform .18s ease,border-color .18s ease,background .18s ease}
-    .button:hover{transform:translateY(-2px);border-color:#8599ff88;background:#8599ff12}
-    .button.primary{border-color:transparent;background:linear-gradient(120deg,#8877ff,#577cff);box-shadow:0 10px 28px #6676ff38;color:white}
-    .welcome{position:relative;overflow:hidden;margin:32px 0 22px;padding:34px;border:1px solid #6378c444;border-radius:24px;background:linear-gradient(115deg,#202a46 0%,#202844 58%,#302654 100%);box-shadow:0 22px 60px #06091355}
-    .welcome:after{content:"";position:absolute;width:260px;height:260px;right:-70px;top:-135px;border:1px solid #ffffff16;border-radius:50%;box-shadow:0 0 0 30px #ffffff08,0 0 0 65px #ffffff05}
+    .dashboard{width:min(1120px,100%);margin:0 auto;padding:24px 0 48px}
+    .topbar{position:sticky;top:12px;z-index:10;display:flex;align-items:center;justify-content:space-between;gap:18px;padding:13px 15px;border:1px solid #ffffff12;border-radius:18px;background:#111724e8;box-shadow:0 16px 45px #06091366;backdrop-filter:blur(16px)}
+    .brand{display:flex;align-items:center;gap:11px;font-weight:800;letter-spacing:.02em}
+    .brand-mark{width:38px;height:38px;display:grid;place-items:center;border-radius:12px;background:linear-gradient(145deg,#9d82ff,#5969ff);box-shadow:0 8px 24px #645fff55;font-size:19px}
+    .brand small{display:block;margin-top:2px;color:var(--muted);font-size:10px;font-weight:700;letter-spacing:.14em;text-transform:uppercase}
+    .top-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px}
+    .button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;border:1px solid var(--line);border-radius:11px;background:#ffffff08;color:var(--text);padding:9px 14px;font:inherit;font-size:13px;font-weight:700;text-decoration:none;cursor:pointer;transition:transform .18s ease,border-color .18s ease,background .18s ease}
+    .button:hover{transform:translateY(-1px);border-color:#8599ff88;background:#8599ff12}
+    .button.primary{border-color:transparent;background:linear-gradient(120deg,#8d78ff,#586eff);box-shadow:0 10px 26px #6676ff38;color:#fff}
+    .button.danger{border-color:#ff879955;background:#ff879910;color:#ffb5bd}
+    .welcome{position:relative;overflow:hidden;margin:20px 0;padding:38px;border:1px solid #6378c444;border-radius:24px;background:linear-gradient(115deg,#202a46 0%,#202844 58%,#302654 100%);box-shadow:0 22px 60px #06091355}
+    .welcome:after{content:"";position:absolute;width:250px;height:250px;right:-72px;top:-126px;border:1px solid #ffffff16;border-radius:50%;box-shadow:0 0 0 30px #ffffff08,0 0 0 65px #ffffff05}
     .eyebrow{color:#b9c6ff;font-size:11px;font-weight:800;letter-spacing:.18em;text-transform:uppercase}
-    .welcome h1{position:relative;z-index:1;margin:12px 0 8px;font-size:clamp(30px,5vw,44px);letter-spacing:-.04em}
-    .welcome p{position:relative;z-index:1;max-width:600px;margin:0;color:#c1c9df;line-height:1.7}
+    .welcome h1{position:relative;z-index:1;margin:12px 0 8px;font-size:clamp(32px,5vw,46px);letter-spacing:-.04em}
+    .welcome p{position:relative;z-index:1;max-width:690px;margin:0;color:#c1c9df;font-size:15px;line-height:1.75}
     .welcome strong{color:#fff}
-    .section-heading{display:flex;align-items:end;justify-content:space-between;gap:18px;margin:30px 0 14px}
-    .section-heading h2{margin:0;font-size:18px;letter-spacing:-.02em}
-    .section-heading p{margin:5px 0 0;color:var(--muted);font-size:13px}
-    .stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
-    .stat,.panel{border:1px solid var(--line);border-radius:18px;background:linear-gradient(145deg,#171d2b,#131925);box-shadow:0 12px 32px #06091328}
-    .stat{padding:20px}
-    .stat-label{display:flex;align-items:center;gap:9px;color:var(--muted);font-size:12px;font-weight:700;letter-spacing:.04em}
-    .stat-icon{display:grid;place-items:center;width:30px;height:30px;border:1px solid #8e86ff30;border-radius:10px;background:#8375ff16;color:#b4aaff}
-    .stat-value{margin-top:14px;font-size:18px;font-weight:800;overflow-wrap:anywhere}
-    .stat-hint{margin-top:5px;color:#8290aa;font-size:12px}
-    .account-layout{display:grid;grid-template-columns:1.2fr .8fr;gap:14px}
-    .panel{padding:22px}
-    .panel h2{margin:0;font-size:16px}
-    .panel-intro{margin:5px 0 17px;color:var(--muted);font-size:13px}
-    .platform-list{display:grid;gap:10px}
-    .platform-entry{display:flex;align-items:stretch;gap:8px}
-    .platform-card{display:flex;width:100%;align-items:center;gap:12px;padding:13px;border:1px solid #ffffff0c;border-radius:13px;background:#ffffff05;color:var(--text);text-align:left;cursor:pointer;transition:border-color .18s ease,background .18s ease}
-    .platform-entry .platform-card{width:auto;min-width:0;flex:1}
-    .platform-card:hover,.platform-card:focus-visible{border-color:#8599ff88;background:#8599ff12}
-    .platform-icon{display:grid;place-items:center;width:38px;height:38px;flex:none;border-radius:12px;background:#8577ff20;color:#c0b8ff;font-size:20px;font-weight:800}
-    .platform-icon.whatsapp{background:#2bc67920;color:#74e6a7}.platform-icon.telegram{background:#30a9dc20;color:#76d3f5}
-    .platform-card strong,.platform-card small{display:block}.platform-card strong{font-size:13px}.platform-card small{max-width:210px;margin-top:3px;overflow:hidden;color:var(--muted);font-size:12px;text-overflow:ellipsis;white-space:nowrap}
-    .platform-card .platform-details{min-width:0;flex:1}
-    .platform-card .platform-account-meta{max-width:none;overflow-wrap:anywhere;white-space:normal;line-height:1.5}
-    .platform-card .connected{margin-left:auto;white-space:nowrap;font-size:10px}
-    .platform-card .connected:before{width:6px;height:6px}
-    .platform-unlink{align-self:center;min-height:38px;padding:8px 11px;border:1px solid #ff879955;border-radius:10px;background:#ff879910;color:#ffb5bd;font:inherit;font-size:11px;font-weight:700;cursor:pointer}
-    .platform-unlink:hover:not(:disabled),.platform-unlink:focus-visible{border-color:#ff8799;background:#ff879922;outline:none}
-    .platform-unlink:disabled{cursor:not-allowed;opacity:.45}
-    .platform-unlink-feedback{min-height:18px;margin:10px 0 0;color:#9cf0cf;font-size:12px;line-height:1.5}
-    .platform-unlink-feedback.error{color:#ff9caa}
-    .vip-card{display:flex;min-height:100%;flex-direction:column;justify-content:space-between;background:radial-gradient(ellipse at top right,#7666ff23,transparent 55%),linear-gradient(145deg,#171d2b,#131925)}
-    .vip-mark{display:grid;place-items:center;width:48px;height:48px;margin-bottom:18px;border:1px solid #f6c46a35;border-radius:15px;background:#f6c46a12;color:#ffd37f;font-size:23px}
-    .vip-status{margin-top:18px;color:#e6c77f;font-size:21px;font-weight:800}
-    .vip-note{margin-top:7px;color:var(--muted);font-size:12px;line-height:1.6}
-    .nofap-overview{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:16px;margin-top:16px;padding:20px;border:1px solid #67d9ad30;border-radius:18px;background:radial-gradient(ellipse at top right,#43c99014,transparent 55%),linear-gradient(145deg,#171d2b,#131925)}
-    .nofap-overview .vip-mark{margin:0;border-color:#67d9ad35;background:#43c99012;color:#8df0bf}
-    .nofap-overview h2{margin:0;font-size:16px}
-    .nofap-overview p{margin:5px 0 0;color:var(--muted);font-size:12px;line-height:1.5}
-    .nofap-overview strong{color:#9cf0cf;font-size:18px;text-align:right}
-    .nofap-overview small{display:block;margin-top:5px;color:var(--muted);font-size:11px;font-weight:500}
-    .account-menu{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
-    .account-action{display:flex;min-height:130px;flex-direction:column;align-items:flex-start;text-align:left;gap:10px;padding:18px;border:1px solid var(--line);border-radius:16px;background:linear-gradient(145deg,#171d2b,#131925);color:var(--text);cursor:pointer;transition:transform .18s ease,border-color .18s ease}
-    .account-action:hover{transform:translateY(-2px);border-color:#8599ff88}
-    .account-action .stat-icon{width:34px;height:34px}
-    .account-action strong{font-size:14px}
-    .account-action small{color:var(--muted);font-size:12px;line-height:1.5}
+    .section{margin-top:22px;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none}
+    .section-heading{display:flex;align-items:end;justify-content:space-between;gap:16px;margin-bottom:14px}
+    .section-heading h2{margin:0;font-size:17px;letter-spacing:-.02em}
+    .section-heading p{margin:5px 0 0;color:var(--muted);font-size:12px}
+    .account-menu{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+    .account-action{display:flex;min-height:78px;align-items:center;gap:12px;padding:10px 4px;border:0;border-radius:0;background:transparent;color:var(--text);text-align:left;cursor:pointer;transition:color .18s ease,background .18s ease}
+    .account-action:hover{color:#d9d2ff;background:#8877ff10}
+    .account-action .stat-icon{display:grid;place-items:center;width:38px;height:38px;flex:none;border:1px solid #8e86ff30;border-radius:12px;background:#8375ff16;color:#b4aaff;font-size:18px}
+    .account-action strong,.account-action small{display:block}.account-action strong{font-size:14px}.account-action small{margin-top:5px;color:var(--muted);font-size:11px;line-height:1.5}
+    .platform-section{padding-bottom:0}
+    .platform-list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+    .platform-entry{min-width:0}
+    .platform-card{display:flex;width:100%;min-width:0;align-items:center;gap:11px;padding:14px 15px;border:1px solid #ffffff12;border-radius:15px;background:#111724cc;color:var(--text);font:inherit;font-weight:800;text-align:left;cursor:pointer;transition:transform .18s ease,border-color .18s ease,background .18s ease}
+    .platform-card:hover{transform:translateY(-2px)}
+    .platform-card.whatsapp{border-color:#45d69755;background:#45d69712}.platform-card.telegram{border-color:#48b9ea55;background:#48b9ea12}.platform-card.discord{border-color:#9b87ff55;background:#9b87ff12}
+    .platform-card.active{transform:translateY(-2px);border-color:#a99dff;background:#8877ff20}
+    .platform-icon{display:grid;width:38px;height:38px;flex:none;place-items:center;border-radius:12px;background:#ffffff10;font-size:20px}
+    .platform-card.whatsapp .platform-icon{background:#45d69720;color:#72e7b0}.platform-card.telegram .platform-icon{background:#48b9ea20;color:#80d7f7}.platform-card.discord .platform-icon{background:#9b87ff20;color:#c2b7ff}
+    .platform-copy{min-width:0;flex:1}
+    .platform-copy strong,.platform-copy small{display:block}.platform-copy strong{font-size:14px}.platform-copy small{margin-top:4px;overflow:hidden;color:var(--muted);font-size:11px;text-overflow:ellipsis;white-space:nowrap}
+    .platform-status{display:inline-flex;align-items:center;gap:5px;flex:none;font-size:10px;font-weight:800}
+    .platform-status:before{content:"";width:6px;height:6px;border-radius:50%}
+    .platform-status.online{color:#9cf0cf}.platform-status.online:before{background:#58d6a3;box-shadow:0 0 10px #58d6a377}
+    .platform-status.offline{color:#ff9caa}.platform-status.offline:before{background:#ff6b7e}
+    .platform-chevron{color:#b9c6ff;font-size:16px;transition:transform .18s ease}
+    .platform-card.active .platform-chevron{transform:rotate(180deg)}
+    .platform-details-panel{grid-column:1/-1;margin-top:0;padding:18px;border:1px solid #8599ff55;border-radius:16px;background:#0e1422b8}
+    .platform-details-panel[hidden]{display:none}
+    .platform-details-panel:not([hidden]){animation:details-in .22s ease-out}
+    .platform-details-header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+    .platform-details-header h3{margin:0;font-size:15px}
+    .platform-details-header-actions{display:flex;align-items:center;gap:8px}
+    .platform-details-header-actions .button{min-height:34px;padding:7px 11px;font-size:11px}
+    .platform-group-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:9px}
+    .platform-group{display:flex;align-items:center;gap:12px;padding:14px 2px;border:0;border-bottom:1px solid #ffffff12;border-radius:0;background:transparent;color:var(--text);text-decoration:none;transition:color .18s ease,background .18s ease}
+    .platform-group:hover,.platform-group:focus-visible{color:#d9d2ff;background:#8877ff10;outline:none}
+    .platform-group-icon{display:grid;width:36px;height:36px;flex:none;place-items:center;border-radius:11px;background:#8375ff16;color:#b4aaff}
+    .platform-group strong,.platform-group small{display:block;overflow-wrap:anywhere}.platform-group strong{font-size:13px}.platform-group small{margin-top:4px;color:var(--muted);font-size:11px}
+    .platform-group-status{min-height:22px;margin:12px 0 0;color:var(--muted);font-size:12px}
+    .platform-group-status.error{color:#ff9caa}
+    .collapse-platforms{width:100%;margin-top:12px}
+    .vip-section{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:18px;padding:22px;border:1px solid var(--line);border-radius:20px;background:radial-gradient(ellipse at top right,#7666ff26,transparent 55%),linear-gradient(145deg,#171d2b,#131925)}
+    .vip-mark{display:grid;place-items:center;width:54px;height:54px;border:1px solid #f6c46a35;border-radius:17px;background:#f6c46a12;color:#ffd37f;font-size:27px}
+    .vip-section h2{margin:0;font-size:17px}.vip-section p{margin:6px 0 0;color:var(--muted);font-size:12px;line-height:1.6}
+    .vip-status{margin-top:8px;color:#e6c77f;font-size:20px;font-weight:800}
     .account-dialog{max-width:510px;width:calc(100% - 40px);border:1px solid #3b4662;border-radius:20px;background:linear-gradient(145deg,#1c2438,#111521);color:var(--text);padding:24px;box-shadow:0 30px 100px #000b}
     .account-dialog::backdrop{background:#070a12c9;backdrop-filter:blur(5px)}
-    .platform-dialog{max-width:620px}
-    .platform-group-list{display:grid;max-height:min(55vh,480px);gap:9px;overflow:auto}
-    .platform-group{display:flex;align-items:center;gap:12px;padding:13px;border:1px solid #ffffff0c;border-radius:12px;background:#ffffff05}
-    .platform-group-icon{display:grid;width:34px;height:34px;flex:none;place-items:center;border-radius:10px;background:#8375ff16;color:#b4aaff}
-    .platform-group strong,.platform-group small{display:block;overflow-wrap:anywhere}
-    .platform-group strong{font-size:13px}
-    .platform-group small{margin-top:4px;color:var(--muted);font-size:11px}
-    .platform-group-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:11px}
-    .platform-group .group-action-button{display:inline-flex;align-items:center;justify-content:center;min-height:34px;padding:8px 12px;border:1px solid #8795bd55;border-radius:10px;background:#ffffff08;color:#e9edfa;font-size:11px;font-weight:700;text-decoration:none;transition:transform .16s ease,border-color .16s ease,background .16s ease}
-    .platform-group .group-action-button:hover,.platform-group .group-action-button:focus-visible{transform:translateY(-1px);border-color:#9c8cff;background:#8877ff20;outline:none}
-    .platform-group .group-action-button.admin{border-color:#8c7cff66;background:linear-gradient(120deg,#8877ff28,#577cff20);color:#d8d2ff}
-    .platform-group .group-action-button.admin:hover,.platform-group .group-action-button.admin:focus-visible{border-color:#a99dff;background:linear-gradient(120deg,#8877ff40,#577cff32)}
-    .platform-group-status{min-height:22px;margin:12px 0 0;color:var(--muted);font-size:13px}
-    .platform-group-status.error{color:#ff9caa}
     .account-dialog-header{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:18px}
     .account-dialog-header h2{margin:0;font-size:20px}
+    .icon-button{display:grid;place-items:center;width:34px;height:34px;border:1px solid var(--line);border-radius:10px;background:#ffffff08;color:#c6cde0;font-size:18px;cursor:pointer}
     .account-dialog label{display:block;margin:13px 0 5px;color:#cbd3e5;font-size:12px;font-weight:700}
     .account-dialog input{box-sizing:border-box;width:100%;min-height:44px;border:1px solid #39445d;border-radius:11px;background:#0e1422;color:#fff;padding:10px 12px;font:inherit;outline:none}
     .account-dialog input:focus{border-color:#8b7bff;box-shadow:0 0 0 3px #8877ff25}
@@ -7356,58 +9554,52 @@ function renderHome(botName, central = null, loginError = "", hasSession = Boole
     .password-recovery{margin-top:18px;padding-top:14px;border-top:1px solid var(--line)}
     .password-recovery summary{color:#b9c6ff;font-size:13px;font-weight:700;cursor:pointer}
     .password-recovery p{color:var(--muted);font-size:12px;line-height:1.7}
-    footer{display:flex;justify-content:space-between;gap:12px;margin-top:28px;color:#71809d;font-size:12px}
-    @media(max-width:720px){.dashboard{padding:22px 0 38px}.welcome{padding:26px}.stats{grid-template-columns:1fr}.account-layout{grid-template-columns:1fr}.account-menu{grid-template-columns:1fr}.account-action{min-height:0}.topbar{align-items:flex-start}.top-actions{gap:7px}.secure-badge{display:none}}
-    @media(max-width:480px){.nofap-overview{grid-template-columns:auto 1fr}.nofap-overview strong{grid-column:2;text-align:left}}
-    @media(max-width:420px){body{padding:0 18px}.topbar{padding-bottom:18px}.brand-mark{width:38px;height:38px}.top-actions{gap:6px}.button{padding:9px 11px;font-size:12px}.welcome{padding:23px 20px}.platform-card .connected{font-size:0}.platform-card .connected:before{width:8px;height:8px}}
+    footer{display:flex;justify-content:space-between;gap:12px;margin-top:24px;color:#71809d;font-size:12px}
+    @keyframes details-in{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:translateY(0)}}
+    @media(max-width:720px){body{padding:0 16px}.dashboard{padding-top:16px}.topbar{top:8px}.welcome{padding:27px 23px}.account-menu{grid-template-columns:1fr;gap:0}.account-action{min-height:64px;flex-direction:row;justify-content:flex-start;gap:12px;padding:10px 2px;text-align:left;border-bottom:1px solid #ffffff12}.account-action:last-child{border-bottom:0}.account-action .stat-icon{width:34px;height:34px}.account-action small{display:block}.platform-list{grid-template-columns:1fr}.platform-card{padding:13px 14px}.vip-section{grid-template-columns:auto 1fr}.vip-section>.button{grid-column:1/-1;width:100%}}
+    @media(max-width:480px){.topbar{align-items:flex-start;flex-direction:column}.top-actions{width:100%;display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}.top-actions .button{width:100%;padding:8px 7px;font-size:11px}.welcome{padding:24px 20px}.welcome h1{font-size:34px}.welcome p{font-size:14px}.section{padding:0}.section-heading{align-items:flex-start;flex-direction:column}.account-action strong{font-size:13px}.account-action small{font-size:11px}.platform-card{padding:12px}.platform-copy strong{font-size:13px}.platform-copy small{max-width:130px}.platform-status{font-size:9px}.platform-chevron{display:none}.platform-icon{width:34px;height:34px}.platform-details-panel{padding:15px}.platform-group-list{grid-template-columns:1fr}.platform-details-header{align-items:flex-start;flex-direction:column}.platform-details-header-actions{width:100%}.platform-details-header-actions .button{flex:1}.vip-section{grid-template-columns:1fr;padding:17px}.vip-mark{width:48px;height:48px}footer{align-items:flex-start;flex-direction:column}}
   </style>
 </head>
 <body>
   <main class="dashboard">
     <nav class="topbar" aria-label="Navegação principal">
         <div class="brand"><span class="brand-mark">✦</span><span>${safeBotName}<small>PAINEL DA CONTA</small></span></div>
-        <div class="top-actions"><a class="button" href="/">Home</a><a class="button" href="/novidades">Novidades</a><span class="secure-badge">Sessão protegida</span><button class="button" id="logout" type="button">Sair <span aria-hidden="true">↗</span></button></div>
+        <div class="top-actions"><a class="button" href="/">Home</a><a class="button" href="/novidades">Novidades</a><button class="button" id="logout" type="button">Sair <span aria-hidden="true">↗</span></button></div>
     </nav>
     <section class="welcome">
         <div class="eyebrow">Sua central de controle</div>
         <h1>Olá, ${escapeHtml(central.name || "por aqui")} <span aria-hidden="true">✦</span></h1>
         <p>Bem-vindo ao seu espaço no <strong>${safeBotName}</strong>. Aqui você pode consultar os dados da sua Conta Central e as plataformas conectadas.</p>
     </section>
-    <section class="stats" aria-label="Resumo da conta">
-        <article class="stat"><div class="stat-label"><span class="stat-icon">◈</span> ID CENTRAL</div><div class="stat-value">${escapeHtml(central.id)}</div><div class="stat-hint">Identificador único da sua conta</div></article>
-        <article class="stat"><div class="stat-label"><span class="stat-icon">⌁</span> CRIADA EM</div><div class="stat-value">${formatDate(central.createdAt)}</div><div class="stat-hint">Sua jornada com o SatBot</div></article>
-        <article class="stat"><div class="stat-label"><span class="stat-icon">◷</span> ÚLTIMA ATIVIDADE</div><div class="stat-value">${formatDate(central.lastActivityAt)}</div><div class="stat-hint">Atividade mais recente da conta</div></article>
+    <section class="section utilities-section" aria-labelledby="utilitiesTitle">
+      <div class="section-heading"><div><h2 id="utilitiesTitle">Utilidades da Conta Central</h2><p>Gerencie seus dados e conexões.</p></div></div>
+      <div class="account-menu">
+        <button class="account-action" type="button" data-account-panel="password"><span class="stat-icon">⌑</span><span><strong>Redefinir senha</strong><small>Altere a senha usada para entrar no dashboard.</small></span></button>
+        <button class="account-action" type="button" data-account-panel="merge"><span class="stat-icon">⛓</span><span><strong>Unir contas</strong><small>Gere um código para vincular outra plataforma.</small></span></button>
+        <button class="account-action" type="button" data-account-panel="name"><span class="stat-icon">✎</span><span><strong>Mudar nome central</strong><small>Atualize o nome compartilhado entre plataformas.</small></span></button>
+      </div>
     </section>
-    <div class="section-heading"><div><h2>Visão geral</h2><p>Suas conexões e benefícios em um só lugar.</p></div></div>
-    <section class="account-layout">
-        <article class="panel">
-          <h2>Plataformas conectadas</h2><p class="panel-intro">Contas vinculadas à sua Conta Central. Mantenha ao menos uma plataforma conectada.</p>
-          <div class="platform-list">${platforms || '<p class="panel-intro">Nenhuma plataforma conectada ainda.</p>'}</div>
-          <p class="platform-unlink-feedback" id="platformUnlinkFeedback" role="status" aria-live="polite"></p>
-        </article>
-        <article class="panel vip-card">
-          <div><span class="vip-mark" aria-hidden="true">✧</span><h2>Benefício VIP</h2><p class="panel-intro">Seu status atual no SatBot.</p></div>
-          <div><div class="vip-status">${escapeHtml(vipLabel)}</div><p class="vip-note">Os benefícios da Conta Central acompanham você nas plataformas conectadas.</p></div>
-        </article>
+    <section class="section platform-section" aria-labelledby="platformsTitle">
+      <div class="section-heading"><div><h2 id="platformsTitle">Plataformas conectadas</h2><p>Toque em uma plataforma para ver seus grupos e servidores.</p></div></div>
+      <div class="platform-list">${platforms || '<p class="panel-intro">Nenhuma plataforma conectada ainda.</p>'}</div>
+      <section class="platform-details-panel" id="platformDetails" hidden>
+        <div class="platform-details-header">
+          <h3 id="platformDetailsTitle">Grupos e servidores</h3>
+          <div class="platform-details-header-actions"><button class="button danger" id="platformDetailsUnlink" type="button">Desvincular</button></div>
+        </div>
+        <div class="platform-group-list" id="platformGroupList"></div>
+        <p class="platform-group-status" id="platformGroupStatus" role="status" aria-live="polite"></p>
+        <button class="button collapse-platforms" id="closePlatformDetails" type="button">Recolher grupos e servidores <span aria-hidden="true">⌃</span></button>
+      </section>
+      <p class="platform-unlink-feedback" id="platformUnlinkFeedback" role="status" aria-live="polite"></p>
     </section>
-    <section class="nofap-overview" aria-label="Seu status pessoal NoFap">
-      <span class="vip-mark" aria-hidden="true">✦</span>
-      <div><h2>Seu NoFap</h2><p>Contagem pessoal da Conta Central, válida em todas as plataformas.</p></div>
-      <strong>${nofapStatus.active ? `${nofapStatus.currentDays} dias · ${escapeHtml(nofapStatus.title)}` : "Não iniciado"}<small>Recorde pessoal: ${nofapStatus.recordDays} dias · Resets: ${nofapStatus.totalResets}</small><small>${nofapStatus.startedAt ? `Iniciado em: ${formatDate(nofapStatus.startedAt)}` : "Sem sequência ativa"}${nofapStatus.lastResetAt ? ` · Último reset: ${formatDate(nofapStatus.lastResetAt)}` : ""}</small></strong>
-    </section>
-    <div class="section-heading"><div><h2>Gerenciar Conta Central</h2><p>Altere seus dados e conecte outras contas.</p></div></div>
-    <section class="account-menu" aria-label="Opções da Conta Central">
-        <button class="account-action" type="button" data-account-panel="password"><span class="stat-icon">⌑</span><strong>Redefinir senha</strong><small>Altere a senha usada para entrar no dashboard.</small></button>
-        <button class="account-action" type="button" data-account-panel="merge"><span class="stat-icon">⛓</span><strong>Unir contas</strong><small>Gere um código para vincular outra plataforma à sua Conta Central.</small></button>
-        <button class="account-action" type="button" data-account-panel="name"><span class="stat-icon">✎</span><strong>Mudar nome central</strong><small>Atualize o nome compartilhado entre suas plataformas.</small></button>
+    <section class="section vip-section" aria-labelledby="vipTitle">
+      <span class="vip-mark" aria-hidden="true">♛</span>
+      <div><h2 id="vipTitle">Benefício VIP Global</h2><div class="vip-status">${escapeHtml(vipLabel)}</div><p>Os benefícios da Conta Central acompanham você nas plataformas conectadas.</p></div>
+      <a class="button primary" href="/vip-global">Ver planos VIP Global</a>
     </section>
     <footer><span>${safeBotName} · Seu bot, suas comunidades.</span><span>Área pessoal</span></footer>
   </main>
-  <dialog class="account-dialog platform-dialog" id="platformDialog">
-    <div class="account-dialog-header"><h2 id="platformDialogTitle">Grupos e servidores</h2><button class="icon-button" id="closePlatformDialog" type="button" aria-label="Fechar">×</button></div>
-    <div class="platform-group-list" id="platformGroupList"></div>
-    <p class="platform-group-status" id="platformGroupStatus" role="status" aria-live="polite"></p>
-  </dialog>
   <dialog class="account-dialog" id="accountDialog">
     <div class="account-dialog-header"><h2 id="accountDialogTitle">Conta Central</h2><button class="icon-button" id="closeAccountDialog" type="button" aria-label="Fechar">×</button></div>
     <section class="account-panel" data-panel="password" hidden>
@@ -7437,28 +9629,63 @@ function renderHome(botName, central = null, loginError = "", hasSession = Boole
     </section>
   </dialog>
   <script>
-    const platformDialog=document.getElementById("platformDialog");
+    const platformDetails=document.getElementById("platformDetails");
+    const platformDetailsTitle=document.getElementById("platformDetailsTitle");
     const platformGroupList=document.getElementById("platformGroupList");
     const platformGroupStatus=document.getElementById("platformGroupStatus");
+    const platformDetailsUnlink=document.getElementById("platformDetailsUnlink");
     const platformLabels={whatsapp:"WhatsApp",discord:"Discord",telegram:"Telegram"};
+    let activePlatform="";
+    let platformRequestId=0;
+    function closePlatformDetails(){
+      platformRequestId++;
+      platformDetails.hidden=true;
+      document.querySelectorAll("[data-platform]").forEach(button=>{
+        button.setAttribute("aria-expanded","false");
+        button.classList.remove("active");
+      });
+      activePlatform="";
+      platformDetailsUnlink.dataset.platform="";
+    }
     document.querySelectorAll("[data-platform]").forEach(button=>button.addEventListener("click",async()=>{
         const platform=button.dataset.platform;
+        if(activePlatform===platform&&!platformDetails.hidden){
+          closePlatformDetails();
+          return;
+        }
+        activePlatform=platform;
+        const requestId=++platformRequestId;
+        button.closest(".platform-entry").after(platformDetails);
+        document.querySelectorAll("[data-platform]").forEach(candidate=>{
+          const selected=candidate===button;
+          candidate.setAttribute("aria-expanded",selected?"true":"false");
+          candidate.classList.toggle("active",selected);
+        });
         platformGroupList.replaceChildren();
         platformGroupStatus.classList.remove("error");
         platformGroupStatus.textContent="Carregando grupos e servidores...";
-        document.getElementById("platformDialogTitle").textContent="Conexões do "+(platformLabels[platform]||platform);
-        platformDialog.showModal();
+        platformDetailsTitle.textContent="Conexões do "+(platformLabels[platform]||platform);
+        platformDetailsUnlink.dataset.platform=platform;
+        platformDetailsUnlink.disabled=document.querySelectorAll("[data-platform]").length<=1;
+        platformDetailsUnlink.title=platformDetailsUnlink.disabled
+          ?"Mantenha ao menos uma plataforma conectada à Conta Central."
+          :"Desvincular esta plataforma";
+        platformDetails.hidden=false;
         try{
           const response=await fetch("/api/account/platform-groups",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({platform})});
           const result=await response.json();
           if(!response.ok)throw new Error(result.error||"Não foi possível carregar os grupos.");
+          if(requestId!==platformRequestId)return;
           if(!result.groups.length){
-            platformGroupStatus.textContent="Nenhum grupo ou servidor encontrado para esta conta.";
+            platformGroupStatus.textContent=result.offline
+              ?"Nenhum grupo salvo para esta conta enquanto a plataforma está offline."
+              :"Nenhum grupo ou servidor encontrado para esta conta.";
             return;
           }
           platformGroupList.replaceChildren(...result.groups.map(group=>{
-            const item=document.createElement("article");
+            const item=document.createElement("a");
             item.className="platform-group";
+            item.href="/painel-local?plataforma="+encodeURIComponent(platform)+"&grupo="+encodeURIComponent(group.id);
             const icon=document.createElement("span");
             icon.className="platform-group-icon";
             icon.setAttribute("aria-hidden","true");
@@ -7468,54 +9695,41 @@ function renderHome(botName, central = null, loginError = "", hasSession = Boole
             name.textContent=group.name;
             const id=document.createElement("small");
             id.textContent=(group.type==="server"?"Servidor":"Grupo")+" · ID: "+group.id;
-            const actions=document.createElement("div");
-            actions.className="platform-group-actions";
-            const open=document.createElement("a");
-            open.className="group-action-button";
-            open.textContent="Painel do membro";
-            open.href="/painel-local?plataforma="+encodeURIComponent(platform)+"&grupo="+encodeURIComponent(group.id);
-            actions.append(open);
-            if(group.canManage){
-              const admin=document.createElement("a");
-              admin.className="group-action-button admin";
-              admin.textContent="Painel de administração";
-              admin.href="/painel-admin?plataforma="+encodeURIComponent(platform)+"&grupo="+encodeURIComponent(group.id);
-              actions.append(admin);
-            }
-            details.append(name,id,actions);
+            details.append(name,id);
             item.append(icon,details);
             return item;
           }));
-          platformGroupStatus.textContent="Encontrados "+result.groups.length+" grupo(s)/servidor(es).";
+          platformGroupStatus.textContent=result.offline
+            ?"Lista salva: "+result.groups.length+" grupo(s)/servidor(es)."
+            :"Encontrados "+result.groups.length+" grupo(s)/servidor(es).";
         }catch(error){
+          if(requestId!==platformRequestId)return;
           platformGroupStatus.classList.add("error");
           platformGroupStatus.textContent=error.message;
         }
     }));
-    document.querySelectorAll("[data-unlink-platform]").forEach(button=>button.addEventListener("click",async()=>{
-        const platform=button.dataset.unlinkPlatform;
+    platformDetailsUnlink.addEventListener("click",async()=>{
+        const platform=platformDetailsUnlink.dataset.platform;
+        if(!platform)return;
         const label=platformLabels[platform]||platform;
-        if(!window.confirm("Desvincular "+label+" desta Conta Central? O ID e o login da Conta Central serão mantidos."))return;
+        if(!await showStyledConfirm("Desvincular "+label+" desta Conta Central? O ID e o login da Conta Central serão mantidos."))return;
         const feedback=document.getElementById("platformUnlinkFeedback");
-        button.disabled=true;
+        platformDetailsUnlink.disabled=true;
         showFeedback(feedback,false,"");
         try{
           await submitAccountAction("/api/account/unlink-platform",{platform});
-          button.closest(".platform-entry").remove();
-          const remainingUnlinkButtons=document.querySelectorAll("[data-unlink-platform]");
-          if(remainingUnlinkButtons.length<=1){
-            remainingUnlinkButtons.forEach(remainingButton=>{
-              remainingButton.disabled=true;
-              remainingButton.title="Mantenha ao menos uma plataforma conectada à Conta Central.";
-            });
-          }
+          const platformCard=[...document.querySelectorAll("[data-platform]")].find(card=>card.dataset.platform===platform);
+          if(platformCard)platformCard.remove();
+          closePlatformDetails();
+          const remainingPlatforms=document.querySelectorAll("[data-platform]").length;
+          platformDetailsUnlink.disabled=remainingPlatforms<=1;
           showFeedback(feedback,false,label+" desvinculada. O ID e o login da Conta Central foram mantidos.");
         }catch(error){
           showFeedback(feedback,true,error.message);
-          button.disabled=false;
+          platformDetailsUnlink.disabled=false;
         }
-    }));
-    document.getElementById("closePlatformDialog").addEventListener("click",()=>platformDialog.close());
+    });
+    document.getElementById("closePlatformDetails").addEventListener("click",closePlatformDetails);
     const accountDialog=document.getElementById("accountDialog");
     const accountPanels=[...document.querySelectorAll("[data-panel]")];
     const accountTitles={password:"Redefinir senha",merge:"Unir contas","name":"Mudar nome central"};
@@ -7640,8 +9854,9 @@ function renderHome(botName, central = null, loginError = "", hasSession = Boole
     .page-footer{display:flex;justify-content:space-between;gap:14px;margin-top:auto;padding:0 0 24px;color:#71809d;font-size:12px}
     @keyframes spin{to{transform:rotate(360deg)}}
     @keyframes modal-in{from{opacity:0;transform:translateY(8px) scale(.985)}to{opacity:1;transform:translateY(0) scale(1)}}
-    @media(max-width:760px){.hero{grid-template-columns:1fr;gap:8px}.hero-art{min-height:190px}.orbit{width:170px;height:170px}.orbit-core{width:82px;height:82px;border-radius:25px;font-size:40px}.features{grid-template-columns:1fr}.feature{display:flex;gap:13px;align-items:flex-start}.feature-icon{flex:none;margin:0}.hero{margin-bottom:24px}}
-    @media(max-width:480px){body{padding:0 18px}.topbar{padding:19px 0;gap:10px}.top-actions{gap:7px}.brand-mark{width:38px;height:38px}.top-link{font-size:11px}.top-actions .button{padding:9px 10px;font-size:11px}.hero{padding:26px 21px;border-radius:21px}.hero h1{font-size:43px}.hero-copy{font-size:14px}.hero-art{min-height:160px}.orbit{width:145px;height:145px}.orbit-chip{width:40px;height:40px}.features{margin-bottom:30px}.page-footer{font-size:10px}}
+    @media(max-width:760px){.hero{grid-template-columns:1fr;gap:8px}.hero-art{min-height:190px}.orbit{width:170px;height:170px}.orbit-core{width:82px;height:82px;border-radius:25px;font-size:40px}.features{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.feature:last-child{grid-column:1/-1}.hero{margin-bottom:24px}}
+    @media(max-width:560px){.hero-art{display:none}.hero{padding:28px 23px}.hero h1{font-size:clamp(35px,11vw,43px)}.hero-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.hero-actions .button{width:100%;padding:10px 12px;font-size:12px}.hero-actions .button:only-child{grid-column:1/-1}}
+    @media(max-width:480px){body{padding:0 18px}.topbar{width:100%;flex-direction:column;align-items:stretch;padding:19px 0;gap:13px}.top-actions{width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.top-actions .button{width:100%;padding:9px 10px;font-size:11px}.top-link{display:none}.brand-mark{width:38px;height:38px}.hero{padding:25px 20px;border-radius:21px}.hero h1{margin-top:15px;font-size:37px}.hero-copy{font-size:14px;line-height:1.65}.features{margin-bottom:30px}.feature{padding:15px}.feature-icon{width:34px;height:34px;margin-bottom:10px}.feature h2{font-size:13px}.feature p{font-size:11px}.page-footer{font-size:10px}}
     #help[hidden],#loginForm[hidden]{display:none}
   </style>
 </head>
@@ -7761,9 +9976,6 @@ function renderProfile(profile) {
   const economyPosition = profile.economy.position ? `#${profile.economy.position}` : "Não classificado";
   const xpPosition = profile.xp.position ? `#${profile.xp.position}` : "Não classificado";
   const activityPosition = profile.activity.position ? `#${profile.activity.position}` : "Não classificado";
-  const nofapText = profile.nofap.active
-    ? `${profile.nofap.currentDays} dias • ${profile.nofap.title}`
-    : "Inativo";
   const marriages = Array.isArray(profile.marriages) && profile.marriages.length
     ? profile.marriages
     : profile.marriage ? [profile.marriage] : [];
@@ -7870,7 +10082,6 @@ function renderProfile(profile) {
       <article><div class="label">XP</div><div class="value">${profile.xp.value}</div><div class="meta">Posição no XP: ${xpPosition}</div></article>
       <article><div class="label">ATIVIDADE</div><div class="value">${profile.activity.total}</div><div class="meta">Posição na atividade: ${activityPosition}<br>💬 ${profile.activity.messages} • ⚙️ ${profile.activity.commands} • 🎨 ${profile.activity.stickers} • 📎 ${profile.activity.files}</div></article>
       <article><div class="label">NÍVEL XP</div><div class="value">${profile.xp.level}</div><div class="meta">Ranking de experiência</div></article>
-      <article><div class="label">NOFAP</div><div class="value small">${escapeHtml(nofapText)}</div><div class="meta">Recorde: ${profile.nofap.recordDays || 0} dias • Resets: ${profile.nofap.totalResets || 0}</div></article>
       <article><div class="label">CASAMENTO</div><div class="value small">${escapeHtml(marriageText)}</div><div class="meta">${escapeHtml(marriageMeta)}</div></article>
     </section>
     <footer>Perfil local do grupo/servidor • ${escapeHtml(botName)}</footer>
@@ -8041,6 +10252,128 @@ async function readActivityRanking(url, includeAll = false, order = "rich") {
 }
 
 function renderRanking(ranking) {
+  if (ranking.error) return renderRankingLegacy(ranking);
+
+  const botName = config.getBotName();
+  const isXp = ranking.type === "xp";
+  const isActivity = ranking.type === "activity";
+  const type = isXp ? "xp" : isActivity ? "activity" : "rich";
+  const groupType = ranking.platform === "discord" ? "Servidor" : "Grupo";
+  const title = isXp
+    ? "Ranking de XP"
+    : isActivity
+      ? ranking.includeAll ? "Ranking de Atividade Completa" : "Ranking de Atividade · Top 5"
+      : "Ranking de Riqueza";
+  const rankingUrl = path => `${path}?plataforma=${encodeURIComponent(ranking.platform)}&grupo=${encodeURIComponent(ranking.groupId)}`;
+  const memberPanelUrl = rankingUrl("/painel-local");
+  const navigation = [
+    { key: "xp", label: "XP", path: "/rankxp" },
+    { key: "rich", label: "Economia", path: "/rankrico" },
+    { key: "activity", label: "Atividade Top 5", path: "/rankatividade" }
+  ].map(item => {
+    const active = type === item.key && !ranking.includeAll;
+    return `<a class="ranking-nav-link${active ? " active" : ""}" href="${escapeHtml(rankingUrl(item.path))}"${active ? ' aria-current="page"' : ""}>${item.label}</a>`;
+  }).join("");
+  const rows = ranking.entries.length
+    ? ranking.entries.map(entry => isXp
+      ? renderRankingEntry(ranking, entry, {
+        subtitle: `${entry.xp} XP`,
+        score: `Nível ${entry.level}`
+      })
+      : isActivity
+        ? renderRankingEntry(ranking, entry, {
+          subtitle: `${entry.total} ações · hoje: ${entry.dailyTotal}`,
+          breakdown: [
+            `▤ ${entry.messages} Msgs`,
+            `ϟ ${entry.commands} Cmds`,
+            `☻ ${entry.stickers} Stickers`,
+            `♧ ${entry.files} Arquivos`
+          ]
+        })
+        : renderRankingEntry(ranking, entry, {
+          subtitle: `Carteira: ${formatMoney(entry.walletBalance)}`,
+          score: formatMoney(entry.balance),
+          money: true
+        })
+    ).join("")
+    : `<p class="ranking-empty">Ainda não há usuários neste ranking.</p>`;
+  const headingIcon = isXp ? "★" : isActivity ? "⌁" : "＄";
+
+  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(title)} - ${escapeHtml(botName)}</title><style>
+    ${styles()}
+    @keyframes rank-rainbow-cycle{to{background-position:100% 50%,100% 50%}}
+    body{display:block;padding:24px;background:#080d0e}
+    .public-ranking-card{display:block;width:min(940px,100%);margin:0 auto;padding:0 0 24px;overflow:hidden;border:1px solid #252f43;border-radius:20px;background:#090e11;box-shadow:0 24px 80px #0008}
+    .ranking-topbar{position:sticky;top:12px;z-index:10;display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:12px;padding:13px 15px;border:1px solid #ffffff12;border-radius:18px;background:#111724e8;box-shadow:0 16px 45px #06091366;backdrop-filter:blur(16px)}
+    .ranking-back,.ranking-refresh{display:grid;width:36px;height:36px;place-items:center;border:1px solid #ffffff12;border-radius:11px;background:#ffffff08;color:#b9c6ff;font:inherit;font-size:20px;text-decoration:none}
+    .ranking-topbar-copy{text-align:center}
+    .ranking-topbar-copy strong,.ranking-topbar-copy small{display:block}
+    .ranking-topbar-copy strong{font-size:15px}
+    .ranking-topbar-copy small{margin-top:3px;color:#8290aa;font-size:10px}
+    .ranking-refresh{color:#c5baff;font-size:18px;cursor:pointer}
+    .ranking-nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));min-height:54px;border-bottom:1px solid #29354b;background:#121b2f}
+    .ranking-nav-link{display:flex;align-items:center;justify-content:center;min-width:0;padding:12px 8px;border-bottom:3px solid transparent;color:#98a5bd;font-size:13px;text-align:center;text-decoration:none;white-space:nowrap}
+    .ranking-nav-link:hover{color:#f3f5fa}
+    .ranking-nav-link.active{border-bottom-color:#74d7e2;color:#fff;font-weight:750}
+    .ranking-heading{display:grid;grid-template-columns:48px minmax(0,1fr) 32px;align-items:center;gap:12px;margin:18px 16px 14px;padding:14px;border:1px solid var(--heading-border,#9f7a28);border-radius:16px;background:var(--heading-background,linear-gradient(110deg,#22271f,#111a2d 80%))}
+    .ranking-heading.xp{--heading-border:#8250ac;--heading-background:linear-gradient(110deg,#201735,#111a2d 80%);--heading-accent:#bd69f4}
+    .ranking-heading.rich{--heading-border:#94721d;--heading-background:linear-gradient(110deg,#282619,#111a2d 80%);--heading-accent:#e9b625}
+    .ranking-heading.activity{--heading-border:#147698;--heading-background:linear-gradient(110deg,#102c39,#111a2d 80%);--heading-accent:#34c6e8}
+    .ranking-heading-icon{display:grid;width:44px;height:44px;place-items:center;border-radius:50%;background:#ffffff12;color:var(--heading-accent);font-size:22px}
+    .ranking-heading h1{margin:0;color:#f5f7fb;font-size:17px}
+    .ranking-heading p{margin:4px 0 0;color:#9da8bd;font-size:10px;letter-spacing:.14em}
+    .ranking-heading-trophy{justify-self:end;color:var(--heading-accent);font-size:22px}
+    .ranking{display:grid;gap:10px;margin:0 16px}
+    .rank-row{position:relative;isolation:isolate;display:grid;grid-template-columns:36px 40px minmax(0,1fr) auto;align-items:center;gap:10px;padding:12px 13px;overflow:hidden;border:1px solid #596375;border-radius:14px;background:var(--rank-background,linear-gradient(120deg,#151e2f,#10182a));color:inherit;text-decoration:none;transition:transform .15s ease,border-color .15s ease,filter .15s ease}
+    .rank-row.rank-first{--rank-background:linear-gradient(110deg,#12483e,#14233b 75%);border-color:#c3a330}
+    .rank-row.rainbow-background{background-size:300% 300%;animation:rank-rainbow-cycle 5s linear infinite}
+    .rank-row.rainbow-outline{border:6px solid transparent;background:var(--rank-background,linear-gradient(#202a40,#202a40)) padding-box,linear-gradient(90deg,#ff1744,#ff9100,#ffea00,#00e676,#00b0ff,#651fff,#ff1744) border-box;background-size:100% 100%,300% 100%;animation:rank-rainbow-cycle 5s linear infinite}
+    .rank-row.rainbow-outline.rainbow-background{background-size:300% 300%,300% 100%}
+    .rank-row:hover,.rank-row:focus-visible{transform:translateY(-2px);border-color:#7ea7ff;filter:brightness(1.1);outline:none}
+    .rank-row.rainbow-outline:hover,.rank-row.rainbow-outline:focus-visible{border-color:transparent}
+    .rank-place{display:grid;justify-items:center;gap:1px;color:#aab5c9}
+    .rank-medal{font-size:19px;line-height:1}
+    .rank-place small{margin:0;color:#aab5c9;font-size:9px}
+    .rank-avatar{position:relative;width:38px;height:38px;border-radius:50%;display:grid;place-items:center;background:#111827;color:#dcecff!important;font-size:15px;overflow:visible}
+    .rank-avatar.has-circle{border:3px solid var(--rank-circle)}
+    .rank-avatar.rainbow-circle{border:4px solid transparent;background:linear-gradient(#111827,#111827) padding-box,linear-gradient(90deg,#ff1744,#ff9100,#ffea00,#00e676,#00b0ff,#651fff,#ff1744) border-box;background-size:100% 100%,300% 100%;animation:rank-rainbow-cycle 5s linear infinite}
+    .rank-avatar.frozen-circle{position:relative;border:3px double #f5fcff;box-shadow:0 0 0 2px var(--rank-circle),0 0 14px var(--rank-circle)}
+    .rank-avatar.frozen-circle:before,.rank-avatar.frozen-circle:after{position:absolute;color:#eaf7ff;font-size:12px;text-shadow:0 0 5px #83dfff}
+    .rank-avatar.frozen-circle:before{content:"❄";bottom:-5px;left:-5px}
+    .rank-avatar.frozen-circle:after{content:"❄";top:-5px;right:-5px}
+    .rank-identity{display:block;min-width:0}
+    .rank-identity strong{display:block;overflow:hidden;color:#f5f7fb;font-size:13px;text-overflow:ellipsis;white-space:nowrap}
+    .rank-identity small{display:block;margin-top:4px;color:#b8c4d9;font-size:10px;line-height:1.35}
+    .rank-xp{color:#c376ff}
+    .rank-activity-total{color:#54cbe0}
+    .rank-balance-detail{color:#efc64f}
+    .rank-score{justify-self:end;text-align:right}
+    .rank-score strong{display:block;color:#f5f7fb;font-size:14px;white-space:nowrap}
+    .rank-score strong.money{color:#f5f7fb}
+    .rank-breakdown{grid-column:3/-1;display:flex;flex-wrap:wrap;gap:5px;margin-top:2px}
+    .rank-breakdown span{padding:5px 7px;border-radius:6px;background:#202b40;color:#bac5d8;font-size:9px;white-space:nowrap}
+    .rank-row.profile-frozen:after{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;opacity:.015;background-image:url("${profileSnowPattern()}");background-size:180px 180px}
+    .rank-row.frozen-outline{position:relative;isolation:isolate;overflow:hidden;border:4px double #f5fcff;box-shadow:0 0 0 2px var(--rank-outline),0 0 18px var(--rank-outline)}
+    .rank-row.frozen-outline:before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;opacity:.03;background-image:url("${profileSnowPattern()}");background-size:180px 180px}
+    .ranking-empty{margin:0;padding:18px;border:1px dashed #38445b;border-radius:12px;color:#9da8bd;text-align:center}
+    .public-ranking-card footer{margin:16px 16px 0;color:#71809d;font-size:10px;text-align:center}
+    @media(prefers-reduced-motion:reduce){.rank-row.rainbow-background,.rank-row.rainbow-outline,.rank-avatar.rainbow-circle{animation:none}}
+    @media(min-width:700px){.public-ranking-card{margin:28px auto}.ranking-nav{min-height:58px}.ranking-heading{margin:22px 24px 18px;padding:18px}.ranking-heading-icon{width:50px;height:50px}.ranking-heading h1{font-size:20px}.ranking{gap:12px;margin:0 24px}.rank-row{grid-template-columns:44px 46px minmax(0,1fr) auto;gap:14px;padding:16px 18px}.rank-avatar{width:42px;height:42px}.rank-identity strong{font-size:14px}.rank-identity small{font-size:11px}.rank-score strong{font-size:16px}.rank-breakdown span{padding:6px 9px;font-size:10px}.public-ranking-card footer{margin:18px 24px 0}}
+    @media(max-width:420px){body{min-height:100vh;padding:0}.public-ranking-card{min-height:100vh;border:0;border-radius:0;padding-bottom:24px}.ranking-topbar{top:8px}.ranking-nav{min-height:52px}.ranking-nav-link{padding:10px 4px;font-size:11px}.ranking-heading{grid-template-columns:40px minmax(0,1fr) 24px;gap:9px;margin:16px 8px 14px;padding:12px}.ranking-heading-icon{width:38px;height:38px;font-size:20px}.ranking-heading h1{font-size:15px}.ranking-heading-trophy{font-size:19px}.ranking{gap:9px;margin:0 8px}.rank-row{grid-template-columns:34px 38px minmax(0,1fr) auto;gap:7px;padding:10px 8px}.rank-avatar{width:34px;height:34px}.rank-identity strong{font-size:11px}.rank-identity small{font-size:9px}.rank-score strong{font-size:12px}.rank-breakdown{gap:4px}.rank-breakdown span{padding:4px 5px;font-size:8px}}
+  </style></head><body><main class="card public-ranking-card">
+    <nav class="ranking-topbar"><a class="ranking-back" href="${escapeHtml(memberPanelUrl)}" aria-label="Voltar ao painel de membro">←</a><div class="ranking-topbar-copy"><strong>${escapeHtml(botName)}</strong><small>${groupType} · ${escapeHtml(ranking.platform)}</small></div><button class="ranking-refresh" type="button" aria-label="Atualizar página" onclick="location.reload()">↻</button></nav>
+    <nav class="ranking-nav" aria-label="Rankings públicos">${navigation}</nav>
+    <header class="ranking-heading ${type}">
+      <span class="ranking-heading-icon" aria-hidden="true">${headingIcon}</span>
+      <div><h1>${escapeHtml(title)}</h1><p>${escapeHtml(ranking.groupName || botName)}</p></div>
+      <span class="ranking-heading-trophy" aria-hidden="true">🏆</span>
+    </header>
+    <section class="ranking" aria-label="${escapeHtml(title)}">${rows}</section>
+    <footer>Ranking local do grupo/servidor · ${escapeHtml(botName)}</footer>
+  </main></body></html>`;
+}
+
+function renderRankingLegacy(ranking) {
   const botName = config.getBotName();
   if (ranking.error) {
     return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Ranking não encontrado - ${escapeHtml(botName)}</title><style>${styles()}</style></head><body><main class="card error"><div class="brand">${escapeHtml(botName)}</div><h1>Ranking indisponível</h1><p>${escapeHtml(ranking.error)}</p></main></body></html>`;
@@ -8099,10 +10432,18 @@ function renderRankingEntry(ranking, entry, metrics) {
   const avatarImage = entry.avatarUrl
     ? `<img src="${escapeHtml(entry.avatarUrl)}" alt="" aria-hidden="true" referrerpolicy="no-referrer" style="position:absolute;inset:0;z-index:1;width:100%;height:100%;border-radius:50%;object-fit:cover" onerror="this.remove()">`
     : "";
-  const row = `${outlineFrostMarks}<strong>#${entry.position}</strong><span class="${avatarClasses}" ${avatarStyle}>${escapeHtml(initial)}${avatarImage}${circleFrostMarks}</span><span>${escapeHtml(entry.name)}<small>ID: ${escapeHtml(entry.userId)}</small></span>${metrics}`;
+  const medal = entry.position === 1 ? "🥇" : entry.position === 2 ? "🥈" : entry.position === 3 ? "🥉" : "";
+  const score = metrics.score
+    ? `<span class="rank-score"><strong${metrics.money ? ' class="money"' : ""}>${metrics.score}</strong></span>`
+    : "";
+  const breakdown = Array.isArray(metrics.breakdown)
+    ? `<span class="rank-breakdown">${metrics.breakdown.map(item => `<span>${item}</span>`).join("")}</span>`
+    : "";
+  const row = `${outlineFrostMarks}<span class="rank-place"><span class="rank-medal" aria-hidden="true">${medal}</span><small>#${entry.position}</small></span><span class="${avatarClasses}" ${avatarStyle}>${escapeHtml(initial)}${avatarImage}${circleFrostMarks}</span><span class="rank-identity"><strong>${escapeHtml(entry.name)}</strong><small>${escapeHtml(metrics.subtitle)}</small></span>${score}${breakdown}`;
+  const rankClasses = `${classes}${entry.position === 1 ? " rank-first" : ""}`;
   return entry.profileAvailable === false
-    ? `<div class="${classes}" ${style}>${row}</div>`
-    : `<a class="${classes}" ${style} href="${profileUrl}" aria-label="Abrir perfil de ${escapeHtml(entry.name)}">${row}</a>`;
+    ? `<div class="${rankClasses}" ${style}>${row}</div>`
+    : `<a class="${rankClasses}" ${style} href="${profileUrl}" aria-label="Abrir perfil de ${escapeHtml(entry.name)}" title="Usuário ${escapeHtml(entry.userId)}">${row}</a>`;
 }
 
 function renderCredentialSetupPage(botName, tokenIsValid) {
@@ -8145,16 +10486,73 @@ function styles() {
   return `:root{color-scheme:dark;font-family:Inter,Segoe UI,Arial,sans-serif;background:#10131c;color:#f5f7fb}*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:radial-gradient(circle at top,#27365d 0,#10131c 48%,#090b10 100%)}.card{width:min(860px,100%);padding:34px;border:1px solid var(--profile-border,#334366);border-radius:24px;background:linear-gradient(145deg,var(--profile-surface,#1c2438ee),var(--profile-deep,#111521f2));box-shadow:0 24px 80px #0008}.brand{letter-spacing:.18em;color:var(--profile-accent,#7ea7ff);font-weight:800}.brand span{color:#9da8bd;font-weight:500;font-size:.75em}header{display:flex;align-items:center;gap:18px;margin:34px 0 18px}.avatar{position:relative;overflow:hidden;flex:none;width:72px;height:72px;border-radius:20px;display:grid;place-items:center;background:linear-gradient(135deg,var(--profile-accent,#6d5dfc),var(--profile-border,#3aa8ff));font-size:32px;font-weight:800}.avatar img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}h1{margin:0;font-size:clamp(28px,5vw,46px)}p{margin:8px 0}.muted,.hint{color:#9da8bd}.scope{padding:13px 16px;border-radius:12px;background:var(--profile-deep,#0e1422);color:#b7c5e7;font-size:14px}.scope span{color:var(--profile-accent,#536486);margin:0 8px}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:18px}.grid article{padding:22px;border-radius:16px;background:var(--profile-surface,#202a40);border:1px solid var(--profile-outline,var(--profile-border,#334566))}.label{color:#9da8bd;font-size:12px;letter-spacing:.12em;font-weight:700}.value{font-size:32px;font-weight:800;margin:12px 0 8px}.value.small{font-size:22px}.money{color:#8ff0bf}.meta{color:#b8c3d9;font-size:14px}footer{margin-top:26px;color:#71809d;font-size:13px}.error{text-align:center}.error h1{margin-top:28px}@media(max-width:600px){.card{padding:24px}.grid{grid-template-columns:1fr}header{margin-top:26px}}`;
 }
 
-function start() {
+function start(options = {}) {
   const domain = config.getWebDomain();
-  if (!domain) {
-    console.log("[WEB] Painel web desativado: nenhum domínio foi configurado.");
+  if (!domain && options.port === undefined) {
+    console.log(`${_ts()} 🌐[WEB] Painel web desativado: nenhum domínio foi configurado.`);
     return null;
   }
 
-  const port = getPort();
+  const port = Number.isInteger(options.port) && options.port >= 0 && options.port <= 65535
+    ? options.port
+    : getPort();
   const server = http.createServer(async (request, response) => {
-    const requestUrl = new URL(request.url || "/", `http://${request.headers.host || "localhost"}`);
+    let requestUrl;
+    try {
+      requestUrl = new URL(request.url || "/", `http://${request.headers.host || "localhost"}`);
+    } catch {
+      requestUrl = new URL("/", `http://${request.headers.host || "localhost"}`);
+    }
+
+    const originalEnd = response.end.bind(response);
+    response.end = (...args) => {
+      if (typeof args[0] === "string" && /<html\b/i.test(args[0]) && /<head\b/i.test(args[0])) {
+        args[0] = injectDefaultBrandStyles(args[0]);
+      }
+      return originalEnd(...args);
+    };
+
+    const webLog = {
+      startedAt: Date.now(),
+      method: request.method || "GET",
+      pathname: requestUrl.pathname,
+      ip: getWebClientIp(request),
+      central: null,
+      actorLabel: "",
+      platform: "",
+      groupId: "",
+      action: "",
+      target: "",
+      detail: "",
+      error: "",
+      result: "",
+      includeIp: false,
+      forceLog: false,
+      skip: false
+    };
+    request._webLog = webLog;
+    response._webLog = webLog;
+    response.on("finish", () => emitWebAccessLog(webLog, response.statusCode));
+
+    try {
+
+    if (request.method === "GET" &&
+        (requestUrl.pathname === "/favicon.png" || requestUrl.pathname === "/favicon.ico")) {
+      try {
+        const favicon = fs.readFileSync(FAVICON_PATH);
+        response.writeHead(200, {
+          "Content-Type": "image/png",
+          "Content-Length": favicon.length,
+          "Cache-Control": "public, max-age=86400",
+          "X-Content-Type-Options": "nosniff"
+        });
+        response.end(favicon);
+      } catch (error) {
+        console.error("[WEB] Falha ao carregar o favicon do SatBot:", error.message || error);
+        sendJson(response, 500, { error: "Não foi possível carregar o ícone do site." });
+      }
+      return;
+    }
 
     if (request.method === "GET" && requestUrl.pathname === "/api/ping") {
       const uptimeSeconds = Math.floor(process.uptime());
@@ -8170,7 +10568,40 @@ function start() {
       return;
     }
 
+    const rpgCharacterImageMatch = requestUrl.pathname.match(/^\/api\/rpg\/characters\/(\d+)\/image$/);
+    if (request.method === "GET" && rpgCharacterImageMatch) {
+      const characterId = Number(rpgCharacterImageMatch[1]);
+      try {
+        const character = rpgMaker.readCatalog().personagens.find(item => item.id === characterId);
+        const file = character?.media?.[0]?.file;
+        if (!character || typeof file !== "string" || path.basename(file) !== file) {
+          sendJson(response, 404, { error: "Imagem do personagem não encontrada." });
+          return;
+        }
+        const mediaRoot = path.resolve(rpgMaker.MEDIA_DIR);
+        const imagePath = path.resolve(mediaRoot, file);
+        if (!imagePath.startsWith(`${mediaRoot}${path.sep}`) || !fs.existsSync(imagePath)) {
+          sendJson(response, 404, { error: "Imagem do personagem não encontrada." });
+          return;
+        }
+        const image = fs.readFileSync(imagePath);
+        const format = rpgMaker.detectImageFormat(image);
+        response.writeHead(200, {
+          "Content-Type": format.mimeType,
+          "Content-Length": image.length,
+          "Cache-Control": "public, max-age=3600",
+          "X-Content-Type-Options": "nosniff"
+        });
+        response.end(image);
+      } catch (error) {
+        console.error("[WEB] Falha ao carregar imagem de personagem RPG:", error.message || error);
+        sendJson(response, 500, { error: "Não foi possível carregar a imagem do personagem." });
+      }
+      return;
+    }
+
     if (request.method === "GET" && requestUrl.pathname === "/api/rpg-maker/catalog") {
+      webLog.action = "rpg_maker.catalog_read";
       const central = await getSessionCentral(request);
       if (!central) {
         sendJson(response, 401, { error: "Sua sessão expirou. Entre novamente para continuar." });
@@ -8178,6 +10609,7 @@ function start() {
       }
       try {
         const platform = String(requestUrl.searchParams.get("plataforma") || "").toLowerCase();
+        webLog.platform = platform;
         getPlatformSuperUserAccount(central, platform);
         sendJson(response, 200, { catalog: rpgMaker.readCatalog() });
       } catch (error) {
@@ -8189,6 +10621,7 @@ function start() {
     }
 
     if (request.method === "POST" && requestUrl.pathname === "/api/rpg-maker/catalog") {
+      webLog.action = "rpg_maker.catalog_update";
       if (!isSameOriginRequest(request)) {
         sendJson(response, 403, { error: "Origem da solicitação inválida." });
         return;
@@ -8209,6 +10642,13 @@ function start() {
       }
       try {
         const platform = String(payload?.platform || "").toLowerCase();
+        webLog.platform = platform;
+        if (payload?.action) webLog.action = `rpg_maker.${String(payload.action)}`;
+        if (payload?.id !== undefined && payload?.id !== null && payload?.id !== "") {
+          webLog.target = String(payload.id);
+        } else if (payload?.nome) {
+          webLog.target = String(payload.nome);
+        }
         getPlatformSuperUserAccount(central, platform);
         const catalog = rpgMaker.readCatalog();
         let message;
@@ -8219,10 +10659,10 @@ function start() {
           const item = rpgMaker.updateAttribute(catalog, payload.id, payload.nome);
           message = `Atributo "${item.nome}" atualizado.`;
         } else if (payload.action === "effect") {
-          const item = rpgMaker.createEffect(catalog, payload.nome);
+          const item = rpgMaker.createEffect(catalog, payload.nome, payload);
           message = `Efeito "${item.nome}" criado com ID ${item.id}.`;
         } else if (payload.action === "effect.update") {
-          const item = rpgMaker.updateEffect(catalog, payload.id, payload.nome);
+          const item = rpgMaker.updateEffect(catalog, payload.id, payload.nome, payload);
           message = `Efeito "${item.nome}" atualizado.`;
         } else if (payload.action === "move") {
           const item = rpgMaker.createMove(catalog, payload);
@@ -8269,6 +10709,7 @@ function start() {
     }
 
     if (request.method === "GET" && requestUrl.pathname === "/api/account/me") {
+      webLog.action = "account.me";
       let central;
       try {
         central = await getSessionCentral(request);
@@ -8284,7 +10725,6 @@ function start() {
 
       try {
         const vipStatus = vipHelper.getVipStatus(central.id);
-        const nofapStatus = nofapHelper.getNofapStatus(central.id);
         sendJson(response, 200, {
           account: {
             id: central.id,
@@ -8305,8 +10745,7 @@ function start() {
               startedAt: vipStatus.startedAt,
               expiresAt: vipStatus.expiresAt,
               remainingText: vipStatus.remainingText
-            },
-            nofap: nofapStatus
+            }
           }
         });
       } catch (error) {
@@ -8317,7 +10756,10 @@ function start() {
     }
 
     if (request.method === "POST" && requestUrl.pathname === "/api/login") {
+      webLog.action = "auth.login";
+      webLog.includeIp = true;
       if (!isSameOriginRequest(request)) {
+        webLog.result = "origem inválida";
         sendJson(response, 403, { error: "Origem da solicitação inválida." });
         return;
       }
@@ -8326,6 +10768,7 @@ function start() {
       const now = Date.now();
       const previousAttempts = webLoginAttempts.get(remoteAddress);
       if (previousAttempts && previousAttempts.expiresAt > now && previousAttempts.count >= WEB_LOGIN_MAX_ATTEMPTS) {
+        webLog.result = "bloqueado (muitas tentativas)";
         sendJson(response, 429, { error: "Muitas tentativas. Aguarde antes de tentar novamente." });
         return;
       }
@@ -8344,6 +10787,7 @@ function start() {
         : typeof credentials?.centralId === "string" ? credentials.centralId.trim() : "";
       const password = typeof credentials?.password === "string" ? credentials.password : "";
       const rememberMe = credentials?.rememberMe === true;
+      webLog.actorLabel = login ? `login:${login}` : "login:vazio";
       let valid = false;
       let central = null;
       try {
@@ -8352,7 +10796,7 @@ function start() {
           valid = Boolean(central && await centralAccounts.verifyWebPassword(central.id, password));
         }
       } catch (error) {
-        console.error("[WEB] Falha ao validar credenciais do dashboard:", error.message || error);
+        console.error(`${_ts()} ❌[WEB] Falha ao validar credenciais do dashboard:`, error.message || error);
         sendJson(response, 500, { error: "Não foi possível validar o login agora." });
         return;
       }
@@ -8363,6 +10807,7 @@ function start() {
           : { count: 0, expiresAt: now + WEB_LOGIN_LIMIT_MS };
         attempt.count += 1;
         webLoginAttempts.set(remoteAddress, attempt);
+        webLog.result = `falha (${attempt.count}/${WEB_LOGIN_MAX_ATTEMPTS})`;
         sendJson(response, 401, { error: "Usuário/ID central ou senha incorretos." });
         return;
       }
@@ -8372,17 +10817,22 @@ function start() {
         const sessionId = rememberMe
           ? await centralAccounts.createRememberedWebSession(central.id, REMEMBERED_WEB_SESSION_TTL_DAYS)
           : createWebSession(central.id);
+        webLog.central = central;
+        webLog.result = "autenticado";
+        webLog.detail = `lembrar=${rememberMe}`;
         sendJson(response, 200, { success: true }, {
           "Set-Cookie": getSessionCookie(sessionId, requestIsSecure(request), rememberMe)
         });
       } catch (error) {
-        console.error("[WEB] Falha ao criar sessão do dashboard:", error.message || error);
+        console.error(`${_ts()} ❌[WEB] Falha ao criar sessão do dashboard:`, error.message || error);
         sendJson(response, 500, { error: "Não foi possível iniciar a sessão agora." });
       }
       return;
     }
 
     if (request.method === "POST" && requestUrl.pathname === "/api/setup-credentials") {
+      webLog.action = "auth.setup_credentials";
+      webLog.includeIp = true;
       if (!isSameOriginRequest(request)) {
         sendJson(response, 403, { error: "Origem da solicitação inválida." });
         return;
@@ -8398,6 +10848,9 @@ function start() {
       }
 
       try {
+        if (typeof payload?.username === "string" && payload.username.trim()) {
+          webLog.target = payload.username.trim();
+        }
         const password = typeof payload?.password === "string" ? payload.password : "";
         const confirmPassword = typeof payload?.confirmPassword === "string" ? payload.confirmPassword : "";
         if (password !== confirmPassword) {
@@ -8409,6 +10862,7 @@ function start() {
           typeof payload?.username === "string" ? payload.username : "",
           password
         );
+        webLog.result = "configurado";
         sendJson(response, 200, { success: true });
       } catch (error) {
         const errors = {
@@ -8421,7 +10875,7 @@ function start() {
           sendJson(response, 400, { error: errors[error.message] });
           return;
         }
-        console.error("[WEB] Falha ao salvar credenciais da Conta Central:", error.message || error);
+        console.error(`${_ts()} ❌[WEB] Falha ao salvar credenciais da Conta Central:`, error.message || error);
         sendJson(response, 500, { error: "Não foi possível salvar as credenciais agora." });
       }
       return;
@@ -8458,8 +10912,493 @@ function start() {
         return;
       }
 
+      if (requestUrl.pathname === "/api/account/rpg") {
+        const action = String(payload?.action || "");
+        const platform = String(payload?.platform || "").toLowerCase();
+        const groupId = typeof payload?.groupId === "string" ? payload.groupId : "";
+        webLog.platform = platform;
+        webLog.groupId = groupId;
+        webLog.action = `rpg.${action || "unknown"}`;
+        try {
+          if (action === "catalog") {
+            const catalog = rpgMaker.readCatalog();
+            sendJson(response, 200, {
+              catalog,
+              initialOptions: rpgPlayer.getStartingCharacters(catalog)
+            });
+            return;
+          }
+          if (!["discord", "telegram", "whatsapp"].includes(platform) ||
+              !isValidPlatformGroupId(groupId)) {
+            throw new Error("O grupo atual não foi identificado. Abra o RPG pelo painel do grupo.");
+          }
+          const platformAccount = getLinkedPlatformAccount(central, platform);
+          const isMember = await verifyRpgGroupMembership(platform, groupId, platformAccount);
+          if (!isMember) {
+            sendJson(response, 403, { error: "Sua conta vinculada não participa mais deste grupo ou servidor." });
+            return;
+          }
+          const message = {
+            ...getLocalGroupMessage(platform, groupId, String(platformAccount.platformId)),
+            displayName: platformAccount.displayName || platformAccount.username || String(platformAccount.platformId),
+            centralAccountId: central.id
+          };
+          if (!rpgGroupStore.isEnabled(message)) {
+            sendJson(response, 400, { error: "O RPG está desativado neste grupo ou servidor. Peça a um administrador para habilitá-lo." });
+            return;
+          }
+          const scope = rpgBattle.getBattleScope(message);
+          const catalog = rpgMaker.readCatalog();
+          let result;
+
+          if (action === "state") {
+            const profile = rpgGroupStore.getRpgProfile(scope.groupKey, central.id);
+            const ownedCharacters = profile.characters.flatMap(save => {
+              const character = catalog.personagens.find(entry => entry.id === save.characterId);
+              return character ? [{ id: character.id, character, save }] : [];
+            });
+            let battle = rpgBattle.getWebBattleForPlayer(central.id);
+            if (battle && Date.parse(battle.turnDeadlineAt) <= Date.now()) {
+              await rpgBattle.expireBattle(battle.id);
+              battle = null;
+            }
+            const rooms = rpgBattle.getWebRooms(message).map(room => ({
+              id: room.id,
+              createdAt: room.createdAt,
+              expiresAt: room.expiresAt,
+              isOwner: room.challenger.centralId === central.id,
+              ownerName: room.challenger.name,
+              team: room.challenger.team.map(fighter => ({
+                name: fighter.name,
+                level: fighter.level
+              }))
+            }));
+            result = {
+              group: {
+                platform,
+                groupId,
+                name: typeof payload?.groupName === "string" && payload.groupName.trim()
+                  ? payload.groupName.trim().slice(0, 120)
+                  : economy.getScope(message)?.name || `${platform} ${groupId}`
+              },
+              profile,
+              catalog,
+              ownedCharacters,
+              initialOptions: rpgPlayer.getStartingCharacters(catalog),
+              rooms,
+              battle: battle ? serializeRpgWebBattle(battle, central.id) : null
+            };
+          } else if (action === "initial") {
+            result = await rpgPlayer.chooseInitialCharacter(
+              rpgGroupStore.forScope(scope.groupKey),
+              central.id,
+              catalog,
+              payload?.characterId
+            );
+            result = { success: true, character: result.character };
+          } else if (action === "team.set") {
+            const team = await rpgBattle.setTeam(
+              central.id,
+              payload?.characterIds,
+              catalog,
+              scope.groupKey
+            );
+            result = { success: true, team };
+          } else if (action === "ascend") {
+            const ascension = await rpgPlayer.ascendCharacter(
+              rpgGroupStore.forScope(scope.groupKey),
+              central.id,
+              payload?.characterId,
+              catalog
+            );
+            const definition = catalog.personagens.find(entry => entry.id === ascension.character.characterId);
+            result = {
+              success: true,
+              character: {
+                name: definition?.nome || "Personagem",
+                level: ascension.character.level
+              },
+              learnedMoves: ascension.learnedMoves.map(move => move.nome),
+              newlyPendingMoves: ascension.newlyPendingMoves.map(move => move.nome)
+            };
+          } else if (action === "room.create") {
+            const room = rpgBattle.createWebRoom({
+              message,
+              centralId: central.id,
+              centralName: central.name,
+              catalog
+            });
+            result = { success: true, roomId: room.id };
+          } else if (action === "room.join") {
+            const battle = await rpgBattle.joinWebRoom({
+              roomId: String(payload?.roomId || ""),
+              message,
+              centralId: central.id,
+              centralName: central.name,
+              catalog
+            });
+            result = {
+              success: true,
+              battle: serializeRpgWebBattle(battle, central.id),
+              events: [...(battle.learnedMoveEvents || []), ...(battle.pendingMoveEvents || []).map(event =>
+                `${event.characterName}: novos golpes aguardando espaço (${event.moveNames.join(", ")}).`
+              )]
+            };
+          } else if (action === "room.cancel") {
+            rpgBattle.cancelWebRoom({
+              roomId: String(payload?.roomId || ""),
+              message,
+              centralId: central.id
+            });
+            result = { success: true };
+          } else if (action === "battle.attack") {
+            const battleId = String(payload?.battleId || "");
+            const battle = rpgBattle.getWebBattleForPlayer(central.id);
+            if (!battle || battle.id !== battleId) {
+              sendJson(response, 404, { error: "Sua batalha web ativa não foi encontrada." });
+              return;
+            }
+            const attack = await rpgBattle.attack({
+              battleId,
+              centralId: central.id,
+              moveId: payload?.moveId,
+              targetIndex: payload?.targetIndex === null || payload?.targetIndex === undefined
+                ? null
+                : payload.targetIndex
+            });
+            result = {
+              success: true,
+              completed: attack.completed === true,
+              expired: attack.expired === true,
+              battle: serializeRpgWebBattle(attack.battle, central.id),
+              events: attack.events || []
+            };
+          } else if (action === "battle.surrender") {
+            const battleId = String(payload?.battleId || "");
+            const battle = rpgBattle.getWebBattleForPlayer(central.id);
+            if (!battle || battle.id !== battleId) {
+              sendJson(response, 404, { error: "Sua batalha web ativa não foi encontrada." });
+              return;
+            }
+            const completedBattle = await rpgBattle.surrender({ battleId, centralId: central.id });
+            result = {
+              success: true,
+              battle: serializeRpgWebBattle(completedBattle, central.id),
+              events: ["Um jogador desistiu da batalha."]
+            };
+          } else {
+            sendJson(response, 400, { error: "Ação do painel RPG inválida." });
+            return;
+          }
+          sendJson(response, 200, result);
+        } catch (error) {
+          const reason = String(error?.message || "Não foi possível concluir a ação do RPG.");
+          const statusCode = /não participa|somente o usuário|não é o criador|restrito|não está vinculada/i.test(reason)
+            ? 403
+            : /offline/i.test(reason) ? 503 : 400;
+          if (statusCode === 503) {
+            console.error(`[WEB] Falha ao acessar RPG ${platform}/${groupId}:`, reason);
+          }
+          sendJson(response, statusCode, { error: reason });
+        }
+        return;
+      }
+
+      if (requestUrl.pathname === "/api/account/vip-global") {
+        const action = String(payload?.action || "");
+        webLog.action = `vip_global.${action || "unknown"}`;
+        webLog.target = String(payload?.orderId || payload?.planId || "");
+        try {
+          let result;
+          if (action === "order.create") {
+            result = await globalVipService.createOrder({
+              centralId: central.id,
+              planId: payload?.planId,
+              email: typeof payload?.email === "string" ? payload.email : ""
+            });
+          } else if (action === "order.report") {
+            result = globalVipService.reportPayment(central.id, String(payload?.orderId || ""));
+          } else if (action === "order.retry") {
+            result = await globalVipService.retryPayment(central.id, String(payload?.orderId || ""));
+          } else {
+            sendJson(response, 400, { error: "Ação de VIP Global inválida." });
+            return;
+          }
+          sendJson(response, 200, { order: result });
+        } catch (error) {
+          const reason = String(error?.message || "");
+          const statusCode = /não foi possível gerar o Pix/i.test(reason) ? 502
+            : /não encontrada|não encontrado/i.test(reason) ? 404 : 400;
+          if (statusCode === 502) {
+            console.error("[WEB] Falha ao criar pagamento de VIP Global:", reason);
+          }
+          sendJson(response, statusCode, {
+            error: reason || "Não foi possível concluir o pedido de VIP Global."
+          });
+        }
+        return;
+      }
+
+      if (requestUrl.pathname === "/api/account/local/tasks/start" ||
+          requestUrl.pathname === "/api/account/local/tasks/complete") {
+        const platform = String(payload?.platform || "").toLowerCase();
+        const groupId = typeof payload?.groupId === "string" ? payload.groupId : "";
+        webLog.platform = platform;
+        webLog.groupId = groupId;
+        webLog.action = requestUrl.pathname.endsWith("/start")
+          ? "local.tasks.start"
+          : "local.tasks.complete";
+        try {
+          const data = await getLocalAccountData(central, platform, groupId);
+          const message = {
+            ...getLocalGroupMessage(platform, groupId, data.platformId),
+            displayName: data.userName,
+            username: data.username,
+            centralAccountId: central.id
+          };
+
+          if (requestUrl.pathname.endsWith("/start")) {
+            const task = typeof payload?.task === "string" ? payload.task : "";
+            if (!Object.prototype.hasOwnProperty.call(webEconomyTaskCommands, task)) {
+              sendJson(response, 400, { error: "Selecione uma tarefa econômica válida." });
+              return;
+            }
+            const parsedBet = task === "cassino"
+              ? webEconomyTaskCommands.cassino.parseBet([
+                typeof payload?.bet === "string" ? payload.bet : ""
+              ])
+              : null;
+            if (task === "cassino" && !parsedBet.valid) {
+              sendJson(response, 400, {
+                error: "Aposta inválida. Use um valor como 10 ou 10.99."
+              });
+              return;
+            }
+            let robberyTargetId = null;
+            if (task === "roubo") {
+              const targetSelection = typeof payload?.targetId === "string"
+                ? payload.targetId.trim()
+                : "";
+              const candidates = economy.listAccounts(message).filter(account =>
+                String(account.userId) !== String(message.userId)
+              );
+              const target = targetSelection === "random"
+                ? candidates.length
+                  ? candidates[crypto.randomInt(candidates.length)]
+                  : null
+                : candidates.find(account => {
+                  const accountId = String(account.userId);
+                  if (accountId === targetSelection) return true;
+                  if (platform !== "whatsapp") return false;
+                  const digits = targetSelection.replace(/\D/g, "");
+                  return digits.length > 0 && accountId.replace(/\D/g, "") === digits;
+                });
+              if (!target) {
+                sendJson(response, 400, {
+                  error: targetSelection === "random"
+                    ? "Não há outra carteira salva neste grupo para sortear."
+                    : "A vítima não foi encontrada nas carteiras salvas deste grupo."
+                });
+                return;
+              }
+              robberyTargetId = String(target.userId);
+            }
+            if (!data.economyEnabled) {
+              sendJson(response, 400, { error: "A economia está desativada neste grupo ou servidor." });
+              return;
+            }
+            const status = economy.getDailyTaskStatuses(message).find(item => item.key === task);
+            if (!status?.available) {
+              sendJson(response, 409, {
+                error: "Você atingiu o limite diário desta tarefa.",
+                taskStatuses: economy.getDailyTaskStatuses(message)
+              });
+              return;
+            }
+            const cooldownSeconds = Math.max(1, Number(config.getAntiSpamConfig().seconds) || 1);
+            const cooldownMs = cooldownSeconds * 1000;
+            const state = economy.startWebTask(
+              message,
+              task,
+              cooldownMs,
+              Date.now(),
+              task === "cassino" ? { bet: parsedBet.amount }
+                : task === "roubo" ? { targetId: robberyTargetId }
+                  : {}
+            );
+            if (state.conflict) {
+              sendJson(response, 409, {
+                error: "Você já tem outra tarefa em andamento. Aguarde o resultado antes de iniciar outra.",
+                state,
+                remainingMs: Math.max(0, state.completesAt - Date.now())
+              });
+              return;
+            }
+            sendJson(response, 200, { success: true, state, cooldownSeconds });
+            return;
+          }
+
+          const taskId = typeof payload?.taskId === "string" ? payload.taskId : "";
+          if (!/^[a-f0-9]{32}$/.test(taskId)) {
+            sendJson(response, 400, { error: "Identificador da tarefa inválido." });
+            return;
+          }
+          const taskState = economy.getWebTaskState(message);
+          if (!taskState || taskState.id !== taskId) {
+            sendJson(response, 404, { error: "Não há uma tarefa pendente com esse identificador." });
+            return;
+          }
+          if (taskState.status === "completed") {
+            sendJson(response, 200, {
+              success: true,
+              state: taskState,
+              taskStatuses: economy.getDailyTaskStatuses(message),
+              balanceValue: economy.getBalance(message),
+              balanceFormatted: economy.formatMoney(economy.getBalance(message))
+            });
+            return;
+          }
+          const remainingMs = taskState.completesAt - Date.now();
+          if (remainingMs > 0) {
+            sendJson(response, 409, {
+              error: "Aguarde o fim do intervalo antes de receber o resultado.",
+              remainingMs
+            });
+            return;
+          }
+
+          const state = await executeWebEconomyTask(message, central.id, taskState);
+          sendJson(response, 200, {
+            success: true,
+            state,
+            taskStatuses: economy.getDailyTaskStatuses(message),
+            balanceValue: economy.getBalance(message),
+            balanceFormatted: economy.formatMoney(economy.getBalance(message))
+          });
+        } catch (error) {
+          const reason = String(error?.message || "");
+          const statusCode = /não participa|não está vinculada/i.test(reason) ? 403
+            : /inválid|plataforma|grupo/i.test(reason) ? 400
+              : /offline|não está disponível/i.test(reason) ? 503 : 500;
+          if (statusCode === 500 || statusCode === 503) {
+            console.error("[WEB] Falha ao processar tarefa da economia:", error.message || error);
+          }
+          sendJson(response, statusCode, {
+            error: statusCode === 400 || statusCode === 403
+              ? reason
+              : statusCode === 503
+                ? "A plataforma está indisponível no momento."
+                : "Não foi possível concluir a tarefa agora."
+          });
+        }
+        return;
+      }
+
+      if (requestUrl.pathname === "/api/account/su/signal-search") {
+        const platform = String(payload?.platform || "").toLowerCase();
+        webLog.platform = platform;
+        webLog.action = "su.signal_search.highlight";
+        const rawCharacterId = payload?.characterId;
+        if (!Object.prototype.hasOwnProperty.call(payload || {}, "characterId") ||
+            (rawCharacterId !== null && rawCharacterId !== "" &&
+             typeof rawCharacterId !== "number" && typeof rawCharacterId !== "string") ||
+            (typeof rawCharacterId === "string" && rawCharacterId !== "" && !/^\d{1,16}$/.test(rawCharacterId)) ||
+            (typeof rawCharacterId === "number" && !Number.isSafeInteger(rawCharacterId))) {
+          sendJson(response, 400, { error: "O destaque informado é inválido." });
+          return;
+        }
+        webLog.target = rawCharacterId === null || rawCharacterId === "" ? "default" : String(rawCharacterId).slice(0, 60);
+        try {
+          getPlatformSuperUserAccount(central, platform);
+          const highlight = economy.setSpecializedSignalSearchHighlight(
+            rawCharacterId === null || rawCharacterId === "" ? null : rawCharacterId
+          );
+          sendJson(response, 200, { success: true, highlight });
+        } catch (error) {
+          const reason = String(error?.message || "");
+          const statusCode = /restrito|não está vinculada/i.test(reason) ? 403
+            : /Informe o ID|inválid|plataforma/i.test(reason) ? 400 : 500;
+          if (statusCode === 500) {
+            console.error("[WEB] Falha ao salvar o destaque global da Busca de Sinais:", error.message || error);
+          }
+          sendJson(response, statusCode, {
+            error: statusCode === 500 ? "Não foi possível salvar o destaque global." : reason
+          });
+        }
+        return;
+      }
+
+      if (requestUrl.pathname === "/api/account/su/global-vip") {
+        const platform = String(payload?.platform || "").toLowerCase();
+        const action = String(payload?.action || "");
+        webLog.platform = platform;
+        webLog.action = `su.global_vip.${action || "unknown"}`;
+        webLog.target = String(payload?.id || payload?.targetId || payload?.type || "");
+        try {
+          const platformAccount = getPlatformSuperUserAccount(central, platform);
+          let result;
+          if (action === "payment.manual.update") {
+            const payment = globalVipService.setManualPayment({
+              pixKey: payload?.pixKey,
+              instructions: payload?.instructions
+            });
+            result = { payment, message: "Pagamento manual do VIP Global atualizado." };
+          } else if (action === "plan.create") {
+            result = { plan: globalVipService.createPlan(payload) };
+          } else if (action === "plan.edit") {
+            result = { plan: globalVipService.editPlan(payload?.id, payload) };
+          } else if (action === "plan.archive") {
+            result = { plan: globalVipService.archivePlan(payload?.id) };
+          } else if (action === "order.send-pix") {
+            result = {
+              order: globalVipService.sendManualPix(
+                payload?.id,
+                payload?.pixKey,
+                platformAccount.platformId
+              ),
+              message: "Chave Pix enviada ao pedido."
+            };
+          } else if (action === "order.approve") {
+            result = { order: await globalVipService.approveManualOrder(payload?.id, platformAccount.platformId) };
+          } else if (action === "order.reject") {
+            result = { order: await globalVipService.rejectOrder(payload?.id, platformAccount.platformId) };
+          } else if (action === "user.update") {
+            const user = await globalVipService.updateVipUser({
+              targetId: payload?.targetId,
+              platform: payload?.targetPlatform || platform,
+              mode: payload?.mode,
+              operation: payload?.operation,
+              durationMs: payload?.durationMs
+            });
+            result = { user, message: `VIP Global atualizado para ${user.name}.` };
+          } else {
+            sendJson(response, 400, { error: "Ação de administração VIP Global inválida." });
+            return;
+          }
+          sendJson(response, 200, result);
+        } catch (error) {
+          console.error(`[WEB] Falha na ação de VIP Global (${action || "unknown"}):`, error.message || error);
+          const reason = String(error?.message || "");
+          const statusCode = /restrito|não está vinculada/i.test(reason) ? 403
+            : /não encontrado|não encontrada/i.test(reason) ? 404 : 400;
+          sendJson(response, statusCode, {
+            error: reason || "Não foi possível concluir a ação de VIP Global."
+          });
+        }
+        return;
+      }
+
       if (requestUrl.pathname === "/api/account/su/rental") {
         const platform = String(payload?.platform || "").toLowerCase();
+        webLog.platform = platform;
+        webLog.action = `su.${String(payload?.action || "unknown")}`;
+        if (payload?.id !== undefined && payload?.id !== null && payload?.id !== "") {
+          webLog.target = String(payload.id);
+        } else if (payload?.scopeId) {
+          webLog.target = String(payload.scopeId);
+        } else if (payload?.type) {
+          webLog.target = String(payload.type);
+        }
         let platformAccount;
         try {
           platformAccount = getPlatformSuperUserAccount(central, platform);
@@ -8482,6 +11421,7 @@ function start() {
           const targetPlatform = platformScopedActions.has(action)
             ? String(payload?.targetPlatform || platform).toLowerCase()
             : platform;
+          webLog.platform = targetPlatform;
           const targetAccount = targetPlatform === platform
             ? platformAccount
             : getLinkedPlatformAccount(central, targetPlatform);
@@ -8673,11 +11613,12 @@ function start() {
                 "suggestion.thank": "thanked",
                 "suggestion.reject": "rejected"
               }[action];
+              const customMessage = suggestionService.normalizeResponseMessage(payload.customMessage);
               let warning = "";
               if (suggestion.status !== status) {
                 suggestionService.setStatus(payload.id, status, targetAccount.platformId);
                 try {
-                  await suggestionService.notifyAuthor(suggestion, status);
+                  await suggestionService.notifyAuthor(suggestion, status, customMessage);
                 } catch (error) {
                   warning = `Não foi possível avisar o autor: ${error.message || "falha no envio"}`;
                   console.error(`[WEB] Falha ao avisar o autor da sugestão ${payload.id}:`, error.message || error);
@@ -8708,6 +11649,8 @@ function start() {
 
       if (requestUrl.pathname === "/api/account/platform-groups") {
         const platform = typeof payload?.platform === "string" ? payload.platform : "";
+        webLog.platform = platform;
+        webLog.action = "account.platform_groups";
         const platformAccount = central.platformAccounts.find(account => account.platform === platform);
         if (!platformAccount) {
           sendJson(response, 404, { error: "Esta plataforma não está vinculada à sua Conta Central." });
@@ -8718,10 +11661,32 @@ function start() {
           return;
         }
 
+        const sendCachedGroups = () => {
+          if (!Array.isArray(platformAccount.cachedGroups)) return false;
+          const groups = platformAccount.cachedGroups.map(group => ({ ...group, canManage: false }));
+          webLog.detail = `${groups.length} grupo(s) em cache offline`;
+          sendJson(response, 200, {
+            groups,
+            offline: true,
+            cachedAt: platformAccount.cachedGroupsAt || null
+          });
+          return true;
+        };
+
+        if (!isPlatformConnected(platform)) {
+          if (!sendCachedGroups()) {
+            sendJson(response, 503, { error: "A plataforma está offline e ainda não há uma lista de grupos salva." });
+          }
+          return;
+        }
+
         try {
           const groups = await getLinkedPlatformGroups(platform, platformAccount.platformId);
+          centralAccounts.cachePlatformGroups(central.id, platform, groups);
+          webLog.detail = `${groups.length} grupo(s)`;
           sendJson(response, 200, { groups });
         } catch (error) {
+          if (!isPlatformConnected(platform) && sendCachedGroups()) return;
           console.error(`[WEB] Falha ao listar grupos da plataforma ${platform}:`, error.message || error);
           sendJson(response, 503, { error: "Não foi possível consultar os grupos desta plataforma agora." });
         }
@@ -8731,6 +11696,12 @@ function start() {
       if (["/api/account/local/vip-purchase", "/api/account/local/vip-order"].includes(requestUrl.pathname)) {
         const platform = typeof payload?.platform === "string" ? payload.platform.toLowerCase() : "";
         const groupId = typeof payload?.groupId === "string" ? payload.groupId : "";
+        webLog.platform = platform;
+        webLog.groupId = groupId;
+        webLog.action = requestUrl.pathname.endsWith("/vip-order") ? "local.vip_order" : "local.vip_purchase";
+        if (payload?.offerId !== undefined && payload?.offerId !== null && payload?.offerId !== "") {
+          webLog.target = `oferta:${payload.offerId}`;
+        }
         try {
           const accountData = await getLocalAccountData(central, platform, groupId);
           const message = getLocalGroupMessage(platform, groupId, accountData.platformId);
@@ -8799,6 +11770,11 @@ function start() {
       if (requestUrl.pathname === "/api/account/local/admin-community-vip") {
         const platform = typeof payload?.platform === "string" ? payload.platform.toLowerCase() : "";
         const groupId = typeof payload?.groupId === "string" ? payload.groupId : "";
+        webLog.platform = platform;
+        webLog.groupId = groupId;
+        webLog.action = `admin.community_vip.${String(payload?.action || "unknown")}`;
+        const vipTarget = payload?.userId || payload?.orderId || payload?.offerId || payload?.command || payload?.roleId;
+        if (vipTarget !== undefined && vipTarget !== null && vipTarget !== "") webLog.target = String(vipTarget);
         try {
           const { platformAccount } = await authorizeCommunityVipAdmin(central, platform, groupId);
           const message = getLocalGroupMessage(platform, groupId, String(platformAccount.platformId));
@@ -8883,6 +11859,16 @@ function start() {
               return;
             }
             messageText = `Comando ${payload.command} ${payload.enabled ? "adicionado à" : "removido da"} lista VIP local.`;
+          } else if (action === "settings-set") {
+            const settings = {};
+            if (payload?.followGlobalVip !== undefined) settings.followGlobalVip = payload.followGlobalVip;
+            if (payload?.stickerDescription !== undefined) settings.stickerDescription = payload.stickerDescription;
+            if (payload?.customStickerTagVipOnly !== undefined) settings.customStickerTagVipOnly = payload.customStickerTagVipOnly;
+            if (!economy.updateCommunityVipSettings(message, settings)) {
+              sendJson(response, 400, { error: "Informe configurações locais válidas. A descrição de figurinha aceita até 500 caracteres." });
+              return;
+            }
+            messageText = "Configurações locais de VIP e figurinha salvas.";
           } else if (action === "role-set") {
             if (platform !== "discord") {
               sendJson(response, 400, { error: "Cargo automático está disponível somente no Discord." });
@@ -8948,6 +11934,10 @@ function start() {
         const groupId = typeof payload?.groupId === "string" ? payload.groupId : "";
         const action = payload?.action;
         const requestedChannelId = typeof payload?.channelId === "string" ? payload.channelId.trim() : "";
+        webLog.platform = platform;
+        webLog.groupId = groupId;
+        webLog.action = `admin.chat_control.${String(action || "unknown")}`;
+        webLog.target = requestedChannelId || groupId;
         if (!["discord", "whatsapp"].includes(platform) ||
             !["open", "close", "status"].includes(action) ||
             (platform === "discord" && !/^\d{15,25}$/.test(requestedChannelId))) {
@@ -9020,6 +12010,9 @@ function start() {
       if (requestUrl.pathname === "/api/account/local/admin-audit-logs") {
         const platform = typeof payload?.platform === "string" ? payload.platform : "";
         const groupId = typeof payload?.groupId === "string" ? payload.groupId : "";
+        webLog.platform = platform;
+        webLog.groupId = groupId;
+        webLog.action = payload?.auditLogs === undefined ? "admin.audit_logs_read" : "admin.audit_logs_update";
         try {
           await getGroupAdminData(central, platform, groupId);
           const platformAccount = central.platformAccounts.find(account => account.platform === platform);
@@ -9062,6 +12055,10 @@ function start() {
         const platform = typeof payload?.platform === "string" ? payload.platform : "";
         const groupId = typeof payload?.groupId === "string" ? payload.groupId : "";
         const channelId = typeof payload?.channelId === "string" ? payload.channelId.trim() : "";
+        webLog.platform = platform;
+        webLog.groupId = groupId;
+        webLog.action = "admin.log_channel_update";
+        webLog.target = channelId || "desativado";
         if (platform !== "discord" || (channelId && !/^\d{15,25}$/.test(channelId))) {
           sendJson(response, 400, { error: "Canal de logs inválido." });
           return;
@@ -9114,6 +12111,9 @@ function start() {
       if (requestUrl.pathname === "/api/account/local/admin-systems-options") {
         const platform = typeof payload?.platform === "string" ? payload.platform : "";
         const groupId = typeof payload?.groupId === "string" ? payload.groupId : "";
+        webLog.platform = platform;
+        webLog.groupId = groupId;
+        webLog.action = "admin.systems_options";
         try {
           await getGroupAdminData(central, platform, groupId);
           sendJson(response, 200, await getAdminSystemsOptions(platform, groupId));
@@ -9136,6 +12136,16 @@ function start() {
         const platform = typeof payload?.platform === "string" ? payload.platform : "";
         const groupId = typeof payload?.groupId === "string" ? payload.groupId : "";
         const isStateRequest = requestUrl.pathname.endsWith("-state");
+        webLog.platform = platform;
+        webLog.groupId = groupId;
+        webLog.action = requestUrl.pathname.endsWith("-overview")
+          ? "admin.schedules_overview"
+          : isStateRequest
+            ? "admin.schedules_read"
+            : requestUrl.pathname.endsWith("-media")
+              ? "admin.schedules_media"
+              : `admin.schedules.${String(payload?.action || "save")}`;
+        if (payload?.scheduleId || payload?.id) webLog.target = String(payload.scheduleId || payload.id);
         try {
           const adminData = await getGroupAdminData(central, platform, groupId);
           if (requestUrl.pathname.endsWith("-overview")) {
@@ -9219,6 +12229,15 @@ function start() {
         const setting = isRpRequest
           ? typeof payload?.setting === "string" ? payload.setting : ""
           : requestUrl.pathname.includes("autoApprove") ? "autoApprove" : "xp";
+        webLog.platform = platform;
+        webLog.groupId = groupId;
+        webLog.action = requestUrl.pathname.endsWith("-state")
+          ? `admin.${setting || "rp"}_read`
+          : requestUrl.pathname === "/api/account/local/admin-rp-action"
+            ? `admin.rp.${String(payload?.action || "action")}`
+            : `admin.${setting || "rp"}_update`;
+        if (payload?.userId) webLog.target = String(payload.userId);
+        else if (setting) webLog.target = setting;
         try {
           await getGroupAdminData(central, platform, groupId);
           const scope = await validateAdminSettingsScope(platform, groupId, payload?.scope || {});
@@ -9309,6 +12328,9 @@ function start() {
       if (requestUrl.pathname === "/api/account/local/admin-settings-state") {
         const platform = typeof payload?.platform === "string" ? payload.platform : "";
         const groupId = typeof payload?.groupId === "string" ? payload.groupId : "";
+        webLog.platform = platform;
+        webLog.groupId = groupId;
+        webLog.action = "admin.settings_read";
         try {
           await getGroupAdminData(central, platform, groupId);
           const scope = await validateAdminSettingsScope(platform, groupId, payload?.scope || {});
@@ -9358,6 +12380,15 @@ function start() {
           : ["antimedia", "antipalavras", "antiraid", "blockcmd", "welcome", "goodbye", "autorepo", "autodownload", "autoia"].find(key => requestUrl.pathname.includes(key)) || "antilink";
         const isStateRequest = requestUrl.pathname.endsWith("-state");
         const isMediaRequest = requestUrl.pathname.endsWith("-media");
+        webLog.platform = platform;
+        webLog.groupId = groupId;
+        webLog.action = setting
+          ? isStateRequest
+            ? `admin.${setting}_read`
+            : isMediaRequest
+              ? `admin.${setting}_media`
+              : `admin.${setting}_update`
+          : "admin.monitor_invalid";
         try {
           if (!setting) {
             sendJson(response, 400, { error: "Monitor inválido." });
@@ -9466,6 +12497,12 @@ function start() {
         const platform = typeof payload?.platform === "string" ? payload.platform : "";
         const groupId = typeof payload?.groupId === "string" ? payload.groupId : "";
         const isStateRequest = requestUrl.pathname.endsWith("-state");
+        webLog.platform = platform;
+        webLog.groupId = groupId;
+        webLog.action = isStateRequest ? "admin.economy_ranking_read" : "admin.economy_ranking_update";
+        if (!isStateRequest && typeof payload?.includeVault === "boolean") {
+          webLog.detail = `incluir_cofre=${payload.includeVault}`;
+        }
         try {
           await getGroupAdminData(central, platform, groupId);
           const platformAccount = central.platformAccounts.find(account => account.platform === platform);
@@ -9498,6 +12535,9 @@ function start() {
         const platform = typeof payload?.platform === "string" ? payload.platform : "";
         const groupId = typeof payload?.groupId === "string" ? payload.groupId : "";
         const isStateRequest = requestUrl.pathname.endsWith("-state");
+        webLog.platform = platform;
+        webLog.groupId = groupId;
+        webLog.action = isStateRequest ? "admin.vault_config_read" : "admin.vault_config_update";
         try {
           await getGroupAdminData(central, platform, groupId);
           const platformAccount = central.platformAccounts.find(account => account.platform === platform);
@@ -9552,6 +12592,9 @@ function start() {
         const platform = typeof payload?.platform === "string" ? payload.platform : "";
         const groupId = typeof payload?.groupId === "string" ? payload.groupId : "";
         const isStateRequest = requestUrl.pathname.endsWith("-state");
+        webLog.platform = platform;
+        webLog.groupId = groupId;
+        webLog.action = isStateRequest ? "admin.local_signal_search_read" : "admin.local_signal_search_update";
         try {
           await getGroupAdminData(central, platform, groupId);
           const platformAccount = central.platformAccounts.find(account => account.platform === platform);
@@ -9571,7 +12614,8 @@ function start() {
             const tier = input.tiers[rarity];
             if (!tier || typeof tier !== "object" || Array.isArray(tier) ||
                 !Array.isArray(tier.botItems) || !Array.isArray(tier.marketItems) ||
-                !Array.isArray(tier.backgrounds) || !Array.isArray(tier.outlines)) {
+                !Array.isArray(tier.backgrounds) || !Array.isArray(tier.outlines) ||
+                !Array.isArray(tier.characters)) {
               throw new Error("Configure as chances e os prêmios de todas as raridades.");
             }
             const cashMin = tier.cashMin === null || tier.cashMin === "" ? null : parseAdminStorePrice(tier.cashMin);
@@ -9588,11 +12632,13 @@ function start() {
               botItems: tier.botItems,
               marketItems: tier.marketItems.map(Number),
               backgrounds: tier.backgrounds,
-              outlines: tier.outlines
+              outlines: tier.outlines,
+              characters: tier.characters.map(Number)
             };
           }
           const config = {
             enabled: input.enabled === true,
+            specializedEnabled: input.specializedEnabled !== false,
             price,
             tiers,
             featured: input.featured
@@ -9620,6 +12666,11 @@ function start() {
         const platform = typeof payload?.platform === "string" ? payload.platform : "";
         const groupId = typeof payload?.groupId === "string" ? payload.groupId : "";
         const isStateRequest = requestUrl.pathname.endsWith("-state");
+        webLog.platform = platform;
+        webLog.groupId = groupId;
+        webLog.action = isStateRequest ? "admin.store2_read" : `admin.store2.${String(payload?.action || "update")}`;
+        const store2Target = payload?.itemId || payload?.orderId || payload?.item?.name;
+        if (store2Target !== undefined && store2Target !== null && store2Target !== "") webLog.target = String(store2Target);
         try {
           await getGroupAdminData(central, platform, groupId);
           const platformAccount = central.platformAccounts.find(account => account.platform === platform);
@@ -9702,6 +12753,11 @@ function start() {
         const platform = typeof payload?.platform === "string" ? payload.platform : "";
         const groupId = typeof payload?.groupId === "string" ? payload.groupId : "";
         const setting = typeof payload?.setting === "string" ? payload.setting : "";
+        webLog.platform = platform;
+        webLog.groupId = groupId;
+        webLog.action = "admin.settings_toggle";
+        if (setting) webLog.target = setting;
+        if (typeof payload?.enabled === "boolean") webLog.detail = `ativo=${payload.enabled}`;
         if (!ADMIN_SYSTEM_SETTING_KEYS.has(setting) || typeof payload?.enabled !== "boolean") {
           sendJson(response, 400, { error: "Configuração ou estado inválido." });
           return;
@@ -9773,6 +12829,10 @@ function start() {
       ].includes(requestUrl.pathname)) {
         const platform = typeof payload?.platform === "string" ? payload.platform : "";
         const groupId = typeof payload?.groupId === "string" ? payload.groupId : "";
+        webLog.platform = platform;
+        webLog.groupId = groupId;
+        webLog.action = `admin.moderation_${requestUrl.pathname.split("/").pop() || "unknown"}`;
+        if (payload?.userId) webLog.target = String(payload.userId).trim().slice(0, 60);
         try {
           const data = await getGroupAdminData(central, platform, groupId);
           const platformAccount = central.platformAccounts.find(account => account.platform === platform);
@@ -9961,6 +13021,11 @@ function start() {
         const groupId = typeof payload?.groupId === "string" ? payload.groupId : "";
         const shop = typeof payload?.shop === "string" ? payload.shop : "";
         const selection = typeof payload?.selection === "string" ? payload.selection.trim() : "";
+        const quantity = payload?.quantity === undefined ? 1 : Number(payload.quantity);
+        webLog.platform = platform;
+        webLog.groupId = groupId;
+        webLog.action = `local.shop_purchase${shop ? "_" + shop : ""}`;
+        if (selection) webLog.target = selection.slice(0, 60);
         const platformAccount = central.platformAccounts.find(account => account.platform === platform);
         if (!platformAccount?.platformId) {
           sendJson(response, 404, { error: "Esta plataforma não está vinculada à sua Conta Central." });
@@ -9985,37 +13050,70 @@ function start() {
           }
 
           if (shop === "bot") {
-            const result = economy.buyStoreItem(message, selection);
+            const result = economy.buyStoreItem(message, selection, quantity);
             if (!result.purchased) {
               const errors = {
                 invalid_item: "Este item não foi encontrado na Loja do Bot.",
+                invalid_quantity: "Informe uma quantidade inteira válida para comprar Monocromos.",
                 not_ready: "O limite diário desta atividade ainda não acabou; o reset só pode ser comprado depois de esgotá-lo.",
                 shield_active: "Você já possui um escudo ativo. Só poderá comprar outro quando as cargas acabarem.",
                 shield_min_balance: `Você precisa ter pelo menos ${economy.formatMoney(economy.MIN_SHIELD_BALANCE)} para comprar um escudo.`,
                 all_not_ready: "O reset de todos só pode ser comprado quando trabalho, pesca, mineração e roubo atingirem seus limites.",
-                insufficient_balance: `Saldo insuficiente. Você precisa de ${economy.formatMoney(result.item.price)}.`
+                insufficient_balance: `Saldo insuficiente. Você precisa de ${economy.formatMoney(result.totalPrice ?? result.item.price)}.`
               };
               sendJson(response, 400, { error: errors[result.reason] || "Não foi possível concluir a compra." });
               return;
             }
+            const purchasedAccount = economy.getAccount(message).account;
             sendJson(response, 200, {
               success: true,
               balance: economy.formatMoney(result.balance),
               balanceValue: result.balance,
               itemName: result.item.name,
               itemKey: result.item.key,
-              price: economy.formatMoney(result.item.price),
-              shieldCharges: result.shieldCharges || 0
+              price: economy.formatMoney(result.totalPrice ?? result.item.price),
+              quantity: result.quantity,
+              discount: result.discount || 0,
+              shieldCharges: Number(purchasedAccount.shieldCharges) || 0,
+              monochromes: Number(result.monochromes) || 0,
+              rpgBattleRewardRemaining: getRpgBattleRewardRemaining(purchasedAccount),
+              taskStatuses: economy.getDailyTaskStatuses(message)
             });
             return;
           }
 
-          const result = economy.buyCommunityStoreItem(message, selection);
+          const vipOfferMatch = /^vip-(\d+)$/.exec(selection);
+          const vipOrderMatch = /^vip-order-(\d+)$/.exec(selection);
+          if (vipOrderMatch) {
+            const order = economy.createCommunityVipOrder(message, String(platformAccount.platformId), vipOrderMatch[1]);
+            if (!order) {
+              sendJson(response, 400, { error: "Oferta de pedido VIP local não encontrada." });
+              return;
+            }
+            if (order.error === "already_permanent") {
+              sendJson(response, 400, { error: "Você já possui VIP local permanente neste grupo ou servidor." });
+              return;
+            }
+            sendJson(response, 200, {
+              success: true,
+              balance: economy.formatMoney(economy.getAccount(message).account.balance),
+              balanceValue: economy.getAccount(message).account.balance,
+              itemId: `vip-order-${order.offerId}`,
+              itemName: `VIP local · ${vipHelper.formatDurationText(order.durationMs)}`,
+              orderId: order.id,
+              quantity: null
+            });
+            return;
+          }
+          const result = vipOfferMatch
+            ? economy.buyCommunityVipOffer(message, String(platformAccount.platformId), vipOfferMatch[1])
+            : economy.buyCommunityStoreItem(message, selection);
           if (!result.purchased) {
             const errors = {
               not_found: "Item não encontrado no Mercado Local.",
               out_of_stock: "Este item está esgotado.",
-              insufficient_balance: `Saldo insuficiente. Você precisa de ${economy.formatMoney(result.item.price)}.`
+              insufficient_balance: `Saldo insuficiente. Você precisa de ${economy.formatMoney(result.item?.price ?? result.offer?.price)}.`,
+              already_permanent: "Você já possui VIP local permanente neste grupo ou servidor."
             };
             sendJson(response, 400, { error: errors[result.reason] || "Não foi possível concluir a compra." });
             return;
@@ -10024,10 +13122,10 @@ function start() {
             success: true,
             balance: economy.formatMoney(result.balance),
             balanceValue: result.balance,
-            itemId: result.item.id,
-            itemName: result.item.name,
-            orderId: result.order.id,
-            quantity: result.item.quantity
+            itemId: result.item?.id || `vip-${result.offer.id}`,
+            itemName: result.item?.name || `VIP local · ${vipHelper.formatDurationText(result.offer.durationMs)}`,
+            orderId: result.order?.id || null,
+            quantity: result.item?.quantity ?? null
           });
         } catch (error) {
           const reason = String(error?.message || "");
@@ -10051,6 +13149,9 @@ function start() {
           requestUrl.pathname === "/api/account/local/signal-search") {
         const platform = typeof payload?.platform === "string" ? payload.platform : "";
         const groupId = typeof payload?.groupId === "string" ? payload.groupId : "";
+        webLog.platform = platform;
+        webLog.groupId = groupId;
+        webLog.action = `local.${requestUrl.pathname.split("/").pop() || "unknown"}`;
         const platformAccount = central.platformAccounts.find(account => account.platform === platform);
         if (!platformAccount?.platformId) {
           sendJson(response, 404, { error: "Esta plataforma não está vinculada à sua Conta Central." });
@@ -10068,6 +13169,7 @@ function start() {
           }
 
           if (requestUrl.pathname === "/api/account/local/signal-search") {
+            const message = getLocalGroupMessage(platform, groupId, String(platformAccount.platformId));
             const level = typeof payload?.level === "string" ? payload.level : "";
             const quantity = payload?.quantity;
             const isLocalSearch = level === "local";
@@ -10076,37 +13178,63 @@ function start() {
               sendJson(response, 400, { error: "Nível ou quantidade de buscas inválido." });
               return;
             }
-            const message = getLocalGroupMessage(platform, groupId, String(platformAccount.platformId));
             if (!economy.isEnabled(message)) {
               sendJson(response, 400, { error: "A economia está desativada neste grupo ou servidor." });
               return;
             }
             const result = isLocalSearch
-              ? economy.searchLocalSignals(message, quantity)
-              : economy.searchSignals(message, level, quantity);
+              ? await economy.searchLocalSignals(message, quantity)
+              : await economy.searchSignals(message, level, quantity);
             if (!result.searched) {
               const errors = {
-                "insufficient-balance": `Saldo insuficiente. Esta busca custa ${economy.formatMoney(result.price)} e sua carteira tem ${economy.formatMoney(result.balance)}. O saldo do cofre não pode ser usado.`,
+                "insufficient-balance": `Saldo insuficiente: faltam ${economy.formatMoney(result.price)} na carteira. O saldo do cofre não pode ser usado.`,
                 "invalid-level": "Nível de busca inválido.",
                 "invalid-quantity": "Quantidade de buscas inválida.",
-                disabled: "A Busca Local ainda não está configurada ou está desativada pelos administradores.",
-                "unavailable-prizes": "Uma das raridades configuradas está sem prêmios disponíveis. Avise um administrador para revisar a Busca Local."
+                disabled: isLocalSearch
+                  ? "A Busca Local ainda não está configurada ou está desativada pelos administradores."
+                  : "A Busca Especializada foi desativada pelos administradores deste grupo ou servidor.",
+                "unavailable-prizes": "Uma das raridades configuradas está sem prêmios ativos. Isso pode acontecer se ela só tiver personagens e o RPG estiver desativado; avise um administrador para revisar a Busca Local."
               };
               sendJson(response, 400, { error: errors[result.reason] || "Não foi possível fazer esta busca." });
               return;
             }
             const dailyProfits = economy.getDailyProfits(message);
             const totalBalance = economy.getTotalBalance(economy.getAccount(message).account);
+            const currentSearchState = economy.getSignalSearchState(message);
+            const resultPrice = Number(result.price) || 0;
+            const fullPrice = isLocalSearch
+              ? resultPrice
+              : Number(result.fullPrice) || resultPrice;
+            const paidSearches = Math.max(0, quantity - (Number(result.monochromesUsed) || 0));
+            const balanceValue = Number(result.balance) || 0;
+            const totalBalanceValue = Number(totalBalance) || 0;
             sendJson(response, 200, {
+              apiVersion: 2,
               success: true,
-              balance: economy.formatMoney(result.balance),
-              totalBalance: economy.formatMoney(totalBalance),
+              balance: economy.formatMoney(balanceValue),
+              balanceFormatted: economy.formatMoney(balanceValue),
+              balanceMinorUnits: balanceValue,
+              totalBalance: economy.formatMoney(totalBalanceValue),
+              totalBalanceFormatted: economy.formatMoney(totalBalanceValue),
+              totalBalanceMinorUnits: totalBalanceValue,
+              monochromes: currentSearchState.monochromes,
+              monochromesUsed: Number(result.monochromesUsed) || 0,
+              paidSearches,
+              fullPrice: economy.formatMoney(fullPrice),
+              fullPriceFormatted: economy.formatMoney(fullPrice),
+              fullPriceMinorUnits: fullPrice,
+              price: economy.formatMoney(resultPrice),
+              priceFormatted: economy.formatMoney(resultPrice),
+              priceMinorUnits: resultPrice,
               rewards: result.rewards.map(reward => ({
                 ...reward,
+                amountMinorUnits: reward.type === "money" ? Number(reward.amount) || 0 : undefined,
                 amountFormatted: reward.type === "money" ? economy.formatMoney(reward.amount) : undefined
               })),
               dailyProfitTotal: economy.formatMoney(dailyProfits.total),
+              dailyProfitTotalMinorUnits: Number(dailyProfits.total) || 0,
               dailySearchProfit: economy.formatMoney(dailyProfits.profits.busca),
+              dailySearchProfitMinorUnits: Number(dailyProfits.profits.busca) || 0,
               state: isLocalSearch ? { local: result.state } : result.state.levels
             });
             return;
@@ -10279,11 +13407,13 @@ function start() {
             return;
           }
           const message = getLocalGroupMessage(platform, groupId, String(platformAccount.platformId));
-          if (!economy.getAccountByUser(message, String(platformAccount.platformId))) {
+          const senderAccount = economy.getAccountByUser(message, String(platformAccount.platformId));
+          if (!senderAccount) {
             sendJson(response, 400, { error: "Sua conta de economia ainda não existe neste grupo. Use primeiro um recurso de economia do bot." });
             return;
           }
-          if (!economy.getAccountByUser(message, recipientId)) {
+          const recipientAccount = economy.getAccountByUser(message, recipientId);
+          if (!recipientAccount) {
             sendJson(response, 404, { error: "Não encontrei uma conta de economia com esse ID neste grupo ou servidor." });
             return;
           }
@@ -10300,12 +13430,43 @@ function start() {
             return;
           }
           const updatedAccount = economy.getAccount(message).account;
+          const reference = `SAT-${crypto.randomBytes(6).toString("hex").toUpperCase()}`;
+          const transferredAt = new Date();
+          let banner = null;
+          let bannerError = null;
+          try {
+            banner = await renderTransferBanner({
+              senderName: senderAccount.displayName || senderAccount.username || senderAccount.userId,
+              senderId: senderAccount.userId,
+              recipientName: recipientAccount.displayName || recipientAccount.username || recipientAccount.userId,
+              recipientId: recipientAccount.userId,
+              amount: economy.formatMoney(result.amount),
+              reference,
+              transferredAt,
+              platform,
+              groupId
+            });
+          } catch (error) {
+            console.error("[WEB] Transferência concluída, mas o banner do comprovante falhou:", error.message || error);
+            bannerError = "A transferência foi concluída, mas não foi possível gerar a imagem do comprovante.";
+          }
           sendJson(response, 200, {
             success: true,
             balance: economy.formatMoney(result.balance),
             vaultBalance: economy.formatMoney(updatedAccount.vaultBalance),
             totalBalance: economy.formatMoney(economy.getTotalBalance(updatedAccount)),
-            amount: economy.formatMoney(result.amount)
+            amount: economy.formatMoney(result.amount),
+            receipt: {
+              reference,
+              transferredAt: transferredAt.toISOString(),
+              senderName: senderAccount.displayName || senderAccount.username || senderAccount.userId,
+              senderId: String(senderAccount.userId),
+              recipientName: recipientAccount.displayName || recipientAccount.username || recipientAccount.userId,
+              recipientId: String(recipientAccount.userId),
+              amount: economy.formatMoney(result.amount),
+              banner: banner ? banner.toString("base64") : null,
+              bannerError
+            }
           });
         } catch (error) {
           const reason = String(error?.message || "");
@@ -10330,6 +13491,7 @@ function start() {
       }
 
       if (requestUrl.pathname === "/api/account/password") {
+        webLog.action = "account.password_change";
         const currentPassword = typeof payload?.currentPassword === "string" ? payload.currentPassword : "";
         const newPassword = typeof payload?.newPassword === "string" ? payload.newPassword : "";
         const confirmPassword = typeof payload?.confirmPassword === "string" ? payload.confirmPassword : "";
@@ -10377,6 +13539,7 @@ function start() {
       }
 
       if (requestUrl.pathname === "/api/account/merge-code") {
+        webLog.action = "account.merge_code_generate";
         try {
           const { code, expiresAt } = await centralAccounts.generateMergeCode(central.id);
           await centralAccounts.saveNow();
@@ -10392,6 +13555,8 @@ function start() {
         const platform = typeof payload?.platform === "string"
           ? payload.platform.trim().toLowerCase()
           : "";
+        webLog.action = "account.unlink_platform";
+        if (platform) webLog.target = platform;
         if (!platform || platform.length > 32) {
           sendJson(response, 400, { error: "Informe uma plataforma válida para desvincular." });
           return;
@@ -10419,6 +13584,8 @@ function start() {
 
       if (requestUrl.pathname === "/api/account/name") {
         const name = typeof payload?.name === "string" ? payload.name.trim() : "";
+        webLog.action = "account.name_update";
+        if (name) webLog.target = name.slice(0, 40);
         if (!name) {
           sendJson(response, 400, { error: "Informe um nome para sua Conta Central." });
           return;
@@ -10443,6 +13610,7 @@ function start() {
     }
 
     if (request.method === "POST" && requestUrl.pathname === "/api/logout") {
+      webLog.action = "auth.logout";
       if (!isSameOriginRequest(request)) {
         sendJson(response, 403, { error: "Origem da solicitação inválida." });
         return;
@@ -10562,24 +13730,56 @@ function start() {
         return;
       }
 
+      let cachedAvatar = null;
       try {
-        const { resolvePlatformProfile } = require("./profiles");
-        const profile = await resolvePlatformProfile(platform, userId);
-        if (profile?.avatarUrl) {
-          const { fetchBuffer } = require("./api");
-          const image = await fetchBuffer(profile.avatarUrl);
-          const metadata = await sharp(image).metadata();
-          const mimeType = metadata.format ? `image/${metadata.format === "jpeg" ? "jpeg" : metadata.format}` : "application/octet-stream";
-          response.writeHead(200, {
-            "Content-Type": mimeType,
-            "Cache-Control": "private, max-age=300"
-          });
-          response.end(image);
+        cachedAvatar = await profileAvatarCache.read(platform, userId);
+      } catch (error) {
+        console.warn(`[WEB] Não foi possível ler o avatar em cache de ${platform} ${userId}:`, error.message || error);
+      }
+
+      const platformConnected = isPlatformConnected(platform);
+      if (cachedAvatar &&
+          (!platformConnected || cachedAvatar.ageMs < profileAvatarCache.refreshIntervalMs)) {
+        sendCachedProfileAvatar(response, cachedAvatar.buffer);
+        return;
+      }
+
+      try {
+        if (platformConnected) {
+          const { resolvePlatformProfile } = require("./profiles");
+          const profile = await resolvePlatformProfile(platform, userId);
+          if (profile?.avatarUrl) {
+            const { fetchBuffer } = require("./api");
+            const image = await fetchBuffer(profile.avatarUrl, {
+              timeout: 12000,
+              maxContentLength: 4 * 1024 * 1024
+            });
+            const optimizedImage = await sharp(image, { limitInputPixels: 16_000_000 })
+              .rotate()
+              .resize(256, 256, { fit: "cover", withoutEnlargement: true })
+              .webp({ quality: 80 })
+              .toBuffer();
+            try {
+              await profileAvatarCache.write(platform, userId, optimizedImage);
+            } catch (error) {
+              console.warn(`[WEB] Não foi possível salvar o avatar em cache de ${platform} ${userId}:`, error.message || error);
+            }
+            sendCachedProfileAvatar(response, optimizedImage);
+            return;
+          }
+        }
+
+        if (cachedAvatar) {
+          sendCachedProfileAvatar(response, cachedAvatar.buffer);
           return;
         }
         await sendPlaceholderAvatar(response);
       } catch (error) {
         console.error(`[WEB] Não foi possível carregar o avatar de ${platform} ${userId}:`, error.message || error);
+        if (cachedAvatar) {
+          sendCachedProfileAvatar(response, cachedAvatar.buffer);
+          return;
+        }
         if (!response.headersSent) {
           try {
             await sendPlaceholderAvatar(response);
@@ -10671,20 +13871,12 @@ function start() {
       }
 
       try {
-        const data = await getLocalAccountData(central, platform, groupId);
+        const data = await getLocalAccountData(central, platform, groupId, { allowOffline: true });
         const message = getLocalGroupMessage(platform, groupId, data.platformId);
         const xpEnabled = xp.load(message)?.enabled === true;
         const activityData = activity.ranking(message);
         const activityUser = activityData?.users?.find(user => String(user.userId) === data.platformId);
         const activityEnabled = activityData?.enabled === true;
-        const challenge = data.localProfile.september;
-        const participant = challenge?.participant;
-        let nofapPosition = null;
-        if (challenge && participant?.active) {
-          nofapPosition = nofapGroupHelper.getGroupRankings(platform, groupId)
-            .find(member => String(member.centralId) === central.id)?.position || null;
-        }
-
         let groupType = platform === "discord" ? "server" : "group";
         if (platform === "telegram") {
           const bot = global.telegramBot;
@@ -10821,13 +14013,6 @@ function start() {
             }))
           },
           permissions: { canManageVip: data.canManageVip },
-          nofap: {
-            enabled: Boolean(challenge),
-            active: Boolean(challenge && participant?.active),
-            currentDays: challenge && participant?.active ? participant.currentDays : 0,
-            resets: challenge && participant?.active ? participant.resetCount : 0,
-            position: challenge && participant?.active ? nofapPosition : null
-          },
           cosmetics
         });
       } catch (error) {
@@ -10876,40 +14061,16 @@ function start() {
       }
 
       try {
-        const data = await getLocalAccountData(central, platform, groupId);
+        const data = await getLocalAccountData(central, platform, groupId, { allowOffline: true });
         const message = getLocalGroupMessage(platform, groupId, data.platformId);
         const searchState = economy.getSignalSearchState(message, data.platformId);
         const localSearch = economy.getLocalSignalSearch(message);
-        sendJson(response, 200, {
+        sendJson(response, 200, buildSignalSearchApiPayload({
           platform,
-          group: { id: data.groupId, name: data.groupName },
-          user: { id: data.platformId, name: data.userName },
-          economyEnabled: data.economyEnabled,
-          balanceMinorUnits: searchState.balance,
-          balanceFormatted: economy.formatMoney(searchState.balance),
-          levels: Object.fromEntries(Object.entries(searchState.levels).map(([key, level]) => [
-            key,
-            {
-              label: level.label,
-              priceMinorUnits: level.price,
-              priceFormatted: economy.formatMoney(level.price),
-              pullsUntilEpic: level.pullsUntilEpic,
-              pullsUntilWorkReset: level.pullsUntilWorkReset
-            }
-          ])),
-          local: {
-            enabled: localSearch.enabled,
-            priceMinorUnits: localSearch.price,
-            priceFormatted: economy.formatMoney(localSearch.price),
-            tiers: localSearch.tiers,
-            featured: localSearch.featured,
-            pullsUntilGuarantee: localSearch.pullsUntilGuarantee,
-            marketItems: localSearch.marketItems,
-            botItems: localSearch.botItems,
-            backgrounds: localSearch.backgrounds,
-            outlines: localSearch.outlines
-          }
-        });
+          data,
+          searchState,
+          localSearch
+        }));
       } catch (error) {
         const reason = String(error?.message || "");
         const statusCode = /não participa|não está vinculada/i.test(reason) ? 403
@@ -10956,7 +14117,7 @@ function start() {
       }
 
       try {
-        const data = await getLocalAccountData(central, platform, groupId);
+        const data = await getLocalAccountData(central, platform, groupId, { allowOffline: true });
         const balance = Number(data.account.balance) || 0;
         const cosmetics = economy.getProfileCosmetics(
           getLocalGroupMessage(platform, groupId, data.platformId),
@@ -11079,7 +14240,7 @@ function start() {
       }
 
       try {
-        const data = await getLocalAccountData(central, platform, groupId);
+        const data = await getLocalAccountData(central, platform, groupId, { allowOffline: true });
         const message = getLocalGroupMessage(platform, groupId, data.platformId);
         const balance = Number(data.account.balance) || 0;
         const formatItem = item => ({
@@ -11103,7 +14264,7 @@ function start() {
         let notice;
         let items;
         if (shop === "market") {
-          const store = economy.getCommunityStore(message);
+          const store = economy.getCommunityMarket(message);
           if (!store) {
             sendJson(response, 503, { error: "O Mercado Local está indisponível neste grupo ou servidor." });
             return;
@@ -11180,6 +14341,72 @@ function start() {
       return;
     }
 
+    if (request.method === "GET" && requestUrl.pathname === "/api/account/local/store-tasks") {
+      let central;
+      try {
+        central = await getSessionCentral(request);
+      } catch (error) {
+        console.error("[WEB] Falha ao validar sessão para a Loja & tarefas do app:", error.message || error);
+        sendJson(response, 500, { error: "Não foi possível validar sua sessão agora." });
+        return;
+      }
+      if (!central) {
+        sendJson(response, 401, { error: "Sua sessão expirou. Entre novamente para continuar." });
+        return;
+      }
+
+      const platform = String(requestUrl.searchParams.get("platform") || "").toLowerCase();
+      const groupId = String(requestUrl.searchParams.get("groupId") || "");
+      if (!["discord", "telegram", "whatsapp"].includes(platform) || !isValidPlatformGroupId(groupId)) {
+        sendJson(response, 400, { error: "Plataforma ou identificador do grupo inválido." });
+        return;
+      }
+
+      try {
+        const data = await getLocalAccountData(central, platform, groupId, { allowOffline: true });
+        const message = getLocalGroupMessage(platform, groupId, data.platformId);
+        const taskState = economy.getWebTaskState(message);
+        const taskStatuses = economy.getDailyTaskStatuses(message);
+        const storeItems = economy.getStoreItems();
+        const cooldownSeconds = Math.max(1, Number(config.getAntiSpamConfig().seconds) || 1);
+        const robberyTargets = economy.listAccounts(message)
+          .filter(account => String(account.userId) !== String(message.userId))
+          .map(account => ({
+            id: String(account.userId),
+            name: String(account.displayName || account.username || account.userId),
+            username: account.username ? String(account.username) : null,
+            walletMinorUnits: Number(account.balance) || 0,
+            walletFormatted: economy.formatMoney(Number(account.balance) || 0),
+            vaultMinorUnits: Number(account.vaultBalance) || 0,
+            vaultFormatted: economy.formatMoney(Number(account.vaultBalance) || 0)
+          }));
+        sendJson(response, 200, buildEconomyStoreTasksApiPayload({
+          platform,
+          data,
+          taskState,
+          taskStatuses,
+          storeItems,
+          cooldownSeconds,
+          robberyTargets
+        }));
+      } catch (error) {
+        const reason = String(error?.message || "");
+        const statusCode = /não participa|não está vinculada/i.test(reason) ? 403
+          : /offline|não está disponível/i.test(reason) ? 503
+            : /inválido/i.test(reason) ? 400 : 500;
+        if (statusCode === 500 || statusCode === 503) {
+          console.error("[WEB] Falha ao carregar Loja & tarefas do app:", error.message || error);
+        }
+        const errorMessage = statusCode === 400 || statusCode === 403
+          ? reason
+          : statusCode === 503
+            ? "A plataforma está indisponível no momento."
+            : "Não foi possível carregar Loja & tarefas.";
+        sendJson(response, statusCode, { error: errorMessage });
+      }
+      return;
+    }
+
     if (request.method === "GET" && requestUrl.pathname === "/api/account/local/bank") {
       let central;
       try {
@@ -11202,7 +14429,7 @@ function start() {
       }
 
       try {
-        const data = await getLocalAccountData(central, platform, groupId);
+        const data = await getLocalAccountData(central, platform, groupId, { allowOffline: true });
         const message = getLocalGroupMessage(platform, groupId, data.platformId);
         const account = economy.getAccountByUser(message, data.platformId);
         const today = economy.getLocalDate();
@@ -11210,12 +14437,6 @@ function start() {
         const minimumVaultAmount = Math.max(1, Number(vaultConfig?.minimumMovement) || 0);
         const balance = Number(data.account.balance) || 0;
         const vaultBalance = Number(data.account.vaultBalance) || 0;
-        const taskStatus = (used, maximum, extra = {}) => ({
-          used,
-          maximum,
-          remaining: Math.max(0, maximum - used),
-          ...extra
-        });
         const statementLabels = [
           ["resgate", "Resgate diário"],
           ["trabalho", "Trabalho"],
@@ -11241,77 +14462,25 @@ function start() {
               : economy.formatMoney(amount)
           };
         });
-        const groupType = platform === "discord" ? "server" : "group";
-        const groupTypeLabel = platform === "discord" ? "Servidor" : "Grupo";
         const totalBalance = balance + vaultBalance;
         const transferMinimum = economy.MIN_TRANSFER_AMOUNT;
         const depositUsedToday = account?.vaultDepositDate === today;
         const withdrawalUsedToday = account?.vaultWithdrawDate === today;
 
-        sendJson(response, 200, {
+        sendJson(response, 200, buildBankApiPayload({
           platform,
-          group: {
-            id: data.groupId,
-            name: data.groupName,
-            type: groupType,
-            typeLabel: groupTypeLabel
-          },
-          user: {
-            id: data.platformId,
-            name: data.userName,
-            avatarUrl: data.avatarUrl
-          },
-          economyEnabled: data.economyEnabled,
-          balances: {
-            walletMinorUnits: balance,
-            walletFormatted: economy.formatMoney(balance),
-            vaultMinorUnits: vaultBalance,
-            vaultFormatted: economy.formatMoney(vaultBalance),
-            totalMinorUnits: totalBalance,
-            totalFormatted: economy.formatMoney(totalBalance),
-            position: data.ranks.balance
-          },
-          dailyActivities: {
-            date: today,
-            dailyClaim: {
-              claimed: data.account.dailyClaimed,
-              ...taskStatus(data.account.dailyClaimed ? 1 : 0, 1)
-            },
-            work: taskStatus(data.account.workCount, economy.MAX_WORKS_PER_DAY, {
-              lastJob: data.account.lastJob
-            }),
-            fishing: taskStatus(data.account.fishingCount, economy.MAX_WORKS_PER_DAY),
-            mining: taskStatus(data.account.miningCount, economy.MAX_WORKS_PER_DAY),
-            casino: taskStatus(data.account.casinoCount, economy.MAX_CASINO_PER_DAY),
-            robberies: taskStatus(data.account.robberyCount, economy.MAX_ROBBERIES_PER_DAY),
-            transfers: taskStatus(data.account.transferCount, economy.MAX_TRANSFERS_PER_DAY)
-          },
-          statement: {
-            date: today,
-            entries: statementEntries,
-            netMinorUnits: Number(data.dailyProfitTotal) || 0,
-            netFormatted: economy.formatMoney(Number(data.dailyProfitTotal) || 0)
-          },
-          limits: {
-            transferMinimumMinorUnits: transferMinimum,
-            transferMinimumFormatted: economy.formatMoney(transferMinimum),
-            transfersPerDay: economy.MAX_TRANSFERS_PER_DAY,
-            depositsPerDay: 1,
-            withdrawalsPerDay: 1
-          },
-          vault: {
-            enabled: data.economyEnabled,
-            mode: vaultConfig.mode,
-            modeDescription: vaultModeDescription(vaultConfig),
-            configuredMinimumMinorUnits: vaultConfig.minimumMovement,
-            minimumAmountMinorUnits: minimumVaultAmount,
-            minimumAmountFormatted: economy.formatMoney(minimumVaultAmount),
-            depositUsedToday,
-            depositsRemainingToday: depositUsedToday ? 0 : 1,
-            withdrawalUsedToday,
-            withdrawalsRemainingToday: withdrawalUsedToday ? 0 : 1
-          }
-        });
+          data,
+          balance,
+          vaultBalance,
+          totalBalance,
+          transferMinimum,
+          today,
+          vaultConfig,
+          minimumVaultAmount,
+          depositUsedToday,
+          withdrawalUsedToday,
+          statementEntries
+        }));
       } catch (error) {
         const reason = String(error?.message || "");
         const statusCode = /não participa|não está vinculada/i.test(reason) ? 403
@@ -11342,7 +14511,44 @@ function start() {
       return;
     }
 
+    if (request.method === "GET" && requestUrl.pathname === "/vip-global") {
+      webLog.action = "page.vip_global";
+      let central;
+      try {
+        central = await getSessionCentral(request);
+      } catch (error) {
+        console.error("[WEB] Falha ao validar sessão para a página VIP Global:", error.message || error);
+        response.writeHead(500, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+        response.end("<!doctype html><html lang=\"pt-BR\"><meta charset=\"utf-8\"><title>VIP Global indisponível</title><p>Não foi possível validar sua sessão agora.</p></html>");
+        return;
+      }
+      if (!central) {
+        response.writeHead(302, { Location: "/dashboard", "Cache-Control": "no-store" });
+        response.end();
+        return;
+      }
+      try {
+        const page = globalVipDashboard.renderStore(
+          globalVipService.getUserData(central.id),
+          config.getBotName()
+        );
+        response.writeHead(200, {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store",
+          "Referrer-Policy": "no-referrer",
+          "X-Content-Type-Options": "nosniff"
+        });
+        response.end(page);
+      } catch (error) {
+        console.error("[WEB] Falha ao abrir a página VIP Global:", error.message || error);
+        response.writeHead(500, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+        response.end("<!doctype html><html lang=\"pt-BR\"><meta charset=\"utf-8\"><title>VIP Global indisponível</title><p>Não foi possível carregar os planos VIP agora.</p><a href=\"/dashboard\">Voltar à Conta Central</a></html>");
+      }
+      return;
+    }
+
     if (request.method === "GET" && requestUrl.pathname === "/dashboard") {
+      webLog.action = "page.dashboard";
       const central = await getSessionCentral(request);
       response.writeHead(200, {
         "Content-Type": "text/html; charset=utf-8",
@@ -11354,6 +14560,50 @@ function start() {
       return;
     }
 
+    if (request.method === "GET" &&
+        ["/rpg", "/rpg/inicio", "/rpg/catalogo", "/rpg/ajuda", "/rpg/equipe", "/rpg/batalhas"].includes(requestUrl.pathname)) {
+      webLog.action = "page.rpg";
+      const central = await getSessionCentral(request);
+      if (!central) {
+        response.writeHead(302, { Location: "/dashboard", "Cache-Control": "no-store" });
+        response.end();
+        return;
+      }
+      const page = requestUrl.pathname === "/rpg"
+        ? "inicio"
+        : requestUrl.pathname.slice("/rpg/".length);
+      const selectedPlatform = String(requestUrl.searchParams.get("plataforma") || "").toLowerCase();
+      const selectedGroupId = String(requestUrl.searchParams.get("grupo") || "");
+      const platformAccount = central.platformAccounts.find(account => account.platform === selectedPlatform);
+      const groupMessage = ["discord", "telegram", "whatsapp"].includes(selectedPlatform) &&
+          isValidPlatformGroupId(selectedGroupId) &&
+          platformAccount?.platformId
+        ? getLocalGroupMessage(selectedPlatform, selectedGroupId, String(platformAccount?.platformId || ""))
+        : null;
+      const groupName = groupMessage
+        ? economy.getScope(groupMessage)?.name || selectedGroupId
+        : "";
+      const responsePage = page === "inicio" || Object.prototype.hasOwnProperty.call(rpgWebDashboard.PAGES, page)
+        ? page
+        : "inicio";
+      webLog.detail = responsePage;
+      response.writeHead(200, {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-store",
+        "Referrer-Policy": "no-referrer",
+        "X-Content-Type-Options": "nosniff"
+      });
+      response.end(rpgWebDashboard.renderPage({
+        page: responsePage,
+        botName: config.getBotName(),
+        userName: platformAccount?.displayName || platformAccount?.username || central.name,
+        selectedPlatform,
+        selectedGroupId,
+        selectedGroupName: groupName
+      }));
+      return;
+    }
+
     if (request.method === "GET" && requestUrl.pathname === "/painel-rpg-maker") {
       const central = await getSessionCentral(request);
       if (!central) {
@@ -11362,6 +14612,8 @@ function start() {
         return;
       }
       const platform = String(requestUrl.searchParams.get("plataforma") || "").toLowerCase();
+      webLog.action = "page.painel_rpg_maker";
+      webLog.platform = platform;
       try {
         getPlatformSuperUserAccount(central, platform);
         response.writeHead(200, {
@@ -11392,6 +14644,55 @@ function start() {
         "X-Content-Type-Options": "nosniff"
       });
       response.end(renderChangelog(config.getBotName()));
+      return;
+    }
+
+    if (request.method === "GET" && requestUrl.pathname === "/painel-su/vip-global") {
+      webLog.action = "page.su.global_vip";
+      let central;
+      try {
+        central = await getSessionCentral(request);
+      } catch (error) {
+        console.error("[WEB] Falha ao validar sessão do painel VIP Global:", error.message || error);
+        response.writeHead(500, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+        response.end("<!doctype html><html lang=\"pt-BR\"><meta charset=\"utf-8\"><title>Painel VIP Global indisponível</title><p>Não foi possível validar sua sessão agora.</p></html>");
+        return;
+      }
+      if (!central) {
+        response.writeHead(302, { Location: "/dashboard", "Cache-Control": "no-store" });
+        response.end();
+        return;
+      }
+      const platform = String(requestUrl.searchParams.get("plataforma") || "").toLowerCase();
+      webLog.platform = platform;
+      try {
+        getPlatformSuperUserAccount(central, platform);
+        const data = {
+          ...globalVipService.getAdminData(),
+          mercadoPago: mercadoPago.getPublicSettings()
+        };
+        const page = globalVipDashboard.renderAdmin(data, platform, config.getBotName());
+        response.writeHead(200, {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store",
+          "Referrer-Policy": "no-referrer",
+          "X-Content-Type-Options": "nosniff"
+        });
+        response.end(page);
+      } catch (error) {
+        const reason = String(error?.message || "");
+        const statusCode = /restrito|não está vinculada/i.test(reason) ? 403
+          : /inválida/i.test(reason) ? 400 : 500;
+        if (statusCode === 500) {
+          console.error("[WEB] Falha ao abrir painel VIP Global:", reason);
+        }
+        response.writeHead(statusCode, {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store",
+          "X-Content-Type-Options": "nosniff"
+        });
+        response.end(`<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Painel VIP Global indisponível</title><body style="font-family:Segoe UI,Arial;background:#10131c;color:#f5f7fb;padding:40px"><h1>Painel VIP Global indisponível</h1><p>${statusCode === 403 || statusCode === 400 ? escapeHtml(reason) : "Não foi possível carregar o painel agora."}</p><a href="/dashboard" style="color:#b9c6ff">Voltar à Conta Central</a></body></html>`);
+      }
       return;
     }
 
@@ -11493,7 +14794,7 @@ function start() {
       return;
     }
 
-    if (request.method === "GET" && ["/painel-local", "/painel-banco", "/busca-sinais"].includes(requestUrl.pathname)) {
+    if (request.method === "GET" && ["/painel-local", "/painel-banco", "/busca-sinais", "/tarefas-economia"].includes(requestUrl.pathname)) {
       const central = await getSessionCentral(request);
       if (!central) {
         response.writeHead(302, { Location: "/dashboard", "Cache-Control": "no-store" });
@@ -11503,18 +14804,36 @@ function start() {
       const platform = String(requestUrl.searchParams.get("plataforma") || "").toLowerCase();
       const groupId = String(requestUrl.searchParams.get("grupo") || "");
       try {
-        const data = await getLocalAccountData(central, platform, groupId);
+        const data = await getLocalAccountData(central, platform, groupId, { allowOffline: true });
+        if (requestUrl.pathname === "/tarefas-economia") {
+          const message = getLocalGroupMessage(platform, groupId, data.platformId);
+          data.taskState = economy.getWebTaskState(message);
+          data.taskStatuses = economy.getDailyTaskStatuses(message);
+          data.storeItems = economy.getStoreItems();
+          data.cooldownSeconds = Math.max(1, Number(config.getAntiSpamConfig().seconds) || 1);
+          data.robberyTargets = economy.listAccounts(message)
+            .filter(account => String(account.userId) !== String(message.userId))
+            .map(account => ({
+              id: String(account.userId),
+              name: String(account.displayName || account.username || account.userId),
+              username: account.username ? String(account.username) : null,
+              wallet: economy.formatMoney(Number(account.balance) || 0),
+              vault: economy.formatMoney(Number(account.vaultBalance) || 0)
+            }));
+        }
         response.writeHead(200, {
           "Content-Type": "text/html; charset=utf-8",
           "Cache-Control": "no-store",
           "Referrer-Policy": "no-referrer",
           "X-Content-Type-Options": "nosniff"
         });
-        response.end(requestUrl.pathname === "/busca-sinais"
+        response.end(injectBrowserDialogs(requestUrl.pathname === "/tarefas-economia"
+          ? renderEconomyTasks(data)
+          : requestUrl.pathname === "/busca-sinais"
           ? renderSignalSearch(data)
           : requestUrl.pathname === "/painel-banco"
             ? renderLocalBank(data)
-            : renderLocalAccount(data));
+            : renderLocalAccount(data)));
       } catch (error) {
         const reason = String(error?.message || "");
         const statusCode = /não participa|não está vinculada/i.test(reason) ? 403
@@ -11548,7 +14867,7 @@ function start() {
           ? "market"
           : "cosmetics";
       try {
-        const accountData = await getLocalAccountData(central, platform, groupId);
+        const accountData = await getLocalAccountData(central, platform, groupId, { allowOffline: true });
         const message = getLocalGroupMessage(platform, groupId, accountData.platformId);
         const pageData = {
           platform,
@@ -11569,7 +14888,7 @@ function start() {
           pageData.items = economy.getStoreItems();
           html = renderShopCatalog(pageData, shopType);
         } else {
-          pageData.store = economy.getCommunityStore(message);
+          pageData.store = economy.getCommunityMarket(message);
           if (!pageData.store) throw new Error("Mercado Local indisponível para este grupo ou servidor.");
           html = renderShopCatalog(pageData, shopType);
         }
@@ -11606,6 +14925,9 @@ function start() {
       }
       const platform = String(requestUrl.searchParams.get("plataforma") || "").toLowerCase();
       const groupId = String(requestUrl.searchParams.get("grupo") || "");
+      webLog.action = "page.painel_economia";
+      webLog.platform = platform;
+      webLog.groupId = groupId;
       try {
         const data = await getGroupAdminData(central, platform, groupId);
         response.writeHead(200, {
@@ -11614,7 +14936,7 @@ function start() {
           "Referrer-Policy": "no-referrer",
           "X-Content-Type-Options": "nosniff"
         });
-        response.end(renderEconomyAdmin(data));
+        response.end(injectBrowserDialogs(renderEconomyAdmin(data)));
       } catch (error) {
         const reason = String(error?.message || "");
         const statusCode = /não participa|não está vinculada|permissão administrativa/i.test(reason) ? 403
@@ -11658,7 +14980,7 @@ function start() {
           "Referrer-Policy": "no-referrer",
           "X-Content-Type-Options": "nosniff"
         });
-        response.end(html);
+        response.end(injectBrowserDialogs(html));
       } catch (error) {
         const reason = String(error?.message || "");
         const statusCode = /não participa|não está vinculada|permissão administrativa/i.test(reason) ? 403
@@ -11704,7 +15026,7 @@ function start() {
           "Referrer-Policy": "no-referrer",
           "X-Content-Type-Options": "nosniff"
         });
-        response.end(renderAutomationAdmin(data, setting, requestedScope));
+        response.end(injectBrowserDialogs(renderAutomationAdmin(data, setting, requestedScope)));
       } catch (error) {
         const reason = String(error?.message || "");
         const statusCode = /não participa|não está vinculada|permissão administrativa/i.test(reason) ? 403
@@ -11740,7 +15062,7 @@ function start() {
           "Referrer-Policy": "no-referrer",
           "X-Content-Type-Options": "nosniff"
         });
-        response.end(renderRpSystemAdmin(data, setting));
+        response.end(injectBrowserDialogs(renderRpSystemAdmin(data, setting)));
       } catch (error) {
         const reason = String(error?.message || "");
         const statusCode = /não participa|não está vinculada|permissão administrativa/i.test(reason) ? 403
@@ -11787,7 +15109,7 @@ function start() {
           "Referrer-Policy": "no-referrer",
           "X-Content-Type-Options": "nosniff"
         });
-        response.end(renderPage(data));
+        response.end(injectBrowserDialogs(renderPage(data)));
       } catch (error) {
         const reason = String(error?.message || "");
         const statusCode = /não participa|não está vinculada|permissão administrativa/i.test(reason) ? 403
@@ -11805,7 +15127,7 @@ function start() {
       return;
     }
 
-    if (request.method === "GET" && requestUrl.pathname === "/painel-admin") {
+    if (request.method === "GET" && ["/painel-admin", "/painel-moderacao"].includes(requestUrl.pathname)) {
       const central = await getSessionCentral(request);
       if (!central) {
         response.writeHead(302, { Location: "/dashboard", "Cache-Control": "no-store" });
@@ -11814,6 +15136,10 @@ function start() {
       }
       const platform = String(requestUrl.searchParams.get("plataforma") || "").toLowerCase();
       const groupId = String(requestUrl.searchParams.get("grupo") || "");
+      const pageMode = requestUrl.pathname === "/painel-moderacao" ? "moderation" : "overview";
+      webLog.action = pageMode === "moderation" ? "page.painel_moderacao" : "page.painel_admin";
+      webLog.platform = platform;
+      webLog.groupId = groupId;
       try {
         const data = await getGroupAdminData(central, platform, groupId);
         data.moderation = await addModerationWarningNames(platform, groupId, data.moderation);
@@ -11823,7 +15149,7 @@ function start() {
           "Referrer-Policy": "no-referrer",
           "X-Content-Type-Options": "nosniff"
         });
-        response.end(renderGroupAdmin(data));
+        response.end(injectBrowserDialogs(renderGroupAdmin(data, pageMode)));
       } catch (error) {
         const reason = String(error?.message || "");
         const statusCode = /não participa|não está vinculada|permissão administrativa/i.test(reason) ? 403
@@ -11850,6 +15176,9 @@ function start() {
       }
       const platform = String(requestUrl.searchParams.get("plataforma") || "").toLowerCase();
       const groupId = String(requestUrl.searchParams.get("grupo") || "");
+      webLog.action = "page.painel_vip_local";
+      webLog.platform = platform;
+      webLog.groupId = groupId;
       try {
         const data = await getCommunityVipAdminData(central, platform, groupId);
         response.writeHead(200, {
@@ -11858,7 +15187,7 @@ function start() {
           "Referrer-Policy": "no-referrer",
           "X-Content-Type-Options": "nosniff"
         });
-        response.end(renderCommunityVipAdmin(data));
+        response.end(injectBrowserDialogs(renderCommunityVipAdmin(data)));
       } catch (error) {
         const reason = String(error?.message || "");
         const statusCode = /não participa|não está vinculada|permissão para gerenciar/i.test(reason) ? 403
@@ -11876,13 +15205,27 @@ function start() {
       return;
     }
 
+    webLog.action = "http.not_found";
     response.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
     response.end("Not found");
+    } catch (error) {
+      webLog.error = error?.message || "Erro interno inesperado";
+      console.error(`${_ts()} ❌[WEB] Erro inesperado em ${request.method} ${requestUrl.pathname}:`, error);
+      if (!response.headersSent) {
+        response.writeHead(500, { "Content-Type": "text/plain; charset=utf-8" });
+        response.end("Internal server error");
+      } else if (!response.writableEnded) {
+        response.end();
+      }
+    }
   });
 
-  server.on("error", error => console.error(`[WEB] Falha ao iniciar o site na porta ${port}:`, error));
-  server.listen(port, "0.0.0.0", () => console.log(`[WEB] Site disponível na porta ${port}.`));
+  server.on("error", error => console.error(`${_ts()} ❌[WEB] Falha ao iniciar o site na porta ${port}:`, error));
+  server.listen(port, "0.0.0.0", () => {
+    const activePort = server.address()?.port ?? port;
+    console.log(`${_ts()} 🌐[WEB] Site disponível na porta ${activePort}.`);
+  });
   return server;
 }
 
-module.exports = { start, readProfile, renderProfile, readRanking, readActivityRanking, renderRanking, renderChangelog, renderLocalAccount, renderLocalBank, renderSignalSearch, renderCosmeticsStore, renderShopCatalog, renderGroupAdmin, renderCommunityVipAdmin, renderEconomyAdmin, renderAntilinkAdmin, renderAntipalavrasAdmin, renderAntimediaAdmin, renderAntiraidAdmin, renderBlockcmdAdmin, renderWelcomeAdmin, renderAutomationAdmin, renderRpSystemAdmin, renderSchedulesAdmin, renderMonitorsAdmin, canManagePlatformGroup };
+module.exports = { start, readProfile, renderProfile, readRanking, readActivityRanking, renderRanking, renderChangelog, renderHome, renderLocalAccount, renderLocalBank, renderEconomyTasks, renderSignalSearch, renderCosmeticsStore, renderShopCatalog, renderGroupAdmin, renderCommunityVipAdmin, renderEconomyAdmin, renderAntilinkAdmin, renderAntipalavrasAdmin, renderAntimediaAdmin, renderAntiraidAdmin, renderBlockcmdAdmin, renderWelcomeAdmin, renderAutomationAdmin, renderRpSystemAdmin, renderSchedulesAdmin, renderMonitorsAdmin, canManagePlatformGroup, canManageLocalVipPanel, buildSignalSearchApiPayload, buildEconomyStoreTasksApiPayload, buildBankApiPayload };

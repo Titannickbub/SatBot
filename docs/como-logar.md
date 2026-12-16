@@ -58,6 +58,11 @@ exemplo:
 
 ## WhatsApp
 
+O WhatsApp conecta pelo Zapo e exige Node.js 20.9 ou superior. A sessão nova
+fica em `settings/whatsapp-zapo.sqlite`; credenciais antigas do Baileys em
+`settings/whatsapp-auth` não são importadas nem apagadas. Por isso, na primeira
+inicialização após a migração, será necessário parear novamente.
+
 Selecione WhatsApp no menu. O terminal oferecerá os métodos de login:
 
 ```text
@@ -174,9 +179,11 @@ Bot: 🔐 Código de pareamento do WhatsApp: <CÓDIGO GERADO PELO WHATSAPP>
 ```
 
 No celular, abra `Configurações > Aparelhos conectados > Conectar aparelho` e
-escolha conectar com número de telefone. Esse processo remove a sessão anterior
-do WhatsApp antes de iniciar o novo pareamento. Proteja o QR e o código: quem
-os obtiver poderá tentar conectar um aparelho à conta.
+escolha conectar com número de telefone. O novo pareamento usa uma sessão Zapo;
+os arquivos antigos do Baileys são preservados. Se uma sessão anterior
+continuar listada em Aparelhos conectados, remova-a pelo aplicativo do
+WhatsApp. Proteja o QR e o código: quem os obtiver poderá tentar conectar um
+aparelho à conta.
 
 Os comandos deste guia usam o prefixo padrão `!`. Se ele tiver sido alterado,
 substitua `!` pelo prefixo configurado.

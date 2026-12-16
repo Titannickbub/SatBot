@@ -8,7 +8,7 @@ dos menus podem variar um pouco entre provedores.
 
 - Um servidor novo ou sem arquivos importantes na pasta raiz
 - Sistema baseado em Linux
-- Node.js 18 ou superior disponível no servidor
+- Node.js 20.9 ou superior disponível no servidor
 - Acesso ao gerenciador de arquivos e ao console/terminal do painel
 
 ## 1. Crie o servidor
@@ -86,6 +86,12 @@ use `bash install.sh` como comando permanente de inicialização.
 
 Com o servidor iniciado, siga o [guia de login](./como-logar.md) para conectar
 WhatsApp, Telegram ou Discord e registrar o primeiro Super Usuário.
+
+O `start.sh` verifica se o módulo nativo `better-sqlite3` pode ser carregado e
+tenta reconstruí-lo quando necessário. Se a reconstrução falhar, a hospedagem
+precisa permitir a compilação de módulos nativos; peça ao provedor para habilitar
+essa compilação. Não envie `node_modules` de outro sistema operacional: módulos
+nativos precisam ser instalados ou compilados no ambiente Linux da hospedagem.
 
 ## Atualização
 

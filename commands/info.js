@@ -212,10 +212,15 @@ module.exports = {
         const commands = core.getCommands();
 
         const command = commands[nome];
+        if (command && typeof command.info === "function") {
+            const commandInfo = await command.info(message);
+            return replyInfo(message, args.join(" "), commandInfo);
+        }
+
         const seen = new Set();
         const categoryCommands = Object.values(commands)
             .filter(cmd => {
-                if (!cmd.category || categoryRoot(cmd.category) !== nome) return false;
+                if (!cmd.category || !categoryMatches(cmd.category, nome)) return false;
                 const signature = `${cmd.name || ''}|${cmd.category || ''}|${cmd.file || ''}`;
                 if (seen.has(signature)) return false;
                 seen.add(signature);
@@ -227,8 +232,10 @@ module.exports = {
         }
 
         const parts = [];
+        const commandIsCategory = command &&
+            categoryCommands.some(categoryCommand => categoryCommand.name === nome);
 
-        if (command) {
+        if (command && !commandIsCategory) {
             parts.push(infoComandoText(message, command));
         }
 
@@ -236,9 +243,41 @@ module.exports = {
             parts.push(infoCategoriaText(message, nome, categoryCommands));
         }
 
-        return message.reply({ text: parts.join("\n") });
+        return replyInfo(message, args.join(" "), parts.join("\n\n"));
     }
 };
+
+function escapeHtml(value) {
+    return String(value ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+}
+
+function escapeMarkdown(value) {
+    return String(value ?? "").replace(/[\\`*_{}\[\]()#+\-.!<>|~]/g, "\\$&");
+}
+
+function replyInfo(message, subject, text) {
+    const title = `ℹ️ ${subject || "Informações"}`;
+    if (message.platform === "discord") {
+        return message.reply({
+            embed: {
+                color: 0x5865f2,
+                title,
+                description: escapeMarkdown(text)
+            }
+        });
+    }
+    if (message.platform === "telegram") {
+        return message.reply({
+            text: `<b>${escapeHtml(title)}</b>\n\n${escapeHtml(text)}`,
+            parse_mode: "HTML"
+        });
+    }
+    return message.reply({ text: `*${title}*\n\n${text}` });
+}
 
 function formatCommandText(message, cmd) {
     const commandUsage = typeof cmd.getUsage === "function"
@@ -255,6 +294,11 @@ function sectionText(title, body) {
 
 function categoryRoot(category) {
     return core.normalizeCommandName(String(category || "").split("/", 1)[0]);
+}
+
+function categoryMatches(category, name) {
+    return String(category || "").split("/")
+        .some(part => core.normalizeCommandName(part) === name);
 }
 
 function infoComandoText(message, command) {
@@ -307,11 +351,18 @@ function getCommandAccesses(message, command) {
 }
 
 function infoCategoriaText(message, categoria, categoryCommands) {
+    const hasRootCategory = categoryCommands.some(cmd => categoryRoot(cmd.category) === categoria);
+    const categoryPath = hasRootCategory
+        ? categoria
+        : categoryCommands.find(cmd =>
+            String(cmd.category || "").split("/")
+                .some(part => core.normalizeCommandName(part) === categoria)
+        )?.category || categoria;
     const descFile = path.join(
         __dirname,
         "..",
         "commands",
-        categoria,
+        ...String(categoryPath).split("/"),
         "desc.txt"
     );
 

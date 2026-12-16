@@ -225,6 +225,7 @@ async function start(onMessage, onComponentInteraction) {
             GatewayIntentBits.Guilds,
             GatewayIntentBits.GuildMembers,
             GatewayIntentBits.GuildMessages,
+            GatewayIntentBits.GuildMessageReactions,
             GatewayIntentBits.DirectMessages,
             GatewayIntentBits.DirectMessageReactions,
             GatewayIntentBits.MessageContent
@@ -419,6 +420,64 @@ async function start(onMessage, onComponentInteraction) {
         }
     });
 
+    const handleDiscordReaction = async (reaction, removed) => {
+        try {
+            if (reaction.partial) await reaction.fetch();
+            const message = reaction.message;
+            if (message?.partial) await message.fetch();
+            const user = reaction.user?.partial ? await reaction.user.fetch() : reaction.user;
+            if (!user || user.bot) return;
+
+            await onMessage({
+                platform: "discord",
+                chatId: String(message?.channel?.id || ""),
+                threadId: message?.channel?.isThread?.() ? String(message.channel.id) : null,
+                target: {
+                    chatId: String(message?.channel?.id || ""),
+                    threadId: message?.channel?.isThread?.() ? String(message.channel.id) : null
+                },
+                userId: String(user.id),
+                username: user.username,
+                displayName: message?.guild
+                    ? (message.member?.displayName || user.username)
+                    : user.username,
+                text: "",
+                raw: reaction,
+                reaction: {
+                    emoji: reaction.emoji?.toString() || "",
+                    added: !removed,
+                    removed
+                },
+                messageId: String(message?.id || ""),
+                createdAt: Date.now(),
+                apiPing: client.ws.ping,
+                chatType: message?.guild ? "group" : "private",
+                isPrivate: !message?.guild,
+                botId: String(client.user?.id || ""),
+                botUsername: client.user?.username || null,
+                mentionedJids: [],
+                mentionedChannelIds: [],
+                sender: {
+                    isAdmin: false,
+                    canManageMessages: false,
+                    canManageRoles: false
+                },
+                quoted: null,
+                media: message ? extractDiscordMedia(message) : null
+            });
+        } catch (error) {
+            console.error("❌[DISCORD] Erro ao encaminhar reação:", error);
+        }
+    };
+
+    client.on("messageReactionAdd", async (reaction) => {
+        await handleDiscordReaction(reaction, false);
+    });
+
+    client.on("messageReactionRemove", async (reaction) => {
+        await handleDiscordReaction(reaction, true);
+    });
+
     client.on("interactionCreate", async (interaction) => {
         if (interaction.isStringSelectMenu() || interaction.isButton()) {
             try {
@@ -518,17 +577,24 @@ async function start(onMessage, onComponentInteraction) {
                     if (data?.embed) {
                         const embed = new EmbedBuilder(data.embed);
                         const components = data.components || [];
+                        const replyPayload = {
+                            embeds: [embed],
+                            components,
+                            ...(Array.isArray(data.files) && data.files.length ? { files: data.files } : {}),
+                            ...(data.text ? { content: data.text } : {}),
+                            ...(data.allowedMentions ? { allowedMentions: data.allowedMentions } : {})
+                        };
                         if (!repliedToInteraction) {
                             repliedToInteraction = true;
                             if (interaction.deferred || interaction.replied) {
-                                return await interaction.editReply({ embeds: [embed], components });
+                                return await interaction.editReply(replyPayload);
                             }
-                            return await interaction.reply({ embeds: [embed], components });
+                            return await interaction.reply(replyPayload);
                         }
                         if (interaction.deferred || interaction.replied) {
-                            return await interaction.followUp({ embeds: [embed], components });
+                            return await interaction.followUp(replyPayload);
                         }
-                        return await interaction.channel.send({ embeds: [embed], components });
+                        return await interaction.channel.send(replyPayload);
                     }
                     if (typeof data === "object" && data !== null && (data.image || data.photo || data.file || data.url || data.media?.buffer || data.media?.url)) {
                         const image = data.image || data.photo || data.file || data.url || data.media?.buffer || data.media?.url;
@@ -611,12 +677,16 @@ async function start(onMessage, onComponentInteraction) {
                     const fileName = imageAttachmentName(image, data.fileName || data.name);
                     payload = {
                         embeds: [new EmbedBuilder().setImage(`attachment://${fileName}`).setDescription(caption)],
-                        files: [{ attachment: image, name: fileName }]
+                        files: [{ attachment: image, name: fileName }],
+                        components: data.components || []
                     };
                 } else if (typeof image === "string" && /^https?:\/\//i.test(image)) {
-                    payload = { embeds: [new EmbedBuilder().setImage(image).setDescription(caption)] };
+                    payload = {
+                        embeds: [new EmbedBuilder().setImage(image).setDescription(caption)],
+                        components: data.components || []
+                    };
                 } else {
-                    payload = { content: caption, files: [image] };
+                    payload = { content: caption, files: [image], components: data.components || [] };
                 }
 
                 if (!repliedToInteraction && (interaction.deferred || interaction.replied)) {
@@ -856,10 +926,14 @@ async function start(onMessage, onComponentInteraction) {
             reply: async function (data) {
                 try {
                     if (data?.embed) {
-                        return await msg.reply({
+                        const options = {
                             embeds: [new EmbedBuilder(data.embed)],
-                            components: data.components || []
-                        });
+                            components: data.components || [],
+                            ...(Array.isArray(data.files) && data.files.length ? { files: data.files } : {}),
+                            ...(data.allowedMentions ? { allowedMentions: data.allowedMentions } : {})
+                        };
+                        if (data.text) options.content = data.text;
+                        return await msg.reply(options);
                     }
                     if (typeof data === "object" && data !== null && (data.image || data.photo || data.file || data.url || data.media?.buffer || data.media?.url)) {
                         const image = data.image || data.photo || data.file || data.url || data.media?.buffer || data.media?.url;
@@ -1123,6 +1197,8 @@ async function sendText(
         ? {
             embeds: [options.embed],
             ...(options.components?.length ? { components: options.components } : {}),
+            ...(options.content ? { content: options.content } : {}),
+            ...(Array.isArray(options.files) && options.files.length ? { files: options.files } : {}),
             allowedMentions: options.allowedMentions || { parse: [] }
         }
         : options.disableMentions

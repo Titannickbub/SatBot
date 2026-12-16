@@ -95,9 +95,6 @@ async function getAccessError(message) {
     if (message.isPrivate) {
         return "❌ Este comando só pode ser usado em grupos ou canais compatíveis.";
     }
-    if (message.platform === "whatsapp" && message.isCommunity) {
-        return "❌ A abertura e o fechamento não estão disponíveis em comunidades do WhatsApp.";
-    }
     if (!await checkUserCanManage(message)) {
         return "❌ Apenas administradores ou pessoas com permissão para gerenciar o chat podem usar este comando.";
     }

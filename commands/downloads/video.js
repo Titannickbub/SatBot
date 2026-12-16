@@ -58,7 +58,8 @@ O bot processa a mídia na melhor resolução disponível e envia o vídeo diret
                 ifunny: "iFunny"
             };
             platformName = names[inputDetection?.platform] || "";
-            if (!platformName || inputDetection.type !== "video") {
+            const isYouTube = inputDetection?.platform === "youtube";
+            if (!platformName || (inputDetection.type !== "video" && !isYouTube)) {
                 // Se não for nenhuma conhecida, cancela antes de disparar reações
                 return await message.reply({
                     text: inputDetection?.platform === "soundcloud"
@@ -76,7 +77,7 @@ O bot processa a mídia na melhor resolução disponível e envia o vídeo diret
             let targetUrl = input;
             let videoInfo = null;
 
-            const isYouTube = /youtube\.com|youtu\.be/i.test(input);
+            const isYouTube = inputDetection?.platform === "youtube";
             const shouldSearch = !isUrl || isYouTube;
 
             if (shouldSearch) {

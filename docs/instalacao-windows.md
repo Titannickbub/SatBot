@@ -1,7 +1,7 @@
 # Instalação no Windows
 
 Este guia é para instalar o SatBot em um computador com Windows. O instalador
-precisa do Node.js 18 ou superior (que já inclui o npm) e do Git.
+precisa do Node.js 20.9 ou superior (que já inclui o npm) e do Git.
 
 > **Atenção:** instale programas somente pelos sites oficiais e confira se
 > está usando uma pasta nova para o SatBot. O instalador não substitui arquivos
@@ -26,7 +26,7 @@ npm --version
 git --version
 ```
 
-Confirme que o Node.js é versão 18 ou superior e que os três comandos mostram
+Confirme que o Node.js é versão 20.9 ou superior e que os três comandos mostram
 uma versão. Se algum comando não for reconhecido, reinicie o computador e
 confira se a instalação terminou corretamente antes de continuar.
 

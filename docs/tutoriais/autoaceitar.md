@@ -49,7 +49,27 @@ use `0`:
 !autoaceitar intervalo 0
 ```
 
-### 2. Configurar filtros de segurança (bloqueios)
+### 2. Definir o máximo de membros (opcional)
+
+Para impedir que o grupo ultrapasse uma quantidade definida de membros:
+
+```text
+!autoaceitar limite 100
+```
+
+Ao atingir o limite, o bot mantém os pedidos pendentes e volta a aprová-los
+quando alguém sair e houver uma vaga. Use `0` para remover o limite:
+
+```text
+!autoaceitar limite 0
+```
+
+No Telegram, o bot consulta a quantidade atual de membros, mas não consegue
+listar pedidos antigos pela API. Por isso, pedidos recebidos enquanto o grupo
+está cheio são retomados quando alguém sair, desde que o bot continue conectado.
+No WhatsApp, pedidos pendentes antigos também podem ser consultados e retomados.
+
+### 3. Configurar filtros de segurança (bloqueios)
 
 Você pode configurar filtros para que pedidos com determinados termos ou
 símbolos no nome não sejam aprovados automaticamente:
@@ -82,7 +102,7 @@ Para desbloquear um termo ou símbolo, informe o mesmo valor utilizado:
 !autoaceitar desbloquear simbolo 🔞
 ```
 
-### 3. Limitar a horários de funcionamento (opcional)
+### 4. Limitar a horários de funcionamento (opcional)
 
 Caso prefira que as aprovações automáticas só ocorram em horários específicos
 do dia (por exemplo, enquanto houver moderadores online):
@@ -103,7 +123,7 @@ Para remover a restrição e permitir aprovações 24 horas por dia:
 !autoaceitar horarios off
 ```
 
-### 4. Ativar o autoaceitar
+### 5. Ativar o autoaceitar
 
 Com as regras configuradas, ative o sistema:
 
@@ -136,6 +156,7 @@ O bot exibirá um painel como este:
 📌 Autoaceitar:
 Estado: Ativo
 Intervalo: 30s
+Limite de membros: 100
 Bloqueios por nome: spam, bot
 Bloqueios por símbolo: 🔞
 Horários: 08:00-18:00
@@ -151,6 +172,7 @@ Horários: 08:00-18:00
 | `!autoaceitar off` | Pausa a aprovação automática |
 | `!autoaceitar status` | Exibe as regras e o estado atual do grupo |
 | `!autoaceitar intervalo <segundos>` | Define o intervalo entre cada aprovação (`0` para imediato) |
+| `!autoaceitar limite <membros>` | Define o máximo de membros (`0` para sem limite) |
 | `!autoaceitar bloquear nome <texto>` | Adiciona filtro para ignorar pedidos com esse termo |
 | `!autoaceitar bloquear simbolo <símbolo>` | Adiciona filtro para ignorar pedidos com esse símbolo/emoji |
 | `!autoaceitar desbloquear nome <texto>` | Remove um termo do filtro de nomes |

@@ -139,7 +139,7 @@ const FEATURES = {
         resolve: resolveAntiRaidConfig,
         getSet: getSetAntiRaid,
         read: readAntiRaid,
-        fields: ["enabled", "action", "maxMessagesPerWindow", "windowSeconds", "repeatedMessageLimit", "inviteLimit", "linkLimit", "mentionLimit", "webhookLimit", "userWhitelist", "userBlacklist", "roleWhitelist", "roleBlacklist"]
+        fields: ["enabled", "action", "maxMessagesPerWindow", "windowSeconds", "inviteLimit", "linkLimit", "mentionLimit", "webhookLimit", "userWhitelist", "userBlacklist", "roleWhitelist", "roleBlacklist"]
     },
     blockcmd: {
         label: "Bloqueio de Comandos (Blockcmd)",
@@ -342,7 +342,6 @@ function _chatSettingsSummary(message) {
     const settings = _getCurrentChatSettings(message);
     const autoIA = getAutoIAMode(message);
     const autodownload = settings.autodownload;
-    const nofap = settings.setembroNofap;
     const autorepoConfig = autorepoHelper.loadGroup(message);
     const autorepoStatus = autorepoConfig && autorepoConfig.enabled !== false
         ? `✅ Ativo (${(autorepoConfig.responses || []).length} locais)`
@@ -352,8 +351,7 @@ function _chatSettingsSummary(message) {
         "🔎 Outras configurações:",
         `  Auto-IA: ${autoIA === "off" ? "❌ Desativado" : `✅ Ativo (${autoIA})`}`,
         `  Autoresposta: ${autorepoStatus}`,
-        `  Auto-download: ${autodownload?.enabled ? `✅ Ativo${autodownload.deletelink ? " (apagar link: Sim)" : ""}` : "❌ Desativado"}`,
-        `  Setembro/NoFap no chat: ${nofap?.enabled ? `✅ Ativo (${Object.keys(nofap.participants || {}).length} participantes)` : "❌ Desativado"}`
+        `  Auto-download: ${autodownload?.enabled ? `✅ Ativo${autodownload.deletelink ? " (apagar link: Sim)" : ""}` : "❌ Desativado"}`
     ];
 }
 
@@ -613,7 +611,7 @@ function _formatConfigDetails(message, featureName, config) {
     } else if (featureName === "antiraid") {
         lines.push(`Ação: ${config.action || "mute"}`);
         lines.push(`Limite mensagens: ${config.maxMessagesPerWindow || 8} msgs em ${config.windowSeconds || 12}s`);
-        lines.push(`Limite repetidas: ${config.repeatedMessageLimit || 4}`);
+        lines.push(`Limite repetidas: ${config.maxMessagesPerWindow || 8} em ${config.windowSeconds || 12}s`);
         lines.push(`Limite menções: ${config.mentionLimit || 6}`);
         lines.push(`Limite links: ${config.linkLimit || 3}`);
         lines.push(`Limite convites: ${config.inviteLimit || 2}`);

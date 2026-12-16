@@ -56,8 +56,8 @@ module.exports = {
                                 `\`${prefix}perfil\` — Exibe seu perfil em imagem.`,
                                 `\`${prefix}perfil_text\` — Exibe os dados do perfil em texto.`,
                                 `\`${prefix}nomecentral <nome>\` — Altera seu nome central.`,
-                                `\`${prefix}unir_contas codigo\` — Gera código de vínculo.`,
-                                `\`${prefix}unir_contas login <codigo>\` — Confirma a união.`
+                                `\`${prefix}unir_contas código\` — Gera código de vínculo (somente no privado).`,
+                                `\`${prefix}unir_contas login <codigo>\` — Confirma a união (somente no privado).`
                             ].join("\n")
                         }
                     ],
@@ -86,8 +86,8 @@ module.exports = {
                 `• <code>${escapeHtml(prefix)}perfil</code> — Exibe seu perfil em imagem.`,
                 `• <code>${escapeHtml(prefix)}perfil_text</code> — Exibe os dados do perfil em texto.`,
                 `• <code>${escapeHtml(prefix)}nomecentral &lt;nome&gt;</code> — Altera o nome da sua Conta Central.`,
-                `• <code>${escapeHtml(prefix)}unir_contas codigo</code> — Gera código para vincular esta conta.`,
-                `• <code>${escapeHtml(prefix)}unir_contas login &lt;codigo&gt;</code> — Confirma a união das contas.`,
+                `• <code>${escapeHtml(prefix)}unir_contas código</code> — Gera código para vincular esta conta (somente no privado).`,
+                `• <code>${escapeHtml(prefix)}unir_contas login &lt;codigo&gt;</code> — Confirma a união das contas (somente no privado).`,
                 "",
                 `💡 <b>Dica:</b> Use <code>${escapeHtml(prefix)}info &lt;comando&gt;</code> para detalhes.`
             ].join("\n");
@@ -113,8 +113,8 @@ module.exports = {
             `• *${prefix}perfil* — Exibe seu perfil em imagem.`,
             `• *${prefix}perfil_text* — Exibe os dados do perfil em texto.`,
             `• *${prefix}nomecentral <nome>* — Altera o nome da sua Conta Central.`,
-            `• *${prefix}unir_contas codigo* — Gera código para vincular esta conta.`,
-            `• *${prefix}unir_contas login <codigo>* — Confirma a união das contas.`,
+            `• *${prefix}unir_contas código* — Gera código para vincular esta conta (somente no privado).`,
+            `• *${prefix}unir_contas login <codigo>* — Confirma a união das contas (somente no privado).`,
             "",
             `💡 _Dica:_ Use *${prefix}info <comando>* para detalhes.`
         ].join("\n");

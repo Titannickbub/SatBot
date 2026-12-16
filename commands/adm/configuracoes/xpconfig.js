@@ -34,6 +34,13 @@ function helpText(message) {
     return DESCRIPTION.replaceAll("{prefix}", message.prefix || "!");
 }
 
+function formatDate(value) {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime())
+        ? "desconhecida"
+        : date.toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" });
+}
+
 module.exports = {
     name: "xpconfig",
     aliases: ["configxp", "configurarxp"],
@@ -89,7 +96,10 @@ module.exports = {
                 ? `${data.levelUp.chatId}${data.levelUp.threadId ? ` / tópico ${data.levelUp.threadId}` : ""}`
                 : "chat atual";
             return message.reply({
-                text: `📊 XP: ${data.enabled ? "ativado" : "desativado"}\n🔔 Level-up: ${data.levelUp.muted ? "silenciado" : destination}`
+                text: `📊 XP: ${data.enabled ? "ativado" : "desativado"}\n` +
+                    `🔔 Level-up: ${data.levelUp.muted ? "silenciado" : destination}\n` +
+                    `📅 Contador criado em: ${formatDate(data.createdAt)}\n` +
+                    `🔄 Último reset: ${data.resetAt ? formatDate(data.resetAt) : "nunca resetado"}`
             });
         }
         return message.reply({

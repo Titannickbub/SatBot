@@ -1,5 +1,8 @@
+const fs = require("fs");
+const path = require("path");
 const sharp = require("sharp");
 const economy = require("./economy");
+const rpgMaker = require("./rpgMaker");
 
 const WIDTH = 1200;
 const HEIGHT = 760;
@@ -32,18 +35,89 @@ function shorten(value, length) {
     return text.length > length ? `${text.slice(0, length - 1)}…` : text;
 }
 
+function estimateBannerTextWidth(value, fontSize) {
+    const units = Array.from(String(value || "")).reduce((width, character) => {
+        if (/\s/.test(character)) return width + 0.3;
+        if (/[ilI.,'`:;!|]/.test(character)) return width + 0.3;
+        if (/[MW@%&]/.test(character)) return width + 0.88;
+        if (/[A-ZÁÉÍÓÚÀÂÊÔÃÕÇ0-9]/.test(character)) return width + 0.65;
+        return width + (character.codePointAt(0) > 0xff ? 0.95 : 0.52);
+    }, 0);
+    return units * fontSize;
+}
+
+function fitBannerText(value, maxWidth, fontSize, forceEllipsis = false) {
+    const original = String(value || "").trim();
+    if (!forceEllipsis && estimateBannerTextWidth(original, fontSize) <= maxWidth) return original;
+    const suffix = "…";
+    const characters = Array.from(original);
+    while (characters.length && estimateBannerTextWidth(`${characters.join("")}${suffix}`, fontSize) > maxWidth) {
+        characters.pop();
+    }
+    return `${characters.join("").trimEnd()}${suffix}`;
+}
+
+function wrapBannerText(value, maxWidth, fontSize, maxLines = 2) {
+    let remaining = String(value || "").trim().replace(/\s+/g, " ");
+    const lines = [];
+    while (remaining && lines.length < maxLines) {
+        if (estimateBannerTextWidth(remaining, fontSize) <= maxWidth) {
+            lines.push(remaining);
+            remaining = "";
+            break;
+        }
+        let prefix = "";
+        let splitAt = 0;
+        let lastSpace = -1;
+        for (const character of Array.from(remaining)) {
+            if (estimateBannerTextWidth(prefix + character, fontSize) > maxWidth) break;
+            prefix += character;
+            splitAt += character.length;
+            if (character === " ") lastSpace = splitAt - 1;
+        }
+        if (!splitAt) splitAt = Array.from(remaining)[0].length;
+        if (remaining.length > splitAt && lastSpace > splitAt * 0.45) splitAt = lastSpace;
+        lines.push(remaining.slice(0, splitAt).trim());
+        remaining = remaining.slice(splitAt).trim();
+    }
+    if (remaining && lines.length) {
+        const lastIndex = lines.length - 1;
+        lines[lastIndex] = fitBannerText(lines[lastIndex], maxWidth, fontSize, true);
+    }
+    return lines.length ? lines : [""];
+}
+
+function renderTextLines(lines, x, y, lineHeight, fontSize, fill, fontWeight = "400") {
+    return `<text x="${x}" y="${y}" fill="${fill}" font-family="Arial,Segoe UI,sans-serif" font-size="${fontSize}px" font-weight="${fontWeight}">${lines.map((line, index) =>
+        `<tspan x="${x}"${index ? ` dy="${lineHeight}"` : ""}>${escapeXml(line)}</tspan>`
+    ).join("")}</text>`;
+}
+
 function formatBannerMoney(amount) {
     return economy.formatMoney(amount).replace(/💷/g, " SatCoins");
+}
+
+function formatHighlightDuplicateReward(value, fallback) {
+    if (Number.isSafeInteger(value) && value >= 0) {
+        return `${formatBannerMoney(value)} se repetido`;
+    }
+    const text = String(value ?? "").trim();
+    if (/^\d+$/.test(text)) return `${formatBannerMoney(Number(text))} se repetido`;
+    return text || fallback;
+}
+
+function formatRarity(value) {
+    return RARITY_LABELS[value] || String(value || "PRÊMIO").toUpperCase();
 }
 
 function resolveTheme(cosmetics = {}) {
     const background = economy.PROFILE_BACKGROUNDS[cosmetics.background] || null;
     const outline = economy.PROFILE_OUTLINES[cosmetics.outline] || null;
     return {
-        stops: background?.stops || ["#27365d", "#111827", "#090b10"],
+        stops: background?.stops || ["#421c5a", "#1a1223", "#09070f"],
         backgroundRainbow: Boolean(background?.rainbow),
-        accent: background?.rainbow ? "#ff70cf" : background?.accent || outline?.color || "#7ea7ff",
-        outlineColor: outline?.color || background?.accent || "#38445c",
+        accent: background?.rainbow ? "#ff70cf" : background?.accent || outline?.color || "#d34df0",
+        outlineColor: outline?.color || background?.accent || "#4b315e",
         outlineRainbow: Boolean(outline?.rainbow)
     };
 }
@@ -57,10 +131,10 @@ function bannerFrame(kicker, title, subtitle, cosmetics) {
   <linearGradient id="profileBackground" x1="0" y1="0" x2="1" y2="1"><stop stop-color="${theme.stops[0]}"/><stop offset=".58" stop-color="${theme.stops[1]}"/><stop offset="1" stop-color="${theme.stops[2]}"/></linearGradient>
   <linearGradient id="profileRainbow" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#ff1744"/><stop offset=".17" stop-color="#ff9100"/><stop offset=".34" stop-color="#ffea00"/><stop offset=".51" stop-color="#00e676"/><stop offset=".68" stop-color="#00b0ff"/><stop offset=".84" stop-color="#651fff"/><stop offset="1" stop-color="#ff1744"/></linearGradient>
   <linearGradient id="profileOutline" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#ff1744"/><stop offset=".17" stop-color="#ff9100"/><stop offset=".34" stop-color="#ffea00"/><stop offset=".51" stop-color="#00e676"/><stop offset=".68" stop-color="#00b0ff"/><stop offset=".84" stop-color="#651fff"/><stop offset="1" stop-color="#ff1744"/></linearGradient>
-  <linearGradient id="cardCommon" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#173b56"/><stop offset=".58" stop-color="#101a2d"/><stop offset="1" stop-color="#101423"/></linearGradient>
+  <linearGradient id="cardCommon" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#3b1a4b"/><stop offset=".58" stop-color="#1b1227"/><stop offset="1" stop-color="#110c18"/></linearGradient>
   <linearGradient id="cardEpic" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#633c79"/><stop offset=".58" stop-color="#261f43"/><stop offset="1" stop-color="#151426"/></linearGradient>
   <linearGradient id="cardRainbow" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#ff1744"/><stop offset=".17" stop-color="#ff9100"/><stop offset=".34" stop-color="#ffea00"/><stop offset=".51" stop-color="#00e676"/><stop offset=".68" stop-color="#00b0ff"/><stop offset=".84" stop-color="#651fff"/><stop offset="1" stop-color="#ff1744"/></linearGradient>
-  <linearGradient id="background" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#17223a"/><stop offset=".58" stop-color="#101522"/><stop offset="1" stop-color="#090d16"/></linearGradient>
+  <linearGradient id="background" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#281438"/><stop offset=".58" stop-color="#110c18"/><stop offset="1" stop-color="#09070f"/></linearGradient>
   <linearGradient id="rainbow" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#ff1744"/><stop offset=".17" stop-color="#ff9100"/><stop offset=".34" stop-color="#ffea00"/><stop offset=".51" stop-color="#00e676"/><stop offset=".68" stop-color="#00b0ff"/><stop offset=".84" stop-color="#651fff"/><stop offset="1" stop-color="#ff1744"/></linearGradient>
   <radialGradient id="glow"><stop stop-color="#9257ff" stop-opacity=".34"/><stop offset="1" stop-color="#9257ff" stop-opacity="0"/></radialGradient>
 </defs>
@@ -84,52 +158,121 @@ function finishBanner(content, footer, cosmetics) {
     return sharp(Buffer.from(svg)).png().toBuffer();
 }
 
-function featuredCard({ x, name, kicker, detail, note, footer, accent, frozen }) {
+async function getCharacterImageDataUri(characterId) {
+    const character = rpgMaker.readCatalog().personagens.find(item => item.id === characterId);
+    const file = character?.media?.[0]?.file;
+    if (!character || typeof file !== "string" || path.basename(file) !== file) {
+        throw new Error(`A imagem do personagem ${characterId} não foi encontrada no catálogo RPG.`);
+    }
+    const mediaRoot = path.resolve(rpgMaker.MEDIA_DIR);
+    const imagePath = path.resolve(mediaRoot, file);
+    if (!imagePath.startsWith(`${mediaRoot}${path.sep}`) || !fs.existsSync(imagePath)) {
+        throw new Error(`O arquivo de imagem do personagem ${characterId} não existe.`);
+    }
+    const imageBuffer = await sharp(fs.readFileSync(imagePath))
+        .resize(320, 400, {
+            fit: "contain",
+            background: { r: 12, g: 20, b: 34, alpha: 0 }
+        })
+        .png()
+        .toBuffer();
+    return `data:image/png;base64,${imageBuffer.toString("base64")}`;
+}
+
+function renderCharacterImage(imageData, x, y, width, height, id, radius, stroke) {
+    if (!imageData) return "";
+    return `<defs><clipPath id="${id}"><rect x="${x}" y="${y}" width="${width}" height="${height}" rx="${radius}"/></clipPath></defs>
+<image href="${imageData}" x="${x}" y="${y}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" clip-path="url(#${id})"/>
+<rect x="${x}" y="${y}" width="${width}" height="${height}" rx="${radius}" fill="none" stroke="${stroke}" stroke-width="3"/>`;
+}
+
+function featuredCard({ x, name, kicker, detail, note, footer, accent, frozen, imageData, icon }) {
     const frame = frozen
         ? `<rect x="${x + 25}" y="260" width="474" height="270" rx="22" fill="#101b2b" stroke="#91dcff" stroke-width="4"/><rect x="${x + 34}" y="269" width="456" height="252" rx="16" fill="none" stroke="#d9f6ff" stroke-opacity=".55" stroke-width="1"/>`
         : `<rect x="${x + 25}" y="260" width="474" height="270" rx="22" fill="#211b35" stroke="#d6b3ff" stroke-width="3"/><rect x="${x + 34}" y="269" width="456" height="252" rx="16" fill="none" stroke="#ffffff" stroke-opacity=".2" stroke-width="1"/>`;
+    const portrait = renderCharacterImage(imageData, x + 43, 329, 125, 163, `highlight-character-${x}`, 14, accent);
+    const emblem = imageData ? "" : `<circle cx="${x + 456}" cy="306" r="20" fill="${accent}" fill-opacity=".14" stroke="${accent}" stroke-opacity=".65"/><text x="${x + 456}" y="314" fill="${accent}" font-family="Arial,Segoe UI,sans-serif" font-size="24px" text-anchor="middle" font-weight="800">${escapeXml(icon || "✦")}</text>`;
+    const textX = imageData ? x + 188 : x + 58;
+    const textWidth = imageData ? 286 : 410;
+    const nameFontSize = imageData ? 22 : 27;
+    const detailFontSize = imageData ? 13 : 14;
+    const nameLines = wrapBannerText(name, textWidth, nameFontSize, 2);
+    const detailLines = wrapBannerText(detail, textWidth, detailFontSize, 2);
+    const nameY = imageData ? 366 : 370;
+    const nameLineHeight = imageData ? 25 : 30;
+    const detailY = nameY + nameLineHeight * nameLines.length + 12;
+    const detailLineHeight = imageData ? 17 : 19;
+    const noteY = detailY + detailLineHeight * detailLines.length + 14;
+    const footerFontSize = imageData ? 12 : 13;
+    const footerText = fitBannerText(footer, textWidth, footerFontSize);
+    const noteText = fitBannerText(note, textWidth, imageData ? 12 : 13);
     return `${frame}
+${portrait}
+${emblem}
 <text x="${x + 58}" y="314" fill="${escapeXml(accent)}" font-family="Arial,Segoe UI,sans-serif" font-size="15px" font-weight="800" letter-spacing="2">${escapeXml(kicker)}</text>
-<text x="${x + 58}" y="390" fill="#ffffff" font-family="Arial,Segoe UI,sans-serif" font-size="34px" font-weight="800">${escapeXml(name)}</text>
-<text x="${x + 58}" y="433" fill="#e1e8f3" font-family="Arial,Segoe UI,sans-serif" font-size="17px" font-weight="700">${escapeXml(detail)}</text>
-<text x="${x + 58}" y="463" fill="#c0cbdd" font-family="Arial,Segoe UI,sans-serif" font-size="15px">${escapeXml(note)}</text>
-<text x="${x + 58}" y="512" fill="#ffffff" font-family="Arial,Segoe UI,sans-serif" font-size="15px" font-weight="700">${escapeXml(footer)}</text>`;
+${renderTextLines(nameLines, textX, nameY, nameLineHeight, nameFontSize, "#ffffff", "800")}
+${renderTextLines(detailLines, textX, detailY, detailLineHeight, detailFontSize, "#e1e8f3", "700")}
+<text x="${textX}" y="${noteY}" fill="#c0cbdd" font-family="Arial,Segoe UI,sans-serif" font-size="${imageData ? 12 : 13}px">${escapeXml(noteText)}</text>
+<text x="${textX}" y="510" fill="#ffffff" font-family="Arial,Segoe UI,sans-serif" font-size="${footerFontSize}px" font-weight="700">${escapeXml(footerText)}</text>`;
 }
 
-async function renderHighlightsBanner(cosmetics) {
+async function renderHighlightsBanner(cosmetics, specializedHighlight, localHighlight) {
+    const specialized = specializedHighlight || {
+        type: "bundle",
+        name: "Pacote Congelado Azul-claro",
+        rarity: economy.ITEM_RARITY.EPIC,
+        detail: "Fundo Grafite + outline, círculo e efeito Congelado",
+        duplicateReward: economy.SIGNAL_SEARCH_BUNDLES.congelado_azul.duplicateReward
+    };
+    const local = localHighlight || {
+        name: "Sem destaque configurado",
+        rarity: "",
+        detail: "A Busca Local ainda não tem um prêmio em destaque",
+        duplicateReward: "Configure com configbuscasinais destaque"
+    };
+    const specializedImage = specialized.type === "character"
+        ? await getCharacterImageDataUri(specialized.id)
+        : null;
+    const localImage = local.type === "character"
+        ? await getCharacterImageDataUri(local.characterId)
+        : null;
     const content = bannerFrame(
         "DESTAQUES DE AGORA",
         "Prêmios em destaque",
-        "Destaques épicos da Busca Recruta e da Busca Especializada",
+        "Um destaque da Busca Especializada e um da Busca Local",
         cosmetics
     );
     const cards = [
         featuredCard({
             x: 64,
-            name: "Resetar todos",
-            kicker: "RECRUTA · ÉPICO",
-            detail: "Reset da Loja do Bot em todos os itens",
-            note: "Destaque da Busca Recruta",
-            footer: "Prêmio disponível na Busca Recruta",
-            accent: "#d6b3ff"
+            name: specialized.name,
+            kicker: `ESPECIALIZADA · ${formatRarity(specialized.rarity)}`,
+            detail: specialized.detail,
+            note: "Destaque da Busca Especializada",
+            footer: formatHighlightDuplicateReward(specialized.duplicateReward, "Prêmio da Busca Especializada"),
+            accent: "#d6b3ff",
+            icon: specialized.type === "bundle" ? "❄" : "✦",
+            imageData: specializedImage
         }),
         featuredCard({
             x: 576,
-            name: "Pacote Congelado Azul",
-            kicker: "ESPECIALIZADA · ÉPICO",
-            detail: "Fundo Grafite + decorações azul-claro",
-            note: "Outline, círculo e efeito Congelado",
-            footer: "Duplicata: 250,00 SatCoins · não comprável",
+            name: local.name,
+            kicker: `LOCAL · ${formatRarity(local.rarity)}`,
+            detail: local.detail,
+            note: "Destaque da Busca Local",
+            footer: formatHighlightDuplicateReward(local.duplicateReward, "Prêmio definido pelos administradores"),
             accent: "#91dcff",
-            frozen: true
+            frozen: true,
+            icon: "✦",
+            imageData: localImage
         })
     ].join("");
-    const commands = `    <text x="64" y="625" fill="#e1d7f0" font-family="Arial,Segoe UI,sans-serif" font-size="18px" font-weight="700">Recruta: ${escapeXml(formatBannerMoney(economy.SIGNAL_SEARCH_LEVELS.recruta.price))} por tentativa</text>
-    <text x="64" y="655" fill="#e1d7f0" font-family="Arial,Segoe UI,sans-serif" font-size="18px" font-weight="700">Especializada: ${escapeXml(formatBannerMoney(economy.SIGNAL_SEARCH_LEVELS.especializada.price))} por tentativa · ambas com busca x10</text>`;
+    const commands = `    <text x="64" y="625" fill="#e1d7f0" font-family="Arial,Segoe UI,sans-serif" font-size="18px" font-weight="700">Especializada: use 🎟️ Monocromos ou SatCoins</text>
+    <text x="64" y="655" fill="#e1d7f0" font-family="Arial,Segoe UI,sans-serif" font-size="18px" font-weight="700">Local: configure com os administradores · Busca x10 disponível</text>`;
     return finishBanner(`${content}${cards}${commands}`, "Use o comando de Busca de Sinais para consultar prêmios e fazer suas buscas.", cosmetics);
 }
 
-function rewardCard(reward, index, quantity) {
+function rewardCard(reward, index, quantity, characterImage) {
     const isSingle = quantity === 1;
     const columns = isSingle ? 1 : 5;
     const cardWidth = isSingle ? 1030 : 202;
@@ -150,7 +293,11 @@ function rewardCard(reward, index, quantity) {
             : `${reward.duplicateBundle ? "Pacote repetido" : reward.converted ? "Convertido" : "+"} ${formatBannerMoney(reward.amount)}`
         : reward.type === "reset"
             ? isSingle ? "Reset aplicado à sua conta" : "Reset aplicado"
-            : reward.type === "bundle"
+            : reward.type === "character"
+                ? reward.ascensionGranted
+                    ? isSingle ? "Personagem repetido · +1 ponto de Ascensão" : "Duplicado · +1 Ascensão"
+                    : isSingle ? "Personagem RPG adicionado ao grupo" : "Personagem RPG"
+                : reward.type === "bundle"
                 ? isSingle ? reward.contentsLabel : "Pacote adicionado"
             : reward.converted
                 ? isSingle ? `Cosmético repetido · ${formatBannerMoney(reward.amount)}` : `Convertido · ${formatBannerMoney(reward.amount)}`
@@ -162,7 +309,7 @@ function rewardCard(reward, index, quantity) {
                 ? `GARANTIA · ${RARITY_LABELS[reward.guarantee]}`
                 : isSingle ? "GARANTIA ÉPICA" : "GARANTIA"
         : "";
-    const icon = reward.type === "bundle" ? "❄" : reward.type === "reset" ? "↻" : reward.cosmeticType === "outline" ? "◫" : "▧";
+    const icon = reward.type === "character" ? "🧙" : reward.type === "bundle" ? "❄" : reward.type === "reset" ? "↻" : reward.cosmeticType === "outline" ? "◫" : "▧";
     const nameMaxY = isSingle ? y + 192 : y + 152;
     const detailY = isSingle ? y + 242 : y + 172;
     const textX = isSingle ? x + 350 : x + cardWidth / 2;
@@ -195,11 +342,15 @@ function rewardCard(reward, index, quantity) {
     const swatchFill = background?.rainbow
         ? "url(#cardRainbow)"
         : background?.stops?.[1] || "#0c1422";
-    const swatch = outline
+    const swatch = reward.type === "character"
+        ? renderCharacterImage(characterImage, swatchX, swatchY, swatchWidth, swatchHeight, `result-character-${index}`, isSingle ? 24 : 14, color)
+        : outline
         ? `<rect x="${swatchX}" y="${swatchY}" width="${swatchWidth}" height="${swatchHeight}" rx="${isSingle ? 24 : 14}" fill="#111827" stroke="${outlineStroke}" stroke-width="${rainbowOutline ? (isSingle ? 16 : 7) : (isSingle ? 8 : 4)}"/><rect x="${swatchX + (isSingle ? 16 : 7)}" y="${swatchY + (isSingle ? 16 : 7)}" width="${swatchWidth - (isSingle ? 32 : 14)}" height="${swatchHeight - (isSingle ? 32 : 14)}" rx="${isSingle ? 14 : 8}" fill="#111827" stroke="#ffffff22" stroke-width="2"/>`
         : `<rect x="${swatchX}" y="${swatchY}" width="${swatchWidth}" height="${swatchHeight}" rx="${isSingle ? 24 : 14}" fill="${background ? swatchFill : cardFill}" stroke="${background?.accent || color}" stroke-width="${isSingle ? 3 : 2}"/>`;
     const ornament = outline || background
         ? ""
+        : reward.type === "character"
+            ? ""
         : reward.type === "money"
             ? `<circle cx="${swatchX + swatchWidth / 2}" cy="${swatchY + swatchHeight / 2}" r="${isSingle ? 61 : 27}" fill="${color}" fill-opacity=".16" stroke="${color}" stroke-width="${isSingle ? 5 : 3}"/><text x="${swatchX + swatchWidth / 2}" y="${swatchY + swatchHeight / 2 + (isSingle ? 22 : 10)}" fill="${color}" font-family="Arial,Segoe UI,sans-serif" font-size="${isSingle ? 76 : 34}px" text-anchor="middle" font-weight="900">S</text>`
             : `<text x="${swatchX + swatchWidth / 2}" y="${swatchY + swatchHeight / 2 + (isSingle ? 20 : 13)}" fill="${color}" font-family="Arial,Segoe UI,sans-serif" font-size="${isSingle ? 94 : 38}px" text-anchor="middle" font-weight="800">${escapeXml(icon)}</text>`;
@@ -228,14 +379,26 @@ async function renderResultBanner(result, cosmetics) {
     const state = result.level === "local"
         ? result.state
         : result.state.levels[result.level];
-    const subtitle = `${level.label} · ${isBatch ? "10 sinais" : "1 sinal"} · Custo ${formatBannerMoney(result.price)}`;
+    const payment = result.monochromesUsed
+        ? `🎟️ x${result.monochromesUsed} · 💸 ${formatBannerMoney(result.price)}`
+        : `Custo ${formatBannerMoney(result.price)}`;
+    const subtitle = `${level.label} · ${isBatch ? "10 sinais" : "1 sinal"} · ${payment}`;
+    const characterIds = [...new Set(result.rewards
+        .filter(reward => reward.type === "character")
+        .map(reward => reward.characterId))];
+    const characterImages = new Map(await Promise.all(characterIds.map(async id => [
+        id,
+        await getCharacterImageDataUri(id)
+    ])));
     let content = bannerFrame(
         isBatch ? "RESULTADO DA BUSCA X10" : "RESULTADO DA BUSCA",
         `${level.label}${isBatch ? " x10" : ""}`,
         subtitle,
         cosmetics
     );
-    content += result.rewards.map((reward, index) => rewardCard(reward, index, result.quantity)).join("");
+    content += result.rewards.map((reward, index) =>
+        rewardCard(reward, index, result.quantity, characterImages.get(reward.characterId))
+    ).join("");
     const guarantees = result.level === "local"
         ? Object.entries(state.pullsUntilGuarantee || {})
             .filter(([, pulls]) => pulls !== null)
