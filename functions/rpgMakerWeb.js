@@ -18,6 +18,7 @@ function renderPage(platform) {
         <div class="grid"><label>HP inicial<input name="hp" type="number" min="1" step="1" required></label><label>Mana inicial<input name="mana" type="number" min="0" step="1" required></label></div>
         <div class="grid"><label>Stamina inicial<input name="stamina" type="number" min="0" step="1" required></label><label>Agilidade inicial<input name="agilidade" type="number" min="0" step="1" required></label></div>
         <div class="grid"><label>Fraquezas<select name="fraquezas" multiple required></select></label><label>Afinidades (opcional)<select name="afinidades" multiple></select></label></div>
+        <label>Efeitos de presença<select name="efeitosPresenca" multiple></select><span class="hint">Afetam os adversários no fim da rodada enquanto este personagem estiver vivo; o mesmo efeito não acumula. Use Ctrl/Cmd para selecionar.</span></label>
         <label class="check"><input name="clonador" type="checkbox"> Pode clonar golpes (ganha Clone Travado, que não pode ser esquecido)</label>
         <div class="grid"><label class="check"><input name="respawn" type="checkbox"> Respawn habilitado</label><label>Nível mínimo para respawn<input name="respawnNivel" type="number" min="1" step="1"></label></div>
         <label>Nome do respawn no catálogo<input name="respawnNome" maxlength="40" value="Respawn"><span class="hint">Será exibido entre os golpes no nível configurado.</span></label>
@@ -259,6 +260,7 @@ function fillCharacterForm(form,item){
   form.elements.agilidade.value=item.agilidade;
   setSelected(form.elements.fraquezas,item.fraquezas);
   setSelected(form.elements.afinidades,item.afinidades||[]);
+  setSelected(form.elements.efeitosPresenca,item.efeitosPresenca||[]);
   form.elements.clonador.checked=item.podeClonarGolpes;
   form.elements.respawn.checked=item.respawnLevel!==null;
   form.elements.respawnNivel.value=item.respawnLevel===null?"":item.respawnLevel;
@@ -285,6 +287,7 @@ async function load(){
   document.querySelectorAll('select[name="tipo"]').forEach(select=>setOptions(select,catalog.fraquezas,"Sem tipo"));
   document.querySelectorAll('select[name="afinidadeId"]').forEach(select=>setOptions(select,catalog.fraquezas,"Sem tipo"));
   document.querySelectorAll('select[name="efeitos"]').forEach(select=>setOptions(select,catalog.efeitos));
+  document.querySelectorAll('select[name="efeitosPresenca"]').forEach(select=>setOptions(select,catalog.efeitos));
   document.querySelectorAll('select[name="fraquezas"],select[name="afinidades"]').forEach(select=>setOptions(select,catalog.fraquezas));
   document.querySelectorAll('select[name="golpes"]').forEach(select=>setOptions(select,catalog.golpes));
   document.querySelectorAll('select[name="personagemSecundario"]').forEach(select=>setOptions(select,catalog.personagens,"Nenhum"));
@@ -319,6 +322,7 @@ async function load(){
     "Base "+item.base+" · "+rpgSexLabel(item.sexo)+" · "+rpgRarityLabel(item.raridade)+" · HP "+item.hp+" · Mana "+item.mana+" · Stamina "+item.stamina+" · Agilidade "+item.agilidade+
     " · Fraquezas "+item.fraquezas.map(weaknessName).join(", ")+
     " · Afinidades "+((item.afinidades||[]).map(weaknessName).join(", ")||"nenhuma")+
+    " · Efeitos de presença "+((item.efeitosPresenca||[]).map(effectName).join(", ")||"nenhum")+
     " · "+(item.podeClonarGolpes?"clonador":"não clonador")+" · Respawn "+(item.respawnLevel===null?"desabilitado":(item.respawnName||"Respawn")+" nível "+item.respawnLevel)+
     " · Limite "+(item.limiteGolpesAprendidos===null?"ilimitado":item.limiteGolpesAprendidos),
     item=>{
@@ -370,6 +374,7 @@ function characterPayload(form){
     respawnName:form.elements.respawnNome.value.trim()||"Respawn",
     stamina:Number(form.elements.stamina.value),agilidade:Number(form.elements.agilidade.value),
     fraquezas:selectedValues(form.elements.fraquezas),afinidades:selectedValues(form.elements.afinidades),
+    efeitosPresenca:selectedValues(form.elements.efeitosPresenca),
     podeClonarGolpes:form.elements.clonador.checked,golpesPermanentes:selectedValues(form.elements.golpes),
     limiteGolpesAprendidos:form.elements.ilimitado.checked?null:Number(form.elements.limite.value)
   };

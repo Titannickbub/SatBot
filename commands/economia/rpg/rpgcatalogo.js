@@ -72,7 +72,7 @@ async function sendCharacters(message, baseName, page = 1) {
     slice.forEach(ch => {
         text += `• ${ch.id} – ${ch.nome}\n`;
     });
-    text += `\nPara ver o card de um personagem use ${prefix}catalogo personagem <id>.\n`;
+    text += `\nPara ver o card de um personagem use ${prefix}personagem <id ou nome>.\n`;
     if (page < totalPages) {
         text += `Próxima página: ${prefix}catalogo base ${baseName} ${page + 1}`;
     }
@@ -85,9 +85,9 @@ async function sendCharacters(message, baseName, page = 1) {
  * Sintaxe de texto (WhatsApp e plataformas sem UI rica):
  *   !catalogo                          → lista as bases disponíveis
  *   !catalogo base <nome|número> [pág] → lista personagens da base, paginado
- *   !catalogo personagem <id>          → exibe o card do personagem pelo ID
  *   !catalogo help                     → exibe ajuda do comando
  *   !catalogo escolher <id>            → escolhe personagem inicial
+ *   !personagem <id ou nome>           → exibe o card de um personagem do catálogo
  *
  * Em Discord e Telegram os botões continuam funcionando normalmente via handleInteraction.
  */
@@ -99,12 +99,12 @@ module.exports = {
 📌 Como navegar:
 • {prefix}catalogo — lista as bases.
 • {prefix}catalogo base <número ou nome> [página] — lista os personagens de uma base.
-• {prefix}catalogo personagem <id> — abre o card e mostra o ID, atributos e raridade.
+• {prefix}personagem <id ou nome> — abre o card de qualquer personagem do catálogo.
 • Escolha no card um personagem comum como inicial. No WhatsApp, use {prefix}catalogo escolher <id>.
 • {prefix}catalogo help — mostra a sintaxe e exemplos.
 
 A escolha inicial pode ser feita uma única vez por grupo. Para ver apenas os personagens que já possui, use {prefix}meus_personagens.`,
-    usage: "{prefix}catalogo [help | base <número ou nome> [página] | personagem <id> | escolher <id>]",
+    usage: "{prefix}catalogo [help | base <número ou nome> [página] | escolher <id>]",
     async execute(message) {
         // Em plataformas com interface rica (Discord, Telegram) delegamos ao fluxo original que gera embeds e botões.
         if (message.platform !== "whatsapp") {
@@ -131,12 +131,12 @@ A escolha inicial pode ser feita uma única vez por grupo. Para ver apenas os pe
                 `• ${prefix}catalogo — lista todas as bases disponíveis.\n` +
                 `• ${prefix}catalogo base <número> [página] — lista personagens da base pelo número.\n` +
                 `• ${prefix}catalogo base <nome> [página] — lista personagens da base pelo nome.\n` +
-                `• ${prefix}catalogo personagem <id> — mostra o card do personagem com aquele ID.\n` +
+                `• ${prefix}personagem <id ou nome> — mostra o card de qualquer personagem do catálogo.\n` +
                 `• ${prefix}catalogo escolher <id> — escolhe um personagem comum como inicial.\n` +
                 `\nExemplos:\n` +
                 `  ${prefix}catalogo base rezero\n` +
                 `  ${prefix}catalogo base 1 2\n` +
-                `  ${prefix}catalogo personagem 0`;
+                `  ${prefix}personagem 0`;
             await message.reply({ text: help });
             return;
         }
@@ -206,19 +206,10 @@ A escolha inicial pode ser feita uma única vez por grupo. Para ver apenas os pe
             }
         }
 
-        // !catalogo personagem <id>
+        // Direciona o formato antigo ao comando separado.
         if (subcmd === "personagem" || subcmd === "ver" || subcmd === "abrir") {
-            const idArg = args[1];
-            if (!idArg) {
-                await message.reply(makeRpgErrorPayload(
-                    message,
-                    new Error(`Informe o ID do personagem. Exemplo: ${prefix}catalogo personagem 0`),
-                    "catalog"
-                ));
-                return;
-            }
-            // Delega ao fluxo original passando ["ver", idArg] para exibir o card
-            return rpgCommands.execute(message, "catalog", ["ver", idArg]);
+            await message.reply({ text: `Esse formato foi substituído. Use ${prefix}personagem <id ou nome>.` });
+            return;
         }
 
         // !catalogo escolher <id>

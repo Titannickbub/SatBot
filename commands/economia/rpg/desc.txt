@@ -5,13 +5,13 @@ O RPG funciona em grupos e servidores com o modo ativado. Cada jogador tem um pr
 🎁 1. Escolha seu personagem inicial
 • Use {prefix}catalogo para ver as bases disponíveis.
 • Abra uma base com {prefix}catalogo base <número ou nome> [página].
-• Abra um personagem pelo ID com {prefix}catalogo personagem <id>.
+• Consulte qualquer personagem do catálogo com {prefix}personagem <id ou nome>.
 • Escolha um personagem de raridade comum no card. No WhatsApp, use {prefix}catalogo escolher <id>.
 • A escolha inicial é gratuita e só pode ser feita uma vez em cada grupo.
 
 🧙 2. Veja seus personagens e o catálogo
 • {prefix}meus_personagens lista os personagens que você possui.
-• {prefix}rpgver <id ou nome> abre o card de um personagem.
+• {prefix}rpgver <id ou nome> abre o card atualizado de um personagem que você possui.
 • A raridade e a disponibilidade para escolha inicial aparecem no card.
 • Atualmente, o RPG ainda não oferece um comando de jogador para desbloquear personagens adicionais. As batalhas concedem XP e pontos de Ascensão, não personagens.
 
@@ -48,7 +48,8 @@ O RPG funciona em grupos e servidores com o modo ativado. Cada jogador tem um pr
 {prefix}rpg — perfil, nível, XP, personagem inicial e progresso.
 {prefix}catalogo — bases, personagens e escolha inicial.
 {prefix}meus_personagens — seus personagens.
-{prefix}rpgver <id ou nome> — card e detalhes do personagem.
+{prefix}personagem <id ou nome> — card de qualquer personagem do catálogo.
+{prefix}rpgver <id ou nome> — card atualizado de um personagem possuído.
 {prefix}equipe [id1] [id2] [id3] — consultar ou organizar a equipe.
 {prefix}desafiar <menção> — desafiar alguém.
 {prefix}aceitar_desafio — aceitar um convite pendente.

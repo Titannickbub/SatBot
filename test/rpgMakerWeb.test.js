@@ -13,6 +13,8 @@ test("RPG Maker page has create, edit, and list actions for every main section",
     assert.match(html, /data-window-tab="characters"/);
     assert.match(html, /name="afinidadeId"/);
     assert.match(html, /name="danoPassivoPorRodada"/);
+    assert.match(html, /name="efeitosPresenca"/);
+    assert.match(html, /Efeitos de presença/);
     assert.match(html, /Tipo de afinidade/);
     assert.match(html, /Dano passivo por rodada/);
     assert.match(html, /effectPayload/);

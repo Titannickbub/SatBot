@@ -71,6 +71,10 @@ function getTeamSnapshot(profile, catalog, characterIds = profile.teamCharacterI
             agility: stats.agilidade,
             weaknesses: [...definition.fraquezas],
             affinities: [...(definition.afinidades || [])],
+            presenceEffects: (definition.efeitosPresenca || [])
+                .map(effectId => catalog.efeitos.find(effect => effect.id === effectId))
+                .filter(Boolean)
+                .map(effect => clone(effect)),
             respawnLevel: definition.respawnLevel ?? null,
             effects: [],
             moves
@@ -350,15 +354,27 @@ function createBattleStore({
         timers.set(timerId, timer);
     }
 
+    function pruneBattleHistory() {
+        data.battles = data.battles.filter(entry =>
+            entry?.status !== "completed" || !entry.rewardsApplied
+        );
+    }
+
+    function pruneExpiredChallenges() {
+        const expiredIds = new Set();
+        data.challenges = data.challenges.filter(challenge => {
+            if (Date.parse(challenge.expiresAt) <= now()) {
+                expiredIds.add(challenge.id);
+                return false;
+            }
+            return true;
+        });
+        for (const challengeId of expiredIds) clearChallengeTimer(challengeId);
+    }
+
     function rememberBattle(battle) {
         data.battles.push(battle);
-        const completed = data.battles
-            .filter(entry => entry.status === "completed" && entry.rewardsApplied)
-            .sort((left, right) => Date.parse(right.endedAt) - Date.parse(left.endedAt));
-        const keep = new Set(completed.slice(0, 100).map(entry => entry.id));
-        data.battles = data.battles.filter(entry =>
-            entry.status === "active" || !entry.rewardsApplied || keep.has(entry.id)
-        );
+        pruneBattleHistory();
     }
 
     function makeRewardMessage(battle, player) {
@@ -438,18 +454,47 @@ function createBattleStore({
         return { applied: true };
     }
 
+    function calculateEffectDamage(target, effect) {
+        if (effect.afinidadeId !== null && target.affinities.includes(effect.afinidadeId)) return 0;
+        let damage = effect.danoPassivoPorRodada;
+        if (effect.afinidadeId !== null && target.weaknesses.includes(effect.afinidadeId)) {
+            damage *= 2;
+        }
+        return Math.min(target.hp, damage);
+    }
+
+    function tickPresenceEffects(battle) {
+        const events = [];
+        for (let side = 0; side < battle.players.length; side += 1) {
+            const sources = new Map();
+            for (const fighter of battle.players[side].team) {
+                if (fighter.hp <= 0) continue;
+                for (const effect of fighter.presenceEffects || []) {
+                    if (!sources.has(effect.id)) sources.set(effect.id, { effect, fighter });
+                }
+            }
+            for (const { effect, fighter: source } of sources.values()) {
+                for (const target of battle.players[1 - side].team) {
+                    if (target.hp <= 0) continue;
+                    const damage = calculateEffectDamage(target, effect);
+                    if (damage <= 0) continue;
+                    target.hp -= damage;
+                    events.push(
+                        `${target.name} sofre ${damage} de dano de ${effect.nome} pela presença de ${source.name} (HP ${target.hp}/${target.maxHp}).`
+                    );
+                }
+            }
+        }
+        return events;
+    }
+
     function tickEffects(battle) {
         const events = [];
         for (const player of battle.players) {
             for (const fighter of player.team) {
                 if (fighter.hp <= 0) continue;
                 for (const effect of fighter.effects) {
-                    let damage = effect.danoPassivoPorRodada;
-                    if (effect.afinidadeId !== null &&
-                        fighter.weaknesses.includes(effect.afinidadeId)) {
-                        damage *= 2;
-                    }
-                    damage = Math.min(fighter.hp, damage);
+                    const damage = calculateEffectDamage(fighter, effect);
                     fighter.hp -= damage;
                     events.push(
                         damage > 0
@@ -459,6 +504,7 @@ function createBattleStore({
                 }
             }
         }
+        events.push(...tickPresenceEffects(battle));
         return events;
     }
 
@@ -498,6 +544,8 @@ function createBattleStore({
         battle.satcoinRewards = [null, null];
         save();
         await awardBattleXp(battle);
+        pruneBattleHistory();
+        save();
     }
 
     async function init(
@@ -542,6 +590,7 @@ function createBattleStore({
             }
             scheduleChallengeTimeout(challenge);
         }
+        pruneExpiredChallenges();
         for (const battle of data.battles) {
             if (battle.status === "active") {
                 if (!Array.isArray(battle.nextCharacterIndexes)) {
@@ -566,6 +615,7 @@ function createBattleStore({
                 await awardBattleXp(battle);
             }
         }
+        pruneBattleHistory();
         if (migratedTurns || migratedChallenges ||
             originalChallengeCount !== data.challenges.length ||
             originalBattleCount !== data.battles.length) save();
@@ -1071,6 +1121,8 @@ function createBattleStore({
                 await awardBattleXp(battle);
             }
         }
+        pruneBattleHistory();
+        save();
     }
 
     function stop() {

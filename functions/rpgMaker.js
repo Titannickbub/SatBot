@@ -211,6 +211,11 @@ function validateCatalog(catalog) {
             (!Array.isArray(character.afinidades) || character.afinidades.some(id => !weaknessIds.has(id)))) {
             throw new Error(`O personagem ${character.id} referencia afinidades inválidas.`);
         }
+        if (character.efeitosPresenca !== undefined &&
+            (!Array.isArray(character.efeitosPresenca) ||
+                character.efeitosPresenca.some(id => !effectIds.has(id)))) {
+            throw new Error(`O personagem ${character.id} referencia efeitos de presença inválidos.`);
+        }
         validateCharacterImageReference(character.media, character.id);
         const cloneEnabled = character.podeClonarGolpes === true;
         if (cloneEnabled) {
@@ -484,6 +489,10 @@ function writeCharacterImageFile(file, buffer) {
 }
 
 function buildCharacter(catalog, id, input, media) {
+    const presenceEffects = input.efeitosPresenca ?? [];
+    if (!Array.isArray(presenceEffects)) {
+        throw new Error("Os efeitos de presença do personagem precisam ser uma lista.");
+    }
     const character = {
         id,
         nome: String(input.nome || "").trim(),
@@ -495,6 +504,7 @@ function buildCharacter(catalog, id, input, media) {
         mana: Number(input.mana),
         stamina: Number(input.stamina),
         fraquezas: [...new Set((input.fraquezas || []).map(Number))],
+        efeitosPresenca: [...new Set(presenceEffects.map(Number))],
         agilidade: Number(input.agilidade),
         podeClonarGolpes: input.podeClonarGolpes === true,
         respawnLevel: input.respawnLevel === null || input.respawnLevel === undefined

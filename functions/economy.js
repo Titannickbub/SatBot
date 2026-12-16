@@ -673,6 +673,8 @@ function getAccount(message) {
             robberyDate: null,
             robberyCount: 0,
             robbedUserIds: [],
+            robberyReceivedDate: null,
+            robbedByUserIds: [],
             vaultDepositDate: null,
             vaultWithdrawDate: null,
             vaultLastOperationAt: null,
@@ -741,6 +743,12 @@ function getAccount(message) {
         store.accounts[accountKey].robberyDate = null;
         store.accounts[accountKey].robberyCount = 0;
         store.accounts[accountKey].robbedUserIds = [];
+        saveScope(scope, store);
+    }
+
+    if (!Object.prototype.hasOwnProperty.call(store.accounts[accountKey], "robberyReceivedDate")) {
+        store.accounts[accountKey].robberyReceivedDate = null;
+        store.accounts[accountKey].robbedByUserIds = [];
         saveScope(scope, store);
     }
 
@@ -1279,6 +1287,56 @@ function listAccounts(message) {
                 "pt-BR"
             )
         );
+}
+
+function getRobberyHistory(message, direction) {
+    if (direction !== "outgoing" && direction !== "incoming") {
+        throw new Error("Tipo de histórico de roubo inválido.");
+    }
+
+    const { account, scope } = getAccount(message);
+    const store = loadScope(scope);
+    const today = getLocalDate();
+    let userIds;
+    let changed = false;
+
+    if (direction === "outgoing") {
+        if (account.robberyDate !== today) {
+            if (!Array.isArray(account.robbedUserIds) || account.robbedUserIds.length) {
+                account.robbedUserIds = [];
+                changed = true;
+            }
+            userIds = [];
+        } else if (Array.isArray(account.robbedUserIds)) {
+            userIds = account.robbedUserIds;
+        } else {
+            account.robbedUserIds = [];
+            userIds = account.robbedUserIds;
+            changed = true;
+        }
+    } else {
+        if (account.robberyReceivedDate !== today) {
+            account.robberyReceivedDate = today;
+            account.robbedByUserIds = [];
+            changed = true;
+        } else if (Array.isArray(account.robbedByUserIds)) {
+            userIds = account.robbedByUserIds;
+        } else {
+            account.robbedByUserIds = [];
+            userIds = account.robbedByUserIds;
+            changed = true;
+        }
+        userIds = account.robbedByUserIds;
+    }
+
+    if (changed) saveScope(scope, store);
+    return userIds
+        .map(userId => ({ userId, account: store.accounts[String(userId)] }))
+        .filter(entry => entry.account && typeof entry.account === "object")
+        .map(({ userId, account: other }) => ({
+            userId: String(other.userId || userId),
+            name: other.displayName || other.username || String(other.userId || userId)
+        }));
 }
 
 function refreshNames(message) {
@@ -2071,6 +2129,15 @@ function rob(message, victimId) {
     if (!victim || typeof victim !== "object") {
         result.outcome = "victim_not_found";
         return result;
+    }
+
+    if (victim.robberyReceivedDate !== today) {
+        victim.robberyReceivedDate = today;
+        victim.robbedByUserIds = [];
+    }
+    if (!Array.isArray(victim.robbedByUserIds)) victim.robbedByUserIds = [];
+    if (!victim.robbedByUserIds.includes(String(thief.userId))) {
+        victim.robbedByUserIds.push(String(thief.userId));
     }
 
     thief.robberyCount += 1;
@@ -3877,6 +3944,7 @@ module.exports = {
     depositToVault,
     withdrawFromVault,
     getAccountByUser,
+    getRobberyHistory,
     getProfileCosmetics,
     setProfileBackground,
     setProfileOutline,

@@ -57,7 +57,17 @@ test("signal search page shows both highlights and RPG characters without Recrui
     assert.equal(html.match(/Destaque da Busca Especializada/g)?.length, 1);
     assert.equal(html.match(/Destaque da Busca Local/g)?.length, 1);
     assert.match(html, new RegExp(`local-character-${character.id}`));
-    assert.match(html, new RegExp(`/api/rpg/characters/${character.id}/image`));
+    const imageUrl = `/api/rpg/characters/${character.id}/image?v=${encodeURIComponent(character.media[0].file)}`;
+    assert.ok(html.includes(imageUrl));
+    assert.match(html, /characterImage\.src=reward\.imageUrl/);
+    assert.match(html, /image\.src=reward\.imageUrl/);
+    assert.match(html, /id="signalCharacterBackData"/);
+    assert.match(html, /id="signalCharacterBackHp"/);
+    assert.match(html, /function flipCharacterCard\(\)/);
+    assert.match(html, /card\.classList\.toggle\("is-character-back",showBack\)/);
+    assert.match(html, /card\.dataset\.canFlip!=="true"/);
+    assert.ok(html.includes(`"hp":${character.hp}`));
+    assert.ok(html.includes(`"agility":${character.agilidade}`));
     assert.match(html, /1 ponto de Ascensão/);
     assert.doesNotMatch(html, /Permitir Busca Especializada|specializedSignalEnabled/);
     const adminHtml = webServer.renderEconomyAdmin({

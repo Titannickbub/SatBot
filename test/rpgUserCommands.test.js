@@ -6,6 +6,7 @@ const sharp = require("sharp");
 const test = require("node:test");
 const rpgCommands = require("../functions/rpgUserCommands");
 const catalogStore = require("../functions/rpgMaker");
+const rpgPlayer = require("../functions/rpgPlayer");
 const xp = require("../functions/xp");
 
 const catalog = {
@@ -104,6 +105,8 @@ test("character card renders game stats and portrait into a PNG banner", async (
     const { data, info } = await sharp(card).raw().toBuffer({ resolveWithObject: true });
     const pixelAt = (x, y) => [...data.subarray((y * info.width + x) * info.channels,
         (y * info.width + x) * info.channels + 3)];
+    const background = pixelAt(10, 10);
+    assert.ok(background[0] > background[1] && background[2] > background[1]);
     const statBars = [
         pixelAt(570, 283),
         pixelAt(864, 283),
@@ -111,6 +114,41 @@ test("character card renders game stats and portrait into a PNG banner", async (
         pixelAt(864, 385)
     ];
     assert.equal(new Set(statBars.map(pixel => pixel.join(","))).size, 4);
+});
+
+test("owned character cards show level growth as a separate stat bar segment", async () => {
+    const portrait = await sharp({
+        create: {
+            width: 80,
+            height: 120,
+            channels: 3,
+            background: "#d8efff"
+        }
+    }).jpeg().toBuffer();
+    const character = {
+        ...catalog.personagens[0],
+        hp: 100,
+        mana: 80,
+        stamina: 75,
+        agilidade: 0
+    };
+    const ownedCharacter = { characterId: character.id, level: 5 };
+    const stats = rpgPlayer.getCharacterStats(character, ownedCharacter);
+    const card = await rpgCommands._internals.renderCharacterCard(
+        character,
+        catalog,
+        portrait,
+        stats,
+        ownedCharacter
+    );
+    const { data, info } = await sharp(card).raw().toBuffer({ resolveWithObject: true });
+    const pixelAt = (x, y) => [...data.subarray((y * info.width + x) * info.channels,
+        (y * info.width + x) * info.channels + 3)];
+
+    assert.equal(stats.hp, 120);
+    assert.deepEqual(pixelAt(570, 283), [240, 113, 120]);
+    assert.deepEqual(pixelAt(760, 283), [59, 130, 246]);
+    assert.deepEqual(pixelAt(860, 385), [58, 42, 75]);
 });
 
 test("character cards return to their source base and offer initial choice when eligible", () => {
@@ -174,6 +212,7 @@ test("RPG user actions are registered as separate commands", () => {
         require("../commands/economia/rpg/rpg"),
         require("../commands/economia/rpg/rpgpersonagens"),
         require("../commands/economia/rpg/rpgcatalogo"),
+        require("../commands/economia/rpg/personagem"),
         require("../commands/economia/rpg/rpgver"),
         require("../commands/economia/rpg/ascensao"),
         require("../commands/economia/rpg/golpes")
@@ -183,6 +222,7 @@ test("RPG user actions are registered as separate commands", () => {
         "rpg",
         "meus_personagens",
         "catalogo",
+        "personagem",
         "rpgver",
         "ascensao",
         "golpes"
@@ -230,6 +270,8 @@ test("RPG command displays one profile and catalog help describes the selection 
     await rpgCommands._internals.executeAction(message, "catalog", ["help"]);
     assert.match(payload.text, /COMO USAR O CATÁLOGO RPG/);
     assert.match(payload.text, /\?catalogo base/);
+    assert.match(payload.text, /\?personagem/);
+    assert.match(payload.text, /consultar qualquer personagem do catálogo/);
 });
 
 test("owned character cards offer Ascensão and the command spends a point", async () => {
@@ -814,9 +856,17 @@ test("WhatsApp catalog lists bases first and pages characters only within a sele
         const secondBasePage = await rpgCommands._internals.executeAction(message, "catalog", ["2"]);
         const selectedBase = await rpgCommands._internals.executeAction(message, "catalog", ["base", "12"]);
         const secondCharacterPage = await rpgCommands._internals.executeAction(message, "catalog", ["base", "12", "2"]);
-        const characterCard = await rpgCommands._internals.executeAction(message, "catalog", [
-            "ver", "0", "base", "12", "pagina", "2"
+        await assert.rejects(
+            rpgCommands._internals.executeAction(message, "view", ["0"]),
+            /Você não possui Personagem 0/
+        );
+        const unownedError = await rpgCommands.execute(message, "view", ["0"]);
+        assert.match(unownedError.text, /Você não possui Personagem 0/);
+        assert.match(unownedError.text, /\?personagem 0/);
+        const oldCharacterCommand = await rpgCommands._internals.executeAction(message, "catalog", [
+            "personagem", "0"
         ]);
+        const characterCard = await rpgCommands._internals.executeAction(message, "catalog-character", ["0"]);
 
         assert.match(baseList.text, /\*📚 BASES DO CATÁLOGO RPG\*/);
         assert.match(baseList.text, /Sem personagens ainda\? Escolha um comum como inicial/);
@@ -828,12 +878,14 @@ test("WhatsApp catalog lists bases first and pages characters only within a sele
         assert.match(selectedBase.text, /\*🎴 REZERO\*/);
         assert.match(selectedBase.text, /🎴 \*#9 Personagem 9\* · ✨ Comum/);
         assert.match(selectedBase.text, /📄 Página: \?catalogo base 12 <n>/);
-        assert.match(selectedBase.text, /🎴 Card: \?catalogo personagem <id>/);
+        assert.match(selectedBase.text, /🎴 Card: \?personagem <id ou nome>/);
         assert.doesNotMatch(selectedBase.text, /HP \d|Mana \d|Stamina \d|Agilidade \d/);
         assert.doesNotMatch(selectedBase.text, /Personagem 10|BASE 0/);
         assert.match(secondCharacterPage.text, /\*📄 2\/2\*/);
         assert.match(secondCharacterPage.text, /Personagem 10/);
-        assert.match(characterCard.caption, /↩️ \*Voltar:\* `\?catalogo base 12 2`/);
+        assert.match(oldCharacterCommand.text, /use \?personagem/);
+        assert.match(oldCharacterCommand.text, /id ou nome/);
+        assert.match(characterCard.caption, /↩️ \*Voltar:\* `\?catalogo 1`/);
         assert.match(characterCard.caption, /\?catalogo escolher 0/);
     } finally {
         catalogStore.readCatalog = originalReadCatalog;

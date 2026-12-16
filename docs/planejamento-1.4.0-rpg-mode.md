@@ -206,12 +206,13 @@ Os nomes são rascunhos; a sintaxe final deve seguir o parser atual.
   uma base para então listar seus personagens.
 - `!catalogo base <número> [página]` — abre os personagens de uma base.
 - No Discord e Telegram, abrir um personagem mostra seu card com opção de
-  voltar à lista da base; no WhatsApp, use
-  `!catalogo ver <id> base <número> pagina <página>`.
+  voltar à lista da base; no WhatsApp, use `!personagem <id ou nome>` para
+  abrir um card do catálogo.
 - A opção de escolher o personagem inicial fica no card dos personagens comuns,
   dentro do catálogo; a orientação para escolher só aparece se o jogador ainda
   não possuir personagens.
-- `!rpgver <id ou nome>` — exibe o card de um personagem do catálogo.
+- `!personagem <id ou nome>` — exibe o card de qualquer personagem do catálogo.
+- `!rpgver <id ou nome>` — exibe o card atualizado de um personagem possuído.
 - No WhatsApp, omitir a página mostra a primeira; use
   `!catalogo escolher <id>` para escolher o personagem inicial.
 - `!rpg equipe` — selecionar até três personagens para a próxima batalha.

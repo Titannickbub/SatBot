@@ -157,6 +157,10 @@ test("editing definitions preserves IDs and rejects invalid references without c
 test("characters require a valid weakness and clonable characters require Clone Travado", () => {
     const catalog = rpgMaker.emptyCatalog();
     rpgMaker.createAttribute(catalog, "Fogo");
+    const presenceEffect = rpgMaker.createEffect(catalog, "Miasma", {
+        afinidadeId: null,
+        danoPassivoPorRodada: 3
+    });
     const cloneMove = rpgMaker.ensureCloneMove(catalog);
     const character = {
         id: 0,
@@ -179,8 +183,12 @@ test("characters require a valid weakness and clonable characters require Clone 
 
     assert.throws(() => rpgMaker.validateCatalog(catalog), /fraquezas inválidas/);
     character.fraquezas = [0];
+    character.efeitosPresenca = [presenceEffect.id];
     character.respawnName = "Retorno";
     assert.doesNotThrow(() => rpgMaker.validateCatalog(catalog));
+    character.efeitosPresenca = [99];
+    assert.throws(() => rpgMaker.validateCatalog(catalog), /efeitos de presença inválidos/);
+    character.efeitosPresenca = [presenceEffect.id];
     character.respawnName = " ".repeat(1);
     assert.throws(() => rpgMaker.validateCatalog(catalog), /Nome do respawn/);
     character.respawnName = "Respawn";

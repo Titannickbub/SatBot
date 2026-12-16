@@ -723,14 +723,18 @@ test("battle banner renders 3-character teams and proportional HP, mana, and sta
     const png = await banner.renderBattleBanner(battle, {
         turn: {
             actor: { side: 1, characterIndex: 0, fighter: battle.players[1].team[0] },
-            target: battle.players[0].team[0]
+            target: battle.players[0].team[0],
+            availableMoves: [
+                { id: 7, nome: "Corte de vento" },
+                { id: 8, nome: "Impacto solar" }
+            ]
         },
         catalog: { personagens: [] }
     });
     const meta = await sharp(png).metadata();
     assert.equal(meta.format, "png");
     assert.equal(meta.width, 860);
-    assert.equal(meta.height, 980);
+    assert.equal(meta.height, 760);
 
     const completedBattle = {
         ...battle,
@@ -761,6 +765,20 @@ test("battle banner renders 3-character teams and proportional HP, mana, and sta
     const victoryMeta = await sharp(victoryPayload.files[0].attachment).metadata();
     assert.equal(victoryMeta.width, banner.BANNER_WIDTH);
     assert.equal(victoryMeta.height, banner.VICTORY_BANNER_HEIGHT);
+});
+
+test("RPG battle, team, challenge, and victory banners use purple-themed backgrounds", async () => {
+    const images = await Promise.all([
+        banner.renderBattleBanner({ players: [] }),
+        banner.renderTeamBanner([]),
+        banner.renderChallengeBanner({}),
+        banner.renderVictoryBanner({ players: [] })
+    ]);
+
+    for (const image of images) {
+        const { data } = await sharp(image).raw().toBuffer({ resolveWithObject: true });
+        assert.ok(data[0] > data[1] && data[2] > data[1]);
+    }
 });
 
 test("team setup directs new players to the catalog and gives owned characters platform controls", () => {

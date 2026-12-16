@@ -476,10 +476,10 @@ restrito a SU em `commands/system/rpg_maker`.
   Escolher uma base abre a lista dos personagens dela; no Discord e Telegram,
   selecionar um personagem abre seu card, com retorno à lista da base.
 - `!catalogo base <número> [página]` abre os personagens da base escolhida.
-  No WhatsApp, use `!catalogo ver <id> base <número> pagina <página>` para
-  abrir um card e retornar à base. Personagens comuns elegíveis podem ser
-  escolhidos como inicial pelo card ou com `!catalogo escolher <id>`.
-- `!rpgver <id ou nome>` mostra o card e os dados de um personagem do catálogo.
+  Personagens comuns elegíveis podem ser escolhidos como inicial pelo card ou
+  com `!catalogo escolher <id>`.
+- `!personagem <id ou nome>` mostra o card de qualquer personagem do catálogo.
+- `!rpgver <id ou nome>` mostra o card atualizado de um personagem possuído.
 - As listas de bases e personagens são paginadas em todos os canais; no
   WhatsApp, omitir a página abre a primeira.
 - A escolha inicial é permanente e só pode ser feita uma vez por Conta

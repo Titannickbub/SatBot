@@ -194,6 +194,131 @@ function makeCatalog() {
     };
 }
 
+async function makePresenceBattle({
+    addSecondAura = false,
+    sourceRespawnLevel = 1,
+    opponentMoveDamage = 1
+} = {}) {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), "satbot-rpg-presence-"));
+    const accounts = makeAccounts();
+    const catalog = makeCatalog();
+    catalog.efeitos.push({
+        id: 1,
+        nome: "Miasma da Bruxa",
+        afinidadeId: null,
+        danoPassivoPorRodada: 3
+    });
+    catalog.personagens[0].efeitosPresenca = [1];
+    catalog.personagens[0].respawnLevel = sourceRespawnLevel;
+    if (addSecondAura) catalog.personagens[1].efeitosPresenca = [1];
+    catalog.golpes[1].dano = opponentMoveDamage;
+    const store = battleModule.createBattleStore({
+        filePath: path.join(directory, "batalhas.json"),
+        scheduleTimers: false
+    });
+
+    try {
+        await initializeStore(store, accounts);
+        await accounts.updateRpgProfile("central-a", current => {
+            current.characters.push({
+                characterId: 1,
+                level: 1,
+                learnedMoveIds: [1]
+            });
+            return current;
+        });
+        await store.setTeam("central-a", [0, 1], catalog, "discord:guild-1");
+        await store.setTeam("central-c", [2], catalog, "discord:guild-1");
+        const challenge = store.createChallenge({
+            message: makeMessage("user-a"),
+            centralId: "central-a",
+            centralName: "Alpha",
+            opponentCentralId: "central-c",
+            opponentPlatformId: "user-c",
+            opponentName: "Gamma",
+            catalog
+        });
+        const battle = await store.acceptChallenge({
+            challengeId: challenge.id,
+            message: makeMessage("user-c"),
+            centralId: "central-c",
+            centralName: "Gamma",
+            catalog
+        });
+        return { directory, store, battle };
+    } catch (error) {
+        store.stop();
+        await fs.rm(directory, { recursive: true, force: true });
+        throw error;
+    }
+}
+
+test("presence effects damage the opposing team once per round without stacking", async () => {
+    const { directory, store, battle } = await makePresenceBattle({
+        addSecondAura: true
+    });
+
+    try {
+        const firstTurn = store.getTurnState(battle);
+        assert.equal(firstTurn.actor.player.centralId, "central-a");
+        assert.equal(battle.players[0].team[0].presenceEffects[0].id, 1);
+        assert.equal(battle.players[0].team[1].presenceEffects[0].id, 1);
+
+        const firstAttack = await store.attack({
+            battleId: battle.id,
+            centralId: firstTurn.actor.player.centralId,
+            moveId: 1
+        });
+        const nextTurn = store.getTurnState(firstAttack.battle);
+        const roundEnd = await store.attack({
+            battleId: battle.id,
+            centralId: nextTurn.actor.player.centralId,
+            moveId: 1
+        });
+
+        assert.equal(roundEnd.battle.players[1].team[0].hp, 96);
+        assert.equal(
+            roundEnd.battle.players[0].team.reduce((total, fighter) => total + fighter.hp, 0),
+            199
+        );
+        assert.ok(roundEnd.events.some(event => /3 de dano de Miasma da Bruxa/.test(event)));
+    } finally {
+        store.stop();
+        await fs.rm(directory, { recursive: true, force: true });
+    }
+});
+
+test("presence effects stop when every source on the team is defeated", async () => {
+    const { directory, store, battle } = await makePresenceBattle({
+        sourceRespawnLevel: null,
+        opponentMoveDamage: 100
+    });
+
+    try {
+        const firstTurn = store.getTurnState(battle);
+        assert.equal(firstTurn.actor.player.centralId, "central-a");
+        const firstAttack = await store.attack({
+            battleId: battle.id,
+            centralId: firstTurn.actor.player.centralId,
+            moveId: 0
+        });
+        const nextTurn = store.getTurnState(firstAttack.battle);
+        const roundEnd = await store.attack({
+            battleId: battle.id,
+            centralId: nextTurn.actor.player.centralId,
+            moveId: 1,
+            targetIndex: 1
+        });
+
+        assert.equal(roundEnd.battle.players[0].team[0].hp, 0);
+        assert.ok(roundEnd.battle.players[0].team[1].hp > 0);
+        assert.ok(!roundEnd.events.some(event => /Miasma da Bruxa/.test(event)));
+    } finally {
+        store.stop();
+        await fs.rm(directory, { recursive: true, force: true });
+    }
+});
+
 test("battle start learns overdue permanent moves only for the two selected teams and respects their cap", async () => {
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), "satbot-rpg-late-moves-"));
     const accounts = makeAccounts();
@@ -540,6 +665,7 @@ test("teams keep their selected order, apply damage and effects, and award battl
             centralId: "central-b"
         });
         assert.equal(completed.status, "completed");
+        assert.equal(store.data.battles.length, 0);
         assert.equal(accounts.accounts.get("central-a").profile.xp, 10);
         assert.equal(accounts.accounts.get("central-b").profile.xp, 1);
         assert.ok(completed.satcoinRewards[0].amount >= 5000);
@@ -550,6 +676,57 @@ test("teams keep their selected order, apply damage and effects, and award battl
         await store.recoverRewards();
         assert.equal(accounts.accounts.get("central-a").profile.xp, 10);
         assert.equal(accounts.accounts.get("central-b").profile.xp, 1);
+    } finally {
+        store.stop();
+        await fs.rm(directory, { recursive: true, force: true });
+    }
+});
+
+test("initialization removes completed battles and expired challenges", async () => {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), "satbot-rpg-battle-prune-"));
+    const filePath = path.join(directory, "batalhas.json");
+    const accounts = makeAccounts();
+    const completed = Array.from({ length: 105 }, (_, index) => ({
+        id: `battle-${index}`,
+        status: "completed",
+        profileScopeId: "discord:guild-1",
+        endedAt: new Date(Date.now() - index * 1000).toISOString(),
+        rewardsApplied: true
+    }));
+    const active = {
+        id: "active-battle",
+        status: "active",
+        profileScopeId: "discord:guild-1",
+        platform: "discord",
+        scopeId: "discord:channel-1",
+        turnDeadlineAt: new Date(Date.now() + 60000).toISOString(),
+        nextCharacterIndexes: [-1, -1],
+        roundStartSide: 0,
+        roundOrder: [{ side: 0, characterIndex: 0 }],
+        roundOrderIndex: 0,
+        players: [
+            { centralId: "central-a", team: [{ characterId: 0, hp: 10 }] },
+            { centralId: "central-b", team: [{ characterId: 1, hp: 10 }] }
+        ]
+    };
+    await fs.writeFile(filePath, JSON.stringify({
+        challenges: [{
+            id: "expired-challenge",
+            profileScopeId: "discord:guild-1",
+            expiresAt: new Date(Date.now() - 1000).toISOString()
+        }],
+        battles: [...completed, active]
+    }), "utf8");
+    const store = battleModule.createBattleStore({ filePath, scheduleTimers: false });
+
+    try {
+        await initializeStore(store, accounts);
+        assert.equal(store.data.challenges.length, 0);
+        assert.equal(store.data.battles.filter(battle => battle.status === "completed").length, 0);
+        assert.ok(store.data.battles.some(battle => battle.id === "active-battle"));
+        const saved = JSON.parse(await fs.readFile(filePath, "utf8"));
+        assert.equal(saved.challenges.length, 0);
+        assert.equal(saved.battles.filter(battle => battle.status === "completed").length, 0);
     } finally {
         store.stop();
         await fs.rm(directory, { recursive: true, force: true });

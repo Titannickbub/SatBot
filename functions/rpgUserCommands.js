@@ -119,16 +119,30 @@ function getCharacterImagePath(character) {
     return imagePath;
 }
 
-function renderStatCard(label, value, key, left, top) {
+function renderStatCard(label, value, key, left, top, baseValue = null) {
     const bar = DECORATIVE_STAT_BARS[key];
-    return `<rect x="${left}" y="${top}" width="276" height="86" rx="16" fill="#0b1b2a" stroke="#41607a"/>
-<text x="${left + 22}" y="${top + 29}" fill="#94b7ce" font-family="Arial,Segoe UI,sans-serif" font-size="13px" font-weight="800" letter-spacing="1">${label}</text>
-<rect x="${left + 22}" y="${top + 43}" width="232" height="10" rx="5" fill="#233d52"/>
-<rect x="${left + 22}" y="${top + 43}" width="${bar.width}" height="10" rx="5" fill="${bar.color}"/>
-<text x="${left + 22}" y="${top + 78}" fill="#f2f8ff" font-family="Arial,Segoe UI,sans-serif" font-size="25px" font-weight="800">${escapeXml(value)}</text>`;
+    const hasGrowth = Number.isFinite(baseValue);
+    const currentValue = Math.max(0, Number(value) || 0);
+    const normalizedBase = Math.max(0, Number(baseValue) || 0);
+    const baseWidth = hasGrowth
+        ? currentValue > 0
+            ? Math.round(232 * Math.min(normalizedBase, currentValue) / currentValue)
+            : 0
+        : bar.width;
+    const growthWidth = hasGrowth && currentValue > normalizedBase
+        ? Math.max(0, 232 - baseWidth)
+        : 0;
+    const growthValue = hasGrowth ? Math.max(0, currentValue - normalizedBase) : 0;
+    return `<rect x="${left}" y="${top}" width="276" height="86" rx="16" fill="#21172c" stroke="#674b88"/>
+<text x="${left + 22}" y="${top + 29}" fill="#c6a9f5" font-family="Arial,Segoe UI,sans-serif" font-size="13px" font-weight="800" letter-spacing="1">${label}</text>
+<rect x="${left + 22}" y="${top + 43}" width="232" height="10" rx="5" fill="#3a2a4b"/>
+<rect x="${left + 22}" y="${top + 43}" width="${baseWidth}" height="10" rx="5" fill="${bar.color}"/>
+${growthWidth ? `<rect x="${left + 22 + baseWidth}" y="${top + 43}" width="${growthWidth}" height="10" fill="#3b82f6"/>` : ""}
+<text x="${left + 22}" y="${top + 78}" fill="#f2f8ff" font-family="Arial,Segoe UI,sans-serif" font-size="25px" font-weight="800">${escapeXml(value)}</text>
+${hasGrowth ? `<text x="${left + 254}" y="${top + 77}" fill="#a9c5d8" font-family="Arial,Segoe UI,sans-serif" font-size="12px" font-weight="700" text-anchor="end">BASE ${escapeXml(normalizedBase)} <tspan fill="#60a5fa">+${escapeXml(growthValue)}</tspan></text>` : ""}`;
 }
 
-async function renderCharacterCard(character, catalog, imageBuffer = null, stats = character) {
+async function renderCharacterCard(character, catalog, imageBuffer = null, stats = character, ownedCharacter = null) {
     const portraitSource = imageBuffer || await fs.promises.readFile(getCharacterImagePath(character));
     const rarityColor = RARITY_COLORS[character.raridade] || RARITY_COLORS.comum;
     const rarity = catalogStore.RARITY_LABELS[character.raridade] || character.raridade;
@@ -152,36 +166,43 @@ async function renderCharacterCard(character, catalog, imageBuffer = null, stats
     const extraMoves = additionalEntries > 0
         ? `<text x="550" y="615" fill="#93b9d2" font-family="Arial,Segoe UI,sans-serif" font-size="13px">+ ${additionalEntries} entrada(s)</text>`
         : "";
+    const levelLabel = ownedCharacter ? `NÍVEL ${ownedCharacter.level} · ` : "";
+    const identityLabel = `${levelLabel}BASE: ${fitText(character.base || "Sem base", 24)} · SEXO: ${catalogStore.SEX_LABELS[character.sexo] || character.sexo}`;
+    const cardFooter = ownedCharacter
+        ? `PERSONAGEM DO JOGADOR · NÍVEL ${ownedCharacter.level}`
+        : character.raridade === "comum"
+            ? "ELEGÍVEL COMO PERSONAGEM INICIAL"
+            : "PERSONAGEM DO CATÁLOGO GLOBAL";
     const svg = `<svg width="${CARD_WIDTH}" height="${CARD_HEIGHT}" viewBox="0 0 ${CARD_WIDTH} ${CARD_HEIGHT}" xmlns="http://www.w3.org/2000/svg">
 <defs>
-  <linearGradient id="card-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#132b42"/><stop offset=".58" stop-color="#0d1b2b"/><stop offset="1" stop-color="#17223a"/></linearGradient>
-  <linearGradient id="card-panel" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1b344c"/><stop offset="1" stop-color="#122235"/></linearGradient>
-  <radialGradient id="ice-glow"><stop offset="0" stop-color="#85d7ff" stop-opacity=".2"/><stop offset="1" stop-color="#85d7ff" stop-opacity="0"/></radialGradient>
+  <linearGradient id="card-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#674b88"/><stop offset=".58" stop-color="#17121f"/><stop offset="1" stop-color="#30243e"/></linearGradient>
+  <linearGradient id="card-panel" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#30243e"/><stop offset="1" stop-color="#17121f"/></linearGradient>
+  <radialGradient id="ice-glow"><stop offset="0" stop-color="#a855f7" stop-opacity=".22"/><stop offset="1" stop-color="#a855f7" stop-opacity="0"/></radialGradient>
 </defs>
 <rect width="${CARD_WIDTH}" height="${CARD_HEIGHT}" fill="url(#card-bg)"/>
 <circle cx="1110" cy="55" r="330" fill="url(#ice-glow)"/>
-<circle cx="35" cy="650" r="260" fill="#7651bd" opacity=".12"/>
-<rect x="22" y="22" width="1156" height="631" rx="32" fill="#07111d" opacity=".72"/>
-<rect x="34" y="34" width="1132" height="607" rx="28" fill="url(#card-panel)" stroke="#6ea6c7" stroke-opacity=".48" stroke-width="2"/>
-<rect x="482" y="66" width="2" height="535" fill="#a2d9f3" opacity=".25"/>
+<circle cx="35" cy="650" r="260" fill="#a855f7" opacity=".16"/>
+<rect x="22" y="22" width="1156" height="631" rx="32" fill="#100b17" opacity=".76"/>
+<rect x="34" y="34" width="1132" height="607" rx="28" fill="url(#card-panel)" stroke="#674b88" stroke-opacity=".7" stroke-width="2"/>
+<rect x="482" y="66" width="2" height="535" fill="#c6a9f5" opacity=".28"/>
 <text x="535" y="88" fill="${rarityColor}" font-family="Arial,Segoe UI,sans-serif" font-size="15px" font-weight="800" letter-spacing="2">NÍVEL DE RARIDADE: ${escapeXml(String(rarity).toUpperCase())}</text>
 <text x="535" y="153" fill="#f3f8ff" font-family="Arial,Segoe UI,sans-serif" font-size="45px" font-weight="800">${escapeXml(fitText(character.nome, 25))}</text>
-<text x="535" y="200" fill="#a9c5d8" font-family="Arial,Segoe UI,sans-serif" font-size="13px" font-weight="700">BASE: ${escapeXml(fitText(character.base || "Sem base", 24))} · SEXO: ${escapeXml(catalogStore.SEX_LABELS[character.sexo] || character.sexo)}</text>
-<text x="1105" y="200" fill="#a9c5d8" font-family="Arial,Segoe UI,sans-serif" font-size="13px" font-weight="700" text-anchor="end">ID ${escapeXml(character.id)}</text>
+<text x="535" y="200" fill="#c6a9f5" font-family="Arial,Segoe UI,sans-serif" font-size="13px" font-weight="700">${escapeXml(identityLabel)}</text>
+<text x="1105" y="200" fill="#c6a9f5" font-family="Arial,Segoe UI,sans-serif" font-size="13px" font-weight="700" text-anchor="end">ID ${escapeXml(character.id)}</text>
 <g>
-  ${renderStatCard("HP", stats.hp, "hp", 535, 235)}
-  ${renderStatCard("MANA", stats.mana, "mana", 829, 235)}
-  ${renderStatCard("STAMINA", stats.stamina, "stamina", 535, 337)}
-  ${renderStatCard("AGILIDADE", stats.agilidade, "agilidade", 829, 337)}
+  ${renderStatCard("HP", stats.hp, "hp", 535, 235, ownedCharacter ? character.hp : null)}
+  ${renderStatCard("MANA", stats.mana, "mana", 829, 235, ownedCharacter ? character.mana : null)}
+  ${renderStatCard("STAMINA", stats.stamina, "stamina", 535, 337, ownedCharacter ? character.stamina : null)}
+  ${renderStatCard("AGILIDADE", stats.agilidade, "agilidade", 829, 337, ownedCharacter ? character.agilidade : null)}
 </g>
-<text x="535" y="457" fill="#94b7ce" font-family="Arial,Segoe UI,sans-serif" font-size="13px" font-weight="800" letter-spacing="1">FRAQUEZAS</text>
+<text x="535" y="457" fill="#c6a9f5" font-family="Arial,Segoe UI,sans-serif" font-size="13px" font-weight="800" letter-spacing="1">FRAQUEZAS</text>
 <text x="675" y="457" fill="#eaf7ff" font-family="Arial,Segoe UI,sans-serif" font-size="15px" font-weight="700">${escapeXml(fitText(weaknesses, 24))}</text>
-<text x="890" y="457" fill="#94b7ce" font-family="Arial,Segoe UI,sans-serif" font-size="13px" font-weight="800" letter-spacing="1">AFINIDADES</text>
+<text x="890" y="457" fill="#c6a9f5" font-family="Arial,Segoe UI,sans-serif" font-size="13px" font-weight="800" letter-spacing="1">AFINIDADES</text>
 <text x="1020" y="457" fill="#eaf7ff" font-family="Arial,Segoe UI,sans-serif" font-size="15px" font-weight="700">${escapeXml(fitText(affinities, 14))}</text>
-<text x="535" y="484" fill="#8fcee9" font-family="Arial,Segoe UI,sans-serif" font-size="13px" font-weight="800" letter-spacing="2">GOLPES</text>
+<text x="535" y="484" fill="#c6a9f5" font-family="Arial,Segoe UI,sans-serif" font-size="13px" font-weight="800" letter-spacing="2">GOLPES</text>
 ${moveRows}
 ${extraMoves}
-<text x="1088" y="635" fill="#90aabe" font-family="Arial,Segoe UI,sans-serif" font-size="12px" font-weight="700" text-anchor="end">${character.raridade === "comum" ? "ELEGÍVEL COMO PERSONAGEM INICIAL" : "PERSONAGEM DO CATÁLOGO GLOBAL"}</text>
+<text x="1088" y="635" fill="#90aabe" font-family="Arial,Segoe UI,sans-serif" font-size="12px" font-weight="700" text-anchor="end">${escapeXml(cardFooter)}</text>
 </svg>`;
     const portrait = await sharp(portraitSource)
         .rotate()
@@ -291,7 +312,7 @@ async function sendCharacterCard(message, character, catalog, options = {}) {
     const stats = options.ownedCharacter
         ? rpgPlayer.getCharacterStats(character, options.ownedCharacter)
         : character;
-    const image = await renderCharacterCard(character, catalog, null, stats);
+    const image = await renderCharacterCard(character, catalog, null, stats, options.ownedCharacter);
     const returnCommand = options.returnCommand || "rpgcatalogo";
     const returnPage = options.returnPage || 1;
     const allowInitialChoice = options.allowInitialChoice === true;
@@ -526,7 +547,7 @@ function getPageInstructions(platform, commandName, paged, prefix) {
     if (platform === "whatsapp") {
         if (catalogCommand === "rpgcatalogo") {
             if (mode === "characters") {
-                return `📄 Página: ${prefix}catalogo base ${baseIndex} <n> · 🎴 Card: ${prefix}catalogo personagem <id> · 📂 Bases: ${prefix}catalogo.`;
+                return `📄 Página: ${prefix}catalogo base ${baseIndex} <n> · 🎴 Card: ${prefix}personagem <id ou nome> · 📂 Bases: ${prefix}catalogo.`;
             }
             return `📂 Escolher base: ${prefix}catalogo base <número>.`;
         }
@@ -953,7 +974,7 @@ function normalizeSearch(value) {
 
 function findCharacter(catalog, query, prefix = config.getPrefix()) {
     const term = String(query || "").trim();
-    if (!term) throw new Error(`Informe o ID ou o nome do personagem. Exemplo: ${prefix}catalogo personagem 0`);
+    if (!term) throw new Error(`Informe o ID ou o nome do personagem. Exemplo: ${prefix}personagem 0`);
     if (/^\d+$/.test(term)) {
         const byId = catalog.personagens.find(character => character.id === Number(term));
         if (byId) return byId;
@@ -1116,35 +1137,14 @@ async function executeAction(message, action = "menu", args = []) {
                 `1️⃣ Use ${prefix}catalogo para listar as bases disponíveis.`,
                 `2️⃣ Escolha uma base: ${prefix}catalogo base <número> [página].`,
                 "3️⃣ Escolha um personagem para abrir o card.",
-                `No WhatsApp, abra o card com ${prefix}catalogo personagem <id>.`,
+                `Use ${prefix}personagem <id ou nome> para consultar qualquer personagem do catálogo.`,
                 `Para escolher o personagem inicial, abra o card de um personagem comum e use o botão ou ${prefix}catalogo escolher <id>.`
             ], 0x7c5ce7));
         }
         if (catalogAction === "ver" || catalogAction === "abrir" || catalogAction === "personagem") {
-            const baseMarker = args.findIndex((value, index) =>
-                index > 1 && normalizeSearch(value) === "base"
-            );
-            const pageMarker = args.findIndex((value, index) =>
-                index > 1 && normalizeSearch(value) === "pagina"
-            );
-            const firstMarker = [baseMarker, pageMarker].filter(index => index >= 0)
-                .reduce((lowest, index) => Math.min(lowest, index), args.length);
-            const characterQuery = args.slice(1, firstMarker).join(" ");
-            const returnBase = baseMarker < 0 ? null : findCatalogBase(catalog, args[baseMarker + 1]);
-            const returnPage = pageMarker < 0 ? 1 : parsePage(args.slice(pageMarker + 1));
-            const character = findCharacter(catalog, characterQuery, prefix);
-            if (returnBase && normalizeSearch(character.base || "Sem base") !== normalizeSearch(returnBase.name)) {
-                throw new Error("Esse personagem não pertence à base informada.");
-            }
-            const canChooseInitial = profile.initialCharacterId === null &&
-                rpgPlayer.getStartingCharacters(catalog).some(candidate => candidate.id === character.id);
-            return sendCharacterCard(message, character, catalog, {
-                allowInitialChoice: canChooseInitial,
-                returnPage,
-                returnBaseIndex: returnBase?.id ?? null,
-                returnToBases: returnBase === null,
-                basesPage: 1
-            });
+            return message.reply(formatSimplePayload(message, "📚 PERSONAGEM DO CATÁLOGO", [
+                `Para abrir um personagem, use ${prefix}personagem <id ou nome>.`
+            ], 0x7c5ce7));
         }
         if (catalogAction === "escolher" || catalogAction === "inicial") {
             const { character } = await rpgPlayer.chooseInitialCharacter(
@@ -1166,14 +1166,28 @@ async function executeAction(message, action = "menu", args = []) {
 
     if (action === "view") {
         const character = findCharacter(catalog, args.join(" "), prefix);
+        const ownedCharacter = rpgPlayer.getCharacterSave(profile, character.id);
+        if (!ownedCharacter) {
+            throw new Error(`Você não possui ${character.nome}. Para ver o personagem do catálogo, use ${prefix}personagem ${character.id}.`);
+        }
         const canChooseInitial = profile.initialCharacterId === null &&
             rpgPlayer.getStartingCharacters(catalog).some(candidate => candidate.id === character.id);
-        const ownedCharacter = rpgPlayer.getCharacterSave(profile, character.id);
         return sendCharacterCard(message, character, catalog, {
             allowInitialChoice: canChooseInitial,
             ownedCharacter,
             ascensao: profile.ascensao,
             canAscend: Boolean(ownedCharacter && profile.ascensao > 0),
+            returnCommand: "rpgcatalogo",
+            returnToBases: true
+        });
+    }
+
+    if (action === "catalog-character") {
+        const character = findCharacter(catalog, args.join(" "), prefix);
+        const canChooseInitial = profile.initialCharacterId === null &&
+            rpgPlayer.getStartingCharacters(catalog).some(candidate => candidate.id === character.id);
+        return sendCharacterCard(message, character, catalog, {
+            allowInitialChoice: canChooseInitial,
             returnCommand: "rpgcatalogo",
             returnToBases: true
         });
@@ -1297,7 +1311,7 @@ async function execute(message, action, args = []) {
     } catch (error) {
         const context = action === "ascensao" || action === "personagens"
             ? "owned"
-            : action === "catalog"
+            : action === "catalog" || action === "catalog-character"
                 ? "catalog"
                 : "general";
         return message.reply(makeRpgErrorPayload(message, error, context));
@@ -1333,7 +1347,7 @@ async function showCardFromInteraction(
     const stats = ownedCharacter
         ? rpgPlayer.getCharacterStats(character, ownedCharacter)
         : character;
-    const image = await renderCharacterCard(character, catalog, null, stats);
+    const image = await renderCharacterCard(character, catalog, null, stats, ownedCharacter);
     const controls = makeCardComponents(
         message.platform,
         character,

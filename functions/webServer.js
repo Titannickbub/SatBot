@@ -4470,15 +4470,38 @@ function renderSignalSearch(data) {
     ]
   };
   const rpgEnabled = data.localSignalSearch?.rpgEnabled !== false;
-  const characterRewards = rpgEnabled ? rpgMaker.readCatalog().personagens.map(character => addReward({
-    id: `character-${character.id}`,
-    type: "character",
-    name: character.nome,
-    details: `Personagem RPG · repetido concede 1 ponto de Ascensão`,
-    rarity: character.raridade,
-    characterId: character.id,
-    imageUrl: `/api/rpg/characters/${character.id}/image`
-  })) : [];
+  const rpgCatalog = rpgEnabled ? rpgMaker.readCatalog() : null;
+  const characterRewards = rpgCatalog ? rpgCatalog.personagens.map(character => {
+    const weaknessNames = ids => ids
+      .map(id => rpgCatalog.fraquezas.find(entry => entry.id === id)?.nome)
+      .filter(Boolean);
+    const moveIds = character.podeClonarGolpes
+      ? [character.golpeClonagemId]
+      : character.golpesPermanentes;
+    const characterMoves = moveIds
+      .map(id => rpgCatalog.golpes.find(move => move.id === id))
+      .filter(Boolean)
+      .map(move => ({ name: move.nome, level: move.nivelDesbloqueio }));
+    return addReward({
+      id: `character-${character.id}`,
+      type: "character",
+      name: character.nome,
+      details: `Personagem RPG · repetido concede 1 ponto de Ascensão`,
+      rarity: character.raridade,
+      characterId: character.id,
+      imageUrl: `/api/rpg/characters/${character.id}/image?v=${encodeURIComponent(character.media[0].file)}`,
+      characterData: {
+        base: character.base,
+        hp: character.hp,
+        mana: character.mana,
+        stamina: character.stamina,
+        agility: character.agilidade,
+        weaknesses: weaknessNames(character.fraquezas),
+        affinities: weaknessNames(character.afinidades || []),
+        moves: characterMoves
+      }
+    });
+  }) : [];
   const rewardArt = reward => {
     if (reward.type === "character") {
       return `<span class="signal-reward-art character-art" aria-hidden="true"><img src="${escapeHtml(reward.imageUrl)}" alt="" loading="lazy"></span>`;
@@ -4677,6 +4700,7 @@ function renderSignalSearch(data) {
     },
     rewards: rewardCatalog
   };
+  const scriptContext = JSON.stringify(context).replace(/</g, "\\u003c");
   const profileLink = `/painel-local?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}`;
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Busca de Sinais · ${escapeHtml(data.groupName)}</title><style>
     :root{color-scheme:dark;font-family:Inter,Segoe UI,Arial,sans-serif;background:#090c15;color:#f5f7fb}*{box-sizing:border-box}body{margin:0;min-height:100vh;padding:24px;background:radial-gradient(ellipse at 50% -15%,#4b3176 0,#151a31 34%,#090c15 74%)}button,a{font:inherit}.signal-page{width:min(1040px,100%);margin:0 auto}.signal-topbar{display:flex;justify-content:space-between;gap:12px;padding:8px 0 18px;border-bottom:1px solid #ffffff18}.signal-topbar a{color:#d5c9ff;text-decoration:none;font-weight:700}.signal-topbar span{color:#aab3c8;font-size:12px}.signal-hero{position:relative;overflow:hidden;margin:22px 0;padding:clamp(22px,5vw,38px);border:1px solid #b996ff44;border-radius:22px;background:linear-gradient(120deg,#171c35eF,#32204be8 65%,#102b3beF);box-shadow:0 22px 70px #0005}.signal-hero:after{position:absolute;inset:auto -12% -90% 45%;height:100%;border-radius:50%;background:#c085ff22;filter:blur(35px);content:""}.signal-hero h1{position:relative;z-index:1;margin:7px 0;font-size:clamp(29px,5vw,44px)}.signal-hero p{position:relative;z-index:1;max-width:680px;margin:0;color:#d0d5e5;line-height:1.6}.signal-eyebrow,.signal-level-kicker{color:#d1b3ff;font-size:10px;font-weight:850;letter-spacing:.18em}.signal-balance{position:relative;z-index:1;display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}.signal-balance span{padding:9px 12px;border:1px solid #ffffff1a;border-radius:10px;background:#05091466;color:#bbc4d7;font-size:12px}.signal-balance strong{color:#fff}.signal-featured{position:relative;z-index:1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:22px}.signal-featured-card{display:flex;min-width:0;align-items:center;gap:14px;padding:14px;border:1px solid #d6a5ff77;border-radius:15px;background:#100d1caa;color:#fff;text-align:left;cursor:pointer;transition:transform .18s ease,border-color .18s ease}.signal-featured-card:hover,.signal-featured-card:focus-visible{transform:translateY(-3px);border-color:#fff;outline:2px solid #d6a5ff66;outline-offset:2px}.signal-featured-card strong,.signal-featured-card small{display:block}.signal-featured-card small{margin-top:5px;color:#c5b9d8;font-size:11px}.signal-featured-card .signal-reward-art{width:72px;height:58px;flex:none}.signal-section-title{margin:28px 0 12px}.signal-section-title h2{margin:0;font-size:20px}.signal-section-title p{margin:5px 0 0;color:#aab3c8;font-size:12px}.signal-wallet{margin:14px 0;padding:13px 15px;border:1px solid #ffffff16;border-radius:13px;background:#ffffff06;color:#adb7ca;font-size:13px}.signal-wallet strong{color:#fff}.signal-level-picker{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:12px}.signal-level-tab{min-height:48px;padding:10px 14px;border:1px solid #ffffff24;border-radius:12px;background:#ffffff08;color:#cbd2e2;text-align:left;font-weight:750;cursor:pointer}.signal-level-tab span{float:right;color:#9da7bb;font-size:11px;font-weight:500}.signal-level-tab[aria-selected=true]{border-color:#b997ff;background:linear-gradient(120deg,#8c68dc3b,#557cff22);color:#fff;box-shadow:0 0 22px #8f68ff1c}.signal-level-card{padding:clamp(17px,4vw,25px);border:1px solid #ffffff1c;border-radius:18px;background:linear-gradient(145deg,#191e30,#111724);box-shadow:0 16px 42px #0003}.signal-level-card[hidden]{display:none}.signal-level-card>header{display:flex;justify-content:space-between;align-items:center}.signal-level-card h2{margin:4px 0 0;font-size:24px}.signal-level-emblem{display:grid;width:44px;height:44px;place-items:center;border:1px solid #c59dff66;border-radius:14px;background:#a775ff1a;color:#ddc8ff;font-size:25px}.signal-level-card>p{max-width:700px;color:#aab3c8;font-size:13px;line-height:1.6}.signal-level-cost{display:grid;grid-template-columns:1fr auto;gap:8px;margin:17px 0;padding:12px 14px;border:1px solid #ffffff12;border-radius:12px;background:#ffffff05;color:#aab3c8;font-size:12px}.signal-level-cost strong{color:#fff;text-align:right}.signal-search-buttons{display:flex;flex-wrap:wrap;gap:9px}.signal-search-buttons button,.signal-modal-next{min-height:44px;padding:10px 17px;border:0;border-radius:11px;background:linear-gradient(120deg,#9876ff,#5a7bff);color:#fff;font-weight:800;cursor:pointer;box-shadow:0 8px 22px #625cff2b}.signal-search-buttons button:hover,.signal-modal-next:hover{filter:brightness(1.12)}.signal-search-buttons button:disabled{opacity:.5;cursor:not-allowed}.signal-prizes-details{margin-top:20px;border-top:1px solid #ffffff12}.signal-prizes-details summary{padding:15px 0 4px;color:#d8c6ff;font-size:13px;font-weight:750;cursor:pointer}.signal-prize-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:14px}.signal-prize-card{display:flex;min-width:0;align-items:center;gap:10px;padding:10px;border:1px solid #ffffff19;border-radius:12px;background:#ffffff05;color:#f5f7fb;text-align:left;cursor:pointer;transition:transform .16s ease,border-color .16s ease}.signal-prize-card:hover,.signal-prize-card:focus-visible{transform:translateY(-2px);border-color:#8ecfff;outline:2px solid #8ecfff33;outline-offset:1px}.signal-prize-card.epic{border-color:#d4a0ff66;background:linear-gradient(130deg,#a45adb14,#ffffff05)}.signal-prize-card.rainbow-prize{border-color:#ff92e988;box-shadow:inset 0 0 18px #f0a8c611}.signal-reward-art{display:grid;width:56px;height:44px;flex:none;place-items:center;overflow:hidden;border:1px solid #ffffff24;border-radius:9px;background:linear-gradient(145deg,#263858,#111827);font-size:23px}.signal-reward-art.rainbow-background{background-size:300% 300%;animation:signal-rainbow 5s linear infinite}    .outline-art{padding:8px;background:#111827}.outline-art i{display:block;width:100%;height:100%;border-radius:7px}.outline-art.rainbow-outline-art i{animation:signal-rainbow 5s linear infinite}.signal-prize-info{display:block;min-width:0;flex:1}.signal-prize-info strong,.signal-prize-info small{display:block;overflow:hidden;text-overflow:ellipsis}.signal-prize-info strong{font-size:12px}.signal-prize-info small{margin-top:4px;color:#9da9c0;font-size:10px;line-height:1.4}.signal-prize-open{color:#d1b3ff;font-size:11px;font-weight:800}.signal-featured .outline-art{width:72px;height:58px}.signal-feedback{min-height:22px;margin-top:12px;color:#9cf0cf;font-size:13px;line-height:1.5}.signal-feedback.error{color:#ff9caa}.signal-results{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-top:14px}.signal-results[hidden]{display:none}.signal-result{padding:11px;border:1px solid #73c9ec44;border-radius:11px;background:linear-gradient(145deg,#14324a,#0c1423);font-size:11px;line-height:1.5;overflow-wrap:anywhere}.signal-result.epic{border-color:#d8a4ff88;background:linear-gradient(145deg,#42244f,#161326)}.signal-return{display:inline-block;margin-top:18px;color:#cbbaff;text-decoration:none;font-size:12px}.signal-dialog{width:min(720px,calc(100% - 24px));max-width:none;max-height:min(850px,calc(100% - 24px));padding:0;overflow:auto;border:1px solid #d2a2ff77;border-radius:22px;background:#0b0d17;color:#f5f7fb;box-shadow:0 30px 110px #000d}.signal-dialog::backdrop{background:#03040bcc;backdrop-filter:blur(7px)}.signal-dialog-inner{position:relative;min-height:440px;padding:clamp(18px,5vw,32px);background:radial-gradient(ellipse at 50% 15%,#7251a055,transparent 58%),radial-gradient(circle at 15% 80%,#3b81a52b,transparent 35%),linear-gradient(145deg,#101525,#090b13 70%)}.signal-dialog-inner:before{position:absolute;inset:12% 18%;border:1px solid #d8b7ff26;border-radius:50%;box-shadow:0 0 60px #a883ff1c,0 0 140px #748aff12;content:"";pointer-events:none}.signal-dialog-top{position:relative;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:12px}.signal-dialog-top small{color:#d6bbff;font-size:10px;font-weight:850;letter-spacing:.2em}.signal-dialog-close{display:grid;width:38px;height:38px;place-items:center;border:1px solid #ffffff2a;border-radius:11px;background:#ffffff0b;color:#fff;font-size:22px;cursor:pointer}.signal-presentation-wrap{position:relative;z-index:1;display:grid;min-height:330px;place-items:center;perspective:1200px;overflow:hidden}.signal-3d-card{position:relative;display:flex;width:min(380px,100%);min-height:270px;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;border:1px solid #8fd7ff88;border-radius:20px;background:linear-gradient(145deg,#173752,#111727 68%);text-align:center;transform-style:preserve-3d;box-shadow:0 24px 70px #0009,0 0 38px #54c9ff24;animation:signal-card-camera 4.8s ease-in-out infinite}.signal-3d-card.epic{border-color:#dba7ff;background:linear-gradient(145deg,#4f2b68,#171326 72%);box-shadow:0 24px 70px #0009,0 0 50px #d8a4ff44}.signal-3d-card.rainbow-bg{background:linear-gradient(130deg,#ff1744,#ff9100,#ffea00,#00e676,#00b0ff,#651fff,#ff1744);background-size:350% 350%;animation:signal-card-camera 4.8s ease-in-out infinite,signal-rainbow 6s linear infinite}.signal-3d-card.rainbow-outline{border:3px solid transparent;background:linear-gradient(145deg,#161b2b,#10131e) padding-box,linear-gradient(90deg,#ff1744,#ff9100,#ffea00,#00e676,#00b0ff,#651fff,#ff1744) border-box;background-size:100% 100%,300% 100%;animation:signal-card-camera 4.8s ease-in-out infinite,signal-rainbow 5s linear infinite}.signal-card-icon{display:grid;width:78px;height:78px;place-items:center;border:1px solid #ffffff38;border-radius:22px;background:#ffffff14;font-size:38px;box-shadow:0 12px 30px #0004;transform:translateZ(38px)}.signal-3d-card h2{max-width:100%;margin:0;font-size:clamp(22px,5vw,30px);text-shadow:0 3px 20px #0008;transform:translateZ(30px)}.signal-3d-card p{max-width:320px;margin:0;color:#e0e4ef;font-size:13px;line-height:1.5;transform:translateZ(22px)}.signal-card-rarity{padding:6px 10px;border:1px solid #ffffff44;border-radius:20px;background:#090b1688;color:#fff;font-size:10px;font-weight:850;letter-spacing:.14em;text-transform:uppercase;transform:translateZ(44px)}.signal-modal-footer{position:relative;z-index:2;display:flex;justify-content:center;gap:10px}.signal-modal-next[hidden]{display:none}.signal-modal-footer .signal-feedback{margin:0;text-align:center}.signal-dialog-results{position:relative;z-index:2;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}.signal-dialog-results[hidden]{display:none}.signal-dialog-results .signal-result{text-align:left}@keyframes signal-card-camera{0%,100%{transform:rotateY(-15deg) rotateX(7deg) translateY(0)}35%{transform:rotateY(12deg) rotateX(-3deg) translateY(-7px)}68%{transform:rotateY(20deg) rotateX(5deg) translateY(2px)}}@keyframes signal-rainbow{to{background-position:100% 50%}}@media(prefers-reduced-motion:reduce){.signal-reward-art.rainbow-background,.signal-3d-card{animation:none}}@media(max-width:700px){body{padding:15px}.signal-featured,.signal-level-picker{grid-template-columns:1fr}.signal-prize-grid{grid-template-columns:1fr}.signal-results,.signal-dialog-results{grid-template-columns:repeat(2,minmax(0,1fr))}.signal-dialog-inner{min-height:400px}.signal-presentation-wrap{min-height:285px}.signal-3d-card{min-height:240px}}@media(max-width:420px){.signal-level-cost{font-size:11px}.signal-search-buttons button{flex:1}.signal-results,.signal-dialog-results{grid-template-columns:1fr 1fr}.signal-dialog-results .signal-result{padding:8px;font-size:10px}}
@@ -4863,6 +4887,25 @@ function renderSignalSearch(data) {
     .signal-card-back-mark{color:#bbf2ff;font-size:64px;text-shadow:0 0 35px #6edaff}
     .signal-card-back-label{text-align:center;color:#bdeafa;font-size:20px;font-weight:900;letter-spacing:.28em;line-height:1.5}
     .signal-card-back-code{position:absolute;bottom:25px;color:#7199ae;font-size:10px;letter-spacing:.2em}
+    .signal-card-back.has-character-data{align-items:stretch;justify-content:flex-start;gap:0;padding:16px 14px 13px}
+    .signal-card-back-default{display:flex;width:100%;height:100%;flex-direction:column;align-items:center;justify-content:center;gap:24px}
+    .signal-card-back-default[hidden]{display:none!important}
+    .signal-character-back-data{position:relative;z-index:1;display:flex;height:100%;flex-direction:column;gap:7px}
+    .signal-character-back-data[hidden]{display:none!important}
+    .signal-character-data-heading{color:#d8b8ff;font-size:8px;font-weight:900;letter-spacing:.16em}
+    .signal-character-data-name{color:#fff;font-size:clamp(11px,3.8vw,15px);line-height:1.15;overflow-wrap:anywhere}
+    .signal-character-data-base{margin-top:-4px;color:#aebbd0;font-size:8px}
+    .signal-character-data-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+    .signal-character-data-stats span{display:flex;justify-content:space-between;gap:5px;padding:5px 7px;border:1px solid #ffffff1a;border-radius:7px;background:#ffffff09;color:#b9c9dc;font-size:8px}
+    .signal-character-data-stats b{color:#fff;font-size:9px}
+    .signal-character-data-properties{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+    .signal-character-data-properties div{min-width:0}
+    .signal-character-data-properties small,.signal-character-data-moves small{display:block;color:#9eb2c7;font-size:7px;font-weight:900;letter-spacing:.12em}
+    .signal-character-data-properties span{display:block;margin-top:3px;color:#edf4ff;font-size:8px;line-height:1.3;overflow-wrap:anywhere}
+    .signal-character-data-moves{min-height:0}
+    .signal-character-data-moves ul{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 8px;max-height:62px;margin:4px 0 0;padding:0;overflow:auto;list-style:none}
+    .signal-character-data-moves li{color:#f4eaff;font-size:8px;line-height:1.25;overflow-wrap:anywhere}
+    .signal-character-back-hint{margin-top:auto;color:#bc9fe7;font-size:7px;font-weight:850;letter-spacing:.13em;text-align:center}
     .signal-card-front{padding:17px 17px 14px;transform:rotateY(0deg)}
     .signal-card-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
     .signal-card-rarity{color:#91def5;font-size:9px;font-weight:900;letter-spacing:.17em}
@@ -4899,6 +4942,11 @@ function renderSignalSearch(data) {
     @keyframes card-unseal{0%{opacity:0;transform:rotateY(180deg) rotateX(14deg) scale(.68) translateY(22px)}65%{opacity:1;transform:rotateY(-12deg) rotateX(-4deg) scale(1.04)}100%{opacity:1;transform:rotateY(0) rotateX(0) scale(1)}}
     @keyframes card-float{to{translate:0 -7px}}
     .signal-dialog[open] .signal-card-camera{animation:camera-sweep 4.8s ease-in-out 1.1s infinite alternate}
+    .signal-dialog[open] .signal-card.is-character-back,.signal-dialog[open] .signal-card.is-character-front{opacity:1;animation:card-float 3.4s ease-in-out infinite alternate;transition:transform .65s cubic-bezier(.2,.8,.2,1)}
+    .signal-dialog[open] .signal-card.is-character-back{transform:rotateY(180deg)}
+    .signal-dialog[open] .signal-card.is-character-front{transform:rotateY(0deg)}
+    .signal-card[data-can-flip="true"]{cursor:pointer;pointer-events:auto;touch-action:manipulation}
+    .signal-card[data-can-flip="true"]:focus-visible .signal-card-front{outline:2px solid #dfc5ff;outline-offset:3px}
     @media(max-width:600px){.signal-presentation-wrap{min-height:310px}.signal-card{width:min(245px,75vw);height:320px}}
     .signal-reveal-stage{position:relative;display:grid;min-height:390px;place-items:center;overflow:hidden;border:1px solid #73c9ec44;border-radius:20px;background:radial-gradient(ellipse at center,#1d3853aa,transparent 58%),linear-gradient(145deg,#101d30,#0c1220 60%,#151326);perspective:1200px}
     .signal-reveal-stage:before,.signal-reveal-stage:after{position:absolute;content:"";border:1px solid #8ce2f020;border-radius:50%;aspect-ratio:1}
@@ -4968,8 +5016,19 @@ function renderSignalSearch(data) {
     <div class="signal-dialog-inner"><header class="signal-dialog-top"><small id="signalDialogTitle">PRÉVIA DO PRÊMIO</small><button id="signalDialogClose" class="signal-dialog-close" type="button" aria-label="Fechar">×</button></header>
       <div id="signalRevealStage" class="signal-reveal-stage"><div class="signal-grid" aria-hidden="true"></div><div class="signal-orb" aria-hidden="true"></div><div class="signal-beam" aria-hidden="true"></div>
         <div class="signal-card-scene"><div id="signalCardCamera" class="signal-card-camera"><article id="signal3dCard" class="signal-card">
-        <div class="signal-card-face signal-card-back" aria-hidden="true"><span class="signal-card-back-mark">✦</span><span class="signal-card-back-label">SIGNAL<br>SEARCH</span><span class="signal-card-back-code">SS · 01</span></div>
-        <div class="signal-card-face signal-card-front"><div class="signal-card-top"><span id="signalCardRarity" class="signal-card-rarity"></span><span id="signalCardStars" class="signal-card-stars" aria-label="raridade">✦ ✦ ✦</span></div><div id="signalCardArt" class="signal-card-art" aria-hidden="true"><img id="signalCardCharacterImage" class="signal-card-art-character" alt="" hidden><span class="signal-card-art-orbit"></span><span class="signal-card-art-core" id="signalCardIcon">✦</span><span class="signal-card-art-glint">✧</span></div><div class="signal-card-copy"><span id="signalCardType" class="signal-card-type">PRÉVIA DO PRÊMIO</span><strong id="signalCardName"></strong><small id="signalCardDetails"></small></div><span class="signal-card-index">SIGNAL ARCHIVE · 001</span></div>
+        <div id="signalCardBack" class="signal-card-face signal-card-back" aria-hidden="true">
+          <div id="signalCharacterBackData" class="signal-character-back-data" hidden>
+            <span class="signal-character-data-heading">FICHA DO PERSONAGEM</span>
+            <strong id="signalCharacterBackName" class="signal-character-data-name"></strong>
+            <small id="signalCharacterBackBase" class="signal-character-data-base"></small>
+            <div class="signal-character-data-stats"><span>HP <b id="signalCharacterBackHp"></b></span><span>MANA <b id="signalCharacterBackMana"></b></span><span>STAMINA <b id="signalCharacterBackStamina"></b></span><span>AGILIDADE <b id="signalCharacterBackAgility"></b></span></div>
+            <div class="signal-character-data-properties"><div><small>FRAQUEZAS</small><span id="signalCharacterBackWeaknesses"></span></div><div><small>AFINIDADES</small><span id="signalCharacterBackAffinities"></span></div></div>
+            <div class="signal-character-data-moves"><small>GOLPES</small><ul id="signalCharacterBackMoves"></ul></div>
+            <span class="signal-character-back-hint">CLIQUE NA CARTA PARA VOLTAR</span>
+          </div>
+          <div id="signalCardDefaultBack" class="signal-card-back-default"><span class="signal-card-back-mark">✦</span><span class="signal-card-back-label">SIGNAL<br>SEARCH</span><span class="signal-card-back-code">SS · 01</span></div>
+        </div>
+        <div class="signal-card-face signal-card-front" aria-hidden="false"><div class="signal-card-top"><span id="signalCardRarity" class="signal-card-rarity"></span><span id="signalCardStars" class="signal-card-stars" aria-label="raridade">✦ ✦ ✦</span></div><div id="signalCardArt" class="signal-card-art" aria-hidden="true"><img id="signalCardCharacterImage" class="signal-card-art-character" alt="" hidden><span class="signal-card-art-orbit"></span><span class="signal-card-art-core" id="signalCardIcon">✦</span><span class="signal-card-art-glint">✧</span></div><div class="signal-card-copy"><span id="signalCardType" class="signal-card-type">PRÉVIA DO PRÊMIO</span><strong id="signalCardName"></strong><small id="signalCardDetails"></small></div><span id="signalCardIndex" class="signal-card-index">SIGNAL ARCHIVE · 001</span></div>
       </article></div></div><div id="signalTenResults" class="signal-ten-results" role="list" aria-label="Dez recompensas da busca" hidden></div></div>
       <footer class="signal-modal-footer"><button id="signalModalNext" class="signal-modal-next" type="button" hidden>Próximo especial</button></footer>
     </div>
@@ -4979,7 +5038,7 @@ function renderSignalSearch(data) {
   </dialog>
   <audio id="normalSignalAudio" preload="none" src="/sinal.mp3"></audio><audio id="epicSignalAudio" preload="none" src="/sinal2.mp3"></audio>
   <script>
-    const localContext=${JSON.stringify(context)};
+    const localContext=${scriptContext};
     const dialog=document.getElementById("signalSearchDialog"),nextButton=document.getElementById("signalModalNext"),stage=document.getElementById("signalRevealStage"),tenResults=document.getElementById("signalTenResults");
     const errorDialog=document.getElementById("signalErrorDialog");
     let activeSignalAudio=null;
@@ -5014,7 +5073,46 @@ function renderSignalSearch(data) {
       const card=document.getElementById("signal3dCard");
       const camera=document.getElementById("signalCardCamera");
       const front=card.querySelector(".signal-card-front");
+      const back=card.querySelector(".signal-card-back");
+      const backData=document.getElementById("signalCharacterBackData");
+      const defaultBack=document.getElementById("signalCardDefaultBack");
       const art=document.getElementById("signalCardArt");
+      const characterData=reward.type==="character"?reward.characterData:null;
+      const canFlip=Boolean(characterData);
+      card.classList.remove("is-character-back","is-character-front");
+      card.dataset.canFlip=String(canFlip);
+      card.dataset.frontTitle=preview?"PRÉVIA DO PRÊMIO":"SINAL RECEBIDO";
+      card.dataset.characterName=reward.name;
+      back.classList.toggle("has-character-data",canFlip);
+      backData.hidden=!canFlip;
+      defaultBack.hidden=canFlip;
+      front.setAttribute("aria-hidden","false");
+      back.setAttribute("aria-hidden","true");
+      document.getElementById("signalCardIndex").textContent=canFlip?"CLIQUE NA CARTA PARA VER OS DADOS":"SIGNAL ARCHIVE · 001";
+      if(canFlip){
+        document.getElementById("signalCharacterBackName").textContent=reward.name;
+        document.getElementById("signalCharacterBackBase").textContent="NÍVEL 1 · BASE: "+(characterData.base||"Sem base");
+        document.getElementById("signalCharacterBackHp").textContent=String(characterData.hp);
+        document.getElementById("signalCharacterBackMana").textContent=String(characterData.mana);
+        document.getElementById("signalCharacterBackStamina").textContent=String(characterData.stamina);
+        document.getElementById("signalCharacterBackAgility").textContent=String(characterData.agility);
+        document.getElementById("signalCharacterBackWeaknesses").textContent=characterData.weaknesses.join(" · ")||"Nenhuma";
+        document.getElementById("signalCharacterBackAffinities").textContent=characterData.affinities.join(" · ")||"Nenhuma";
+        document.getElementById("signalCharacterBackMoves").replaceChildren(...characterData.moves.map(move=>{
+          const entry=document.createElement("li");
+          entry.textContent=move.name+" · NV "+move.level;
+          return entry;
+        }));
+        card.setAttribute("role","button");
+        card.setAttribute("tabindex","0");
+        card.setAttribute("aria-label","Carta de "+reward.name+". Clique para ver os dados do personagem.");
+        card.setAttribute("aria-pressed","false");
+      }else{
+        card.removeAttribute("role");
+        card.removeAttribute("tabindex");
+        card.removeAttribute("aria-label");
+        card.removeAttribute("aria-pressed");
+      }
       document.getElementById("signalDialogTitle").textContent=preview?"PRÉVIA DO PRÊMIO":"SINAL RECEBIDO";
       document.getElementById("signalCardType").textContent=preview?"PRÉVIA DO PRÊMIO":"RECOMPENSA DA BUSCA";
       const isHighRarity=rarity==="epico"||rarity==="lendario";
@@ -5033,7 +5131,7 @@ function renderSignalSearch(data) {
       art.classList.toggle("has-character",reward.type==="character");
       icon.textContent=reward.type==="bundle"?"❄":reward.type==="background"?"▧":reward.type==="outline"?"◫":reward.type==="money"?"💷":reward.type==="market"?"📦":reward.itemKey==="monocromo"?"🎟️":"↻";
       if(reward.type==="character"){
-        characterImage.src="/api/rpg/characters/"+reward.characterId+"/image";
+        characterImage.src=reward.imageUrl;
         characterImage.onerror=()=>{characterImage.hidden=true;icon.hidden=false;art.classList.remove("has-character");icon.textContent="🧙"};
       }else{
         characterImage.removeAttribute("src");
@@ -5069,6 +5167,26 @@ function renderSignalSearch(data) {
       nextButton.hidden=true;
       if(!dialog.open)dialog.showModal();
     }
+    function flipCharacterCard(){
+      const card=document.getElementById("signal3dCard");
+      if(card.dataset.canFlip!=="true")return;
+      const showBack=!card.classList.contains("is-character-back");
+      card.classList.toggle("is-character-back",showBack);
+      card.classList.toggle("is-character-front",!showBack);
+      card.setAttribute("aria-pressed",String(showBack));
+      card.querySelector(".signal-card-front").setAttribute("aria-hidden",String(showBack));
+      card.querySelector(".signal-card-back").setAttribute("aria-hidden",String(!showBack));
+      document.getElementById("signalDialogTitle").textContent=showBack?"DADOS DO PERSONAGEM":card.dataset.frontTitle;
+      card.setAttribute("aria-label",showBack
+        ?"Ficha de "+card.dataset.characterName+". Clique para voltar à carta."
+        :"Carta de "+card.dataset.characterName+". Clique para ver os dados do personagem.");
+    }
+    document.getElementById("signal3dCard").addEventListener("click",flipCharacterCard);
+    document.getElementById("signal3dCard").addEventListener("keydown",event=>{
+      if(event.key!=="Enter"&&event.key!==" ")return;
+      event.preventDefault();
+      flipCharacterCard();
+    });
     document.getElementById("signalDialogClose").addEventListener("click",()=>dialog.close());
     dialog.addEventListener("close",()=>{
       const audio=activeSignalAudio;
@@ -5117,6 +5235,7 @@ function renderSignalSearch(data) {
       tenResults.replaceChildren();
       nextButton.hidden=true;
       const card=document.getElementById("signal3dCard"),camera=document.getElementById("signalCardCamera");
+      card.classList.remove("is-character-back","is-character-front");
       card.className="signal-card";
       card.style.animation="none";camera.style.animation="none";void card.offsetWidth;
       card.style.animation="";camera.style.animation="";
@@ -5128,9 +5247,11 @@ function renderSignalSearch(data) {
       if(!dialog.open)dialog.showModal();
     }
     function showRewardCard(reward,details){
-      const cardReward=reward.type==="cosmetic"
-        ? localContext.rewards[reward.cosmeticType+"-"+reward.cosmeticKey]
-        : null;
+      const cardReward=reward.type==="character"
+        ? localContext.rewards["character-"+reward.characterId]
+        : reward.type==="cosmetic"
+          ? localContext.rewards[reward.cosmeticType+"-"+reward.cosmeticKey]
+          : null;
       const displayReward=cardReward?{...cardReward,...reward,type:cardReward.type}:reward;
       setCardReward(displayReward,details,reward.rarity,false);
     }
@@ -5170,7 +5291,7 @@ function renderSignalSearch(data) {
         art.setAttribute("aria-hidden","true");
         if(reward.type==="character"){
           const image=document.createElement("img");
-          image.src="/api/rpg/characters/"+reward.characterId+"/image";
+          image.src=reward.imageUrl;
           image.alt="";
           image.loading="lazy";
           art.append(image);
