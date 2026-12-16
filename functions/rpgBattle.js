@@ -9,6 +9,7 @@ const DEFAULT_FILE = path.join(__dirname, "..", "settings", "rpg", "batalhas.jso
 const TURN_TIMEOUT_MS = 120_000;
 const CHALLENGE_TIMEOUT_MS = 60_000;
 const WEB_ROOM_TIMEOUT_MS = 30 * 60_000;
+const WEB_RESULT_RETENTION_MS = 10 * 60_000;
 const WINNER_XP = 10;
 const LOSER_XP = 1;
 
@@ -395,9 +396,12 @@ function createBattleStore({
     }
 
     function pruneBattleHistory() {
-        data.battles = data.battles.filter(entry =>
-            entry?.status !== "completed" || !entry.rewardsApplied
-        );
+        data.battles = data.battles.filter(entry => {
+            if (entry?.status !== "completed" || !entry.rewardsApplied) return true;
+            if (!recordMatchesMode(entry, "web")) return false;
+            const endedAt = Date.parse(entry.endedAt);
+            return Number.isFinite(endedAt) && now() - endedAt <= WEB_RESULT_RETENTION_MS;
+        });
     }
 
     function pruneExpiredChallenges() {
@@ -953,6 +957,19 @@ function createBattleStore({
         return battle ? clone(battle) : null;
     }
 
+    function getRecentCompletedWebBattleForPlayer(centralId) {
+        const battle = data.battles
+            .filter(entry =>
+                entry.status === "completed" &&
+                recordMatchesMode(entry, "web") &&
+                entry.players.some(player => player.centralId === centralId) &&
+                Number.isFinite(Date.parse(entry.endedAt)) &&
+                now() - Date.parse(entry.endedAt) <= WEB_RESULT_RETENTION_MS
+            )
+            .sort((left, right) => Date.parse(right.endedAt) - Date.parse(left.endedAt))[0];
+        return battle ? clone(battle) : null;
+    }
+
     function getWebRooms(message) {
         ensureInitialized();
         const scope = assertGroup(message);
@@ -1233,6 +1250,8 @@ function createBattleStore({
         }
 
         const result = await advanceAfterAction(battle, events);
+        battle.events = [...(battle.events || []), ...events].slice(-50);
+        save();
         return { battle: clone(battle), ...result };
     }
 
@@ -1242,6 +1261,7 @@ function createBattleStore({
         if (!battle || battle.status !== "active") throw new Error("Batalha não encontrada ou já encerrada.");
         const side = battle.players.findIndex(player => player.centralId === centralId);
         if (side < 0) throw new Error("Você não participa desta batalha.");
+        battle.events = [...(battle.events || []), `${battle.players[side].name} desistiu da batalha.`].slice(-50);
         await finishBattle(battle, 1 - side, "surrender");
         return clone(battle);
     }
@@ -1256,6 +1276,7 @@ function createBattleStore({
         }
         const actor = getCurrentActor(battle);
         if (!actor) throw new Error("Não há turno ativo para expirar.");
+        battle.events = [...(battle.events || []), `${actor.player.name} não agiu no tempo limite.`].slice(-50);
         await finishBattle(battle, 1 - actor.side, "timeout");
         const send = require("./send");
         const winner = battle.players[battle.winnerSide];
@@ -1334,6 +1355,7 @@ function createBattleStore({
         cancelAllInGroup,
         getBattleForPlayer,
         getWebBattleForPlayer,
+        getRecentCompletedWebBattleForPlayer,
         getTurnState,
         attack,
         surrender,

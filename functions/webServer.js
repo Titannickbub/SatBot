@@ -317,9 +317,13 @@ function serializeRpgWebBattle(battle, centralId) {
     status: battle.status,
     round: battle.round,
     turnDeadlineAt: battle.turnDeadlineAt,
+    startedAt: battle.startedAt,
+    endedAt: battle.endedAt,
     players,
     mySide,
     winnerSide: battle.winnerSide,
+    xpRewards: (battle.xpRewards || []).map(reward => Number(reward.amount) || 0),
+    events: (battle.events || []).slice(-8),
     reason: battle.reason,
     turn
   };
@@ -10963,8 +10967,9 @@ function start(options = {}) {
             let battle = rpgBattle.getWebBattleForPlayer(central.id);
             if (battle && Date.parse(battle.turnDeadlineAt) <= Date.now()) {
               await rpgBattle.expireBattle(battle.id);
-              battle = null;
+              battle = rpgBattle.getRecentCompletedWebBattleForPlayer(central.id);
             }
+            if (!battle) battle = rpgBattle.getRecentCompletedWebBattleForPlayer(central.id);
             const rooms = rpgBattle.getWebRooms(message).map(room => ({
               id: room.id,
               createdAt: room.createdAt,
