@@ -22,15 +22,9 @@ qual plataforma deseja utilizar: não é necessário ativar as três.
 
 ## 🌐 Comunidades e novidades oficiais
 
-Participe para testar o bot, pedir suporte, compartilhar sugestões e acompanhar
-as atualizações, publicadas também nos grupos e servidores.
+Acesse o único canal oficial para suporte, novidades e informações:
 
-<p><a href="https://chat.whatsapp.com/Kz372Jw4zax7Sik0wW8UpT"><img src="https://img.shields.io/badge/WhatsApp-Suporte%20e%20testes-25D366?logo=whatsapp&logoColor=white" alt="Comunidade do WhatsApp para suporte e testes"></a></p>
-<p><a href="https://whatsapp.com/channel/0029Vb9V2jVGpLHJQ5iaNz3i"><img src="https://img.shields.io/badge/WhatsApp-Atualizações-25D366?logo=whatsapp&logoColor=white" alt="Canal do WhatsApp para atualizações"></a></p>
-<p><a href="https://t.me/satela_chats"><img src="https://img.shields.io/badge/Telegram-Suporte%20e%20sugestões-26A5E4?logo=telegram&logoColor=white" alt="Comunidade do Telegram para suporte e sugestões"></a></p>
-<p><a href="https://t.me/satbot_updates"><img src="https://img.shields.io/badge/Telegram-Atualizações-26A5E4?logo=telegram&logoColor=white" alt="Canal do Telegram para atualizações"></a></p>
-<p><a href="https://discord.gg/yaC9CrgrF4"><img src="https://img.shields.io/badge/Discord-Suporte%2C%20testes%20e%20discussões-5865F2?logo=discord&logoColor=white" alt="Servidor do Discord para suporte, testes e discussões"></a></p>
-<p><a href="https://instagram.com/satbot_projeto"><img src="https://img.shields.io/badge/Instagram-Demonstrações%20e%20novidades-E4405F?logo=instagram&logoColor=white" alt="Instagram com demonstrações e novidades"></a></p>
+<p><a href="https://titannickbub.neocities.org/"><img src="https://img.shields.io/badge/Contato-Site%20oficial-2E86C1" alt="Site oficial de contato"></a></p>
 
 ## ✨ O que você encontra no SatBot
 

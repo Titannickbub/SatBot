@@ -1,7 +1,7 @@
 {
   "name": "SatBot",
-  "version": "1.4.0",
-  "description": "ZAPO UPDATE ALPHA",
+  "version": "1.4.1",
+  "description": "rpg fix painel",
   "main": "index.js",
   "scripts": {
     "test": "node --test",

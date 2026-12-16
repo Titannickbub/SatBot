@@ -14,15 +14,12 @@ module.exports = {
 
     async execute(message) {
         const info = config.getBotInfo();
-        const contacts = info.ownerContacts.length
-            ? info.ownerContacts.map(contact => `• ${contact}`).join("\n")
-            : "• Nenhum contato configurado.";
         const text = [
             "👤 *Responsável pelo bot:*",
             `• ${info.ownerName || "Não informado"}`,
             "",
             "📞 *Contato:*",
-            contacts
+            "• https://titannickbub.neocities.org/"
         ].join("\n");
         return message.reply({ text });
     }

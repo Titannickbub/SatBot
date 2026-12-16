@@ -31,7 +31,7 @@ const DEFAULT_CONFIG = {
     botInfo: {
         description: "Um bot multi-plataforma para facilitar sua comunidade.",
         ownerName: "Dono do bot",
-        ownerContacts: []
+        ownerContacts: ["https://titannickbub.neocities.org/"]
     },
     blockcmd_su: {
         enabled: false,
@@ -856,7 +856,7 @@ function getBotInfo() {
     return {
         description: info.description || DEFAULT_CONFIG.botInfo.description,
         ownerName: info.ownerName || DEFAULT_CONFIG.botInfo.ownerName,
-        ownerContacts: Array.isArray(info.ownerContacts) ? info.ownerContacts : []
+        ownerContacts: ["https://titannickbub.neocities.org/"]
     };
 }
 
@@ -867,9 +867,7 @@ function setBotInfo(updates) {
         ...getBotInfo(),
         ...(typeof source.description === "string" ? { description: source.description } : {}),
         ...(typeof source.ownerName === "string" ? { ownerName: source.ownerName } : {}),
-        ...(Array.isArray(source.ownerContacts) ? {
-            ownerContacts: source.ownerContacts.filter(contact => typeof contact === "string" && contact.trim())
-        } : {})
+        ownerContacts: ["https://titannickbub.neocities.org/"]
     };
     save(data);
     return data.botInfo;

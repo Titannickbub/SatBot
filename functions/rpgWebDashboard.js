@@ -145,23 +145,40 @@ a{color:inherit}button{font:inherit}
 .battle-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;padding-bottom:13px;border-bottom:1px solid #ffffff12}
 .battle-head h2{margin:0;font-size:20px}
 .battle-meta{color:#aaa0bd;font-size:11px;line-height:1.5}
-.fighters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}
-.fighter-side{display:grid;align-content:start;gap:9px;min-width:0;padding:13px;border:1px solid #ffffff13;border-radius:15px;background:#ffffff04}
-.fighter-side h3{display:flex;align-items:center;gap:8px;margin:0 0 3px;color:#e9d9ff;font-size:13px}
+.battle-stage{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:14px}
+.fighter-side{display:grid;align-content:start;gap:10px;min-width:0;padding:12px;border:1px solid #ffffff17;border-radius:16px;background:linear-gradient(160deg,#ffffff08,#ffffff02)}
+.fighter-side.my-side{border-color:#a879ff4d;background:linear-gradient(160deg,#8e5cff12,#ffffff02)}
+.fighter-side.opponent-side{border-color:#ff7f9a35;background:linear-gradient(160deg,#ff547c0c,#ffffff02)}
+.fighter-side h3{display:flex;align-items:center;gap:8px;margin:0 0 2px;color:#e9d9ff;font-size:11px;font-weight:900;letter-spacing:.13em;text-transform:uppercase}
 .fighter-side h3:before{width:7px;height:7px;border-radius:50%;background:#d15beb;box-shadow:0 0 9px #d15beb88;content:""}
-.fighter{min-width:0;padding:11px;border:1px solid #ffffff10;border-radius:12px;background:#171421}
+.opponent-side h3:before{background:#ff7897;box-shadow:0 0 9px #ff789788}
+.fighter{position:relative;min-width:0;overflow:hidden;border:1px solid #ffffff17;border-radius:14px;background:#171421;transition:border-color .2s ease,box-shadow .2s ease,opacity .2s ease}
+.fighter.is-active{border-color:#e4a4ff;box-shadow:0 0 0 2px #d77af033,0 0 28px #ba57ff2b}
+.opponent-side .fighter.is-active{border-color:#ff9bad;box-shadow:0 0 0 2px #ff789733,0 0 28px #ff547c22}
+.fighter.is-defeated{opacity:.55;filter:grayscale(.8)}
+.fighter-portrait-wrap{position:relative;height:clamp(190px,29vw,350px);overflow:hidden;background:radial-gradient(ellipse at 50% 25%,#8056a955,#191522 75%)}
+.fighter-portrait{width:100%;height:100%;object-fit:cover;object-position:center 25%}
+.fighter-portrait-wrap:after{position:absolute;inset:30% 0 0;background:linear-gradient(transparent,#171421);content:"";pointer-events:none}
+.fighter-turn-tag{position:absolute;top:9px;left:9px;z-index:1;padding:6px 8px;border:1px solid #e6a5ff75;border-radius:999px;background:#171020de;color:#f1d6ff;font-size:9px;font-weight:900;letter-spacing:.06em;text-transform:uppercase;backdrop-filter:blur(8px)}
+.opponent-side .fighter-turn-tag{border-color:#ff9bad80;color:#ffd2da}
+.fighter-copy{position:relative;margin-top:-30px;padding:0 11px 11px;z-index:1}
 .fighter-top{display:flex;align-items:center;justify-content:space-between;gap:9px}
-.fighter-top strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
-.fighter-top small{color:#aaa0bd;font-size:9px;white-space:nowrap}
-.bar{height:7px;overflow:hidden;margin-top:8px;border-radius:99px;background:#ffffff13}
+.fighter-top strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
+.fighter-top small{color:#c1b6d0;font-size:9px;white-space:nowrap}
+.fighter-hp-label{display:block;margin-top:5px;color:#c5bbd4;font-size:10px}
+.bar{height:8px;overflow:hidden;margin-top:7px;border-radius:99px;background:#ffffff18}
 .bar i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#ff647e,#ffb66d);transition:width .3s ease}
 .bar.hp.low i{background:linear-gradient(90deg,#e83f65,#ff856a)}
-.resources{display:flex;gap:5px;margin-top:7px}
-.resource{flex:1;height:4px;border-radius:9px;background:linear-gradient(90deg,#5b7dff,#9a8bff)}
-.resource.stamina{background:linear-gradient(90deg,#40c99b,#9be773)}
+.resource-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:9px}
+.resource-meter{display:grid;gap:5px;min-width:0}
+.resource-meter small{overflow:hidden;color:#aaa0bd;font-size:8px;text-overflow:ellipsis;white-space:nowrap}
+.resource-meter>i{display:block;height:5px;overflow:hidden;border-radius:9px;background:#ffffff13}
+.resource-meter b{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#5b7dff,#9a8bff)}
+.resource-meter.stamina b{background:linear-gradient(90deg,#40c99b,#9be773)}
 .status-effects{margin-top:8px;padding:6px 8px;border:1px solid #ffbd6940;border-radius:8px;background:#ffbd690d;color:#ffd89a;font-size:9px}
-.turn-banner{display:flex;align-items:center;gap:9px;margin:15px 0;padding:12px 14px;border:1px solid #c879ed44;border-radius:12px;background:linear-gradient(110deg,#c744e816,#7357ef0b);color:#ead9ff;font-size:12px;font-weight:750}
+.turn-banner{display:flex;align-items:center;gap:9px;margin:15px 0;padding:12px 14px;border:1px solid #c879ed55;border-radius:12px;background:linear-gradient(110deg,#c744e81c,#7357ef0e);color:#ead9ff;font-size:12px;font-weight:800}
 .turn-banner:before{content:"✦";color:#e6adff}
+.turn-banner.your-turn{border-color:#e2a1ff8a;background:linear-gradient(110deg,#bf4ce832,#7357ef18);box-shadow:inset 0 0 22px #b849e614}
 .battle-controls{display:grid;gap:12px;padding:14px;border:1px solid #ffffff13;border-radius:15px;background:#100e18}
 .battle-controls h3{margin:0;font-size:13px}
 .control-label{display:flex;align-items:center;gap:8px;color:#c8bdd5;font-size:10px;font-weight:850;letter-spacing:.08em;text-transform:uppercase}
@@ -194,11 +211,26 @@ a{color:inherit}button{font:inherit}
 .notice{display:none;margin:0 0 12px;padding:10px 12px;border:1px solid #78e3bf44;border-radius:11px;background:#78e3bf10;color:#baf4dc;font-size:11px}
 .notice.show{display:block}
 .notice.error{border-color:#ff849955;background:#ff849911;color:#ffb1be}
+.battle-dialog{position:fixed;inset:0;z-index:20;display:grid;place-items:center;padding:20px;background:#080610c9;backdrop-filter:blur(9px);animation:dialog-fade .18s ease both}
+.battle-dialog[hidden]{display:none}
+.battle-dialog-card{position:relative;width:min(460px,100%);overflow:hidden;padding:clamp(24px,6vw,36px);border:1px solid #df99ff66;border-radius:22px;background:radial-gradient(ellipse at 50% -10%,#d153fb35,transparent 58%),linear-gradient(145deg,#241a32,#12101c);box-shadow:0 28px 100px #000b,0 0 50px #aa4eea24;text-align:center;animation:dialog-pop .25s cubic-bezier(.2,.8,.2,1) both}
+.battle-dialog-card.result-victory{border-color:#79e3bc77;background:radial-gradient(ellipse at 50% -10%,#51d4a52b,transparent 58%),linear-gradient(145deg,#1c302d,#12101c)}
+.battle-dialog-card.result-defeat{border-color:#ff849977;background:radial-gradient(ellipse at 50% -10%,#ff547c2b,transparent 58%),linear-gradient(145deg,#321c2a,#12101c)}
+.battle-dialog-close{position:absolute;top:11px;right:13px;width:34px;height:34px;border:1px solid #ffffff20;border-radius:10px;background:#ffffff0b;color:#e8dff2;font-size:20px;cursor:pointer}
+.battle-dialog-icon{display:grid;width:62px;height:62px;place-items:center;margin:0 auto 15px;border:1px solid #df99ff66;border-radius:19px;background:#c744e81a;color:#f0c5ff;font-size:29px;box-shadow:0 0 30px #be62ff20}
+.result-victory .battle-dialog-icon{border-color:#79e3bc77;background:#79e3bc16;color:#a8f4d4}
+.result-defeat .battle-dialog-icon{border-color:#ff849977;background:#ff849916;color:#ffb1be}
+.battle-dialog-card h2{margin:8px 0;font-size:clamp(24px,6vw,32px)}
+.battle-dialog-card p{margin:0;color:#c8bdd5;font-size:13px;line-height:1.6}
+.battle-dialog-actions{display:flex;justify-content:center;gap:9px;margin-top:22px}
+.battle-dialog-actions .button{min-width:120px}
 .footer{display:flex;align-items:center;justify-content:center;gap:8px;margin-top:23px;padding:13px;border-top:1px solid #ffffff10;color:#8f849f;font-size:10px;text-align:center}
 .footer span{color:#d895ff}
 @keyframes card-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+@keyframes dialog-fade{from{opacity:0}to{opacity:1}}
+@keyframes dialog-pop{from{opacity:0;transform:translateY(12px) scale(.96)}to{opacity:1;transform:translateY(0) scale(1)}}
 @media(max-width:900px){.shell{padding-right:20px;padding-left:20px}.home-dashboard{grid-template-columns:1fr 1fr}.player-overview{grid-column:1/-1}.player-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.hero-emblem{width:145px;height:145px}.catalog-grid{grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}}
-@media(max-width:640px){.shell{padding:10px 12px 30px}.topbar{top:5px;padding:10px;border-radius:14px}.top-actions{gap:7px}.player-greeting{display:none}.group-badge{max-width:48vw;padding:6px 8px;font-size:10px}.brand-mark{width:36px;height:36px}.brand small{font-size:8px}.user-nav{margin-top:8px}.user-nav-link{min-height:36px;padding:7px 10px;font-size:10px}.user-nav-link>span{font-size:13px}.rpg-nav{margin:10px 0 7px}.rpg-tab{min-height:36px;padding:7px 10px;font-size:10px}.group-status{margin-bottom:10px;font-size:10px}.game-hero{min-height:unset;margin:8px 0 12px;padding:22px 18px;border-radius:18px}.game-hero h1{font-size:30px}.game-hero p{font-size:12px}.hero-actions{margin-top:15px}.hero-actions .button{flex:1}.hero-emblem{width:78px;height:78px}.hero-emblem span{font-size:25px}.hero-emblem strong{font-size:8px}.hero-emblem small{font-size:6px}.home-dashboard{grid-template-columns:1fr;gap:10px}.player-overview{grid-column:auto}.panel{padding:15px;border-radius:15px}.section-title{align-items:flex-start}.section-title h2,.panel h2{font-size:16px}.player-stats{gap:7px}.game-stat{min-height:64px;padding:9px}.game-stat-icon{width:32px;height:32px;font-size:14px}.game-stat-copy strong{font-size:15px}.game-stat-copy small{font-size:9px}.party-member{grid-template-columns:48px minmax(0,1fr) auto}.party-member img{width:48px;height:54px}.page-heading{margin:8px 0 12px;padding:19px 17px;border-radius:16px}.page-heading h1{font-size:28px}.page-heading p{font-size:11px}.catalog-toolbar{align-items:stretch;flex-direction:column;gap:10px;padding:12px}.catalog-filter{grid-template-columns:1fr;gap:6px}.catalog-filter select{min-height:42px}.catalog-count{align-self:flex-end}.catalog-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.character-art{min-height:140px}.character-art img{height:155px}.character-copy{padding:10px}.character-copy h3{font-size:12px}.character-copy>p{font-size:9px}.stat-grid{gap:4px}.stat{padding:6px 3px}.stat strong{font-size:10px}.stat small{font-size:7px}.character-moves{font-size:8px}.guide-grid{grid-template-columns:1fr;gap:8px}.guide-card{min-height:unset;padding:15px}.guide-icon{width:35px;height:35px;margin-bottom:9px;font-size:16px}.guide-card h2{font-size:14px}.guide-card p{font-size:10px}.team-build-banner{align-items:stretch;flex-direction:column;padding:14px}.team-build-actions{align-items:stretch;flex-direction:column}.ascension-balance{grid-template-columns:auto 1fr;align-items:center;text-align:left}.ascension-balance strong{text-align:right}.starter-grid,.owned-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.starter-pick .character-art img{height:145px}.starter-pick .button{min-height:38px;padding:8px;font-size:10px}.owned-character-card{gap:6px;padding:7px}.owned-character-card .character-art{min-height:110px}.owned-character-card .character-art img{height:125px}.owned-team-toggle{font-size:9px}.owned-character-card .button{min-height:37px;padding:8px;font-size:10px}.fighters{grid-template-columns:1fr;gap:8px}.fighter-side{padding:9px}.fighter{padding:9px}.battle-head{align-items:flex-start;flex-direction:column}.battle-head h2{font-size:17px}.battle-controls{padding:10px}.move-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.move-option{min-height:88px;padding:9px}.move-option strong{font-size:10px}.move-option small{font-size:8px}.target-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.target-option{padding:9px}.attack-row{align-items:stretch;flex-direction:column}.attack-row .button{width:100%}.room-card{align-items:stretch;flex-direction:column}.room-card .button{width:100%}.room-panel .section-title{align-items:stretch;flex-direction:column}.room-panel .section-title .button{width:100%}.footer{font-size:9px}}
+@media(max-width:640px){.shell{padding:10px 12px 30px}.topbar{top:5px;padding:10px;border-radius:14px}.top-actions{gap:7px}.player-greeting{display:none}.group-badge{max-width:48vw;padding:6px 8px;font-size:10px}.brand-mark{width:36px;height:36px}.brand small{font-size:8px}.user-nav{margin-top:8px}.user-nav-link{min-height:36px;padding:7px 10px;font-size:10px}.user-nav-link>span{font-size:13px}.rpg-nav{margin:10px 0 7px}.rpg-tab{min-height:36px;padding:7px 10px;font-size:10px}.group-status{margin-bottom:10px;font-size:10px}.game-hero{min-height:unset;margin:8px 0 12px;padding:22px 18px;border-radius:18px}.game-hero h1{font-size:30px}.game-hero p{font-size:12px}.hero-actions{margin-top:15px}.hero-actions .button{flex:1}.hero-emblem{width:78px;height:78px}.hero-emblem span{font-size:25px}.hero-emblem strong{font-size:8px}.hero-emblem small{font-size:6px}.home-dashboard{grid-template-columns:1fr;gap:10px}.player-overview{grid-column:auto}.panel{padding:15px;border-radius:15px}.section-title{align-items:flex-start}.section-title h2,.panel h2{font-size:16px}.player-stats{gap:7px}.game-stat{min-height:64px;padding:9px}.game-stat-icon{width:32px;height:32px;font-size:14px}.game-stat-copy strong{font-size:15px}.game-stat-copy small{font-size:9px}.party-member{grid-template-columns:48px minmax(0,1fr) auto}.party-member img{width:48px;height:54px}.page-heading{margin:8px 0 12px;padding:19px 17px;border-radius:16px}.page-heading h1{font-size:28px}.page-heading p{font-size:11px}.catalog-toolbar{align-items:stretch;flex-direction:column;gap:10px;padding:12px}.catalog-filter{grid-template-columns:1fr;gap:6px}.catalog-filter select{min-height:42px}.catalog-count{align-self:flex-end}.catalog-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.character-art{min-height:140px}.character-art img{height:155px}.character-copy{padding:10px}.character-card .character-copy h3{font-size:12px}.character-copy>p{font-size:9px}.stat-grid{gap:4px}.stat{padding:6px 3px}.stat strong{font-size:10px}.stat small{font-size:7px}.character-moves{font-size:8px}.guide-grid{grid-template-columns:1fr;gap:8px}.guide-card{min-height:unset;padding:15px}.guide-icon{width:35px;height:35px;margin-bottom:9px;font-size:16px}.guide-card h2{font-size:14px}.guide-card p{font-size:10px}.team-build-banner{align-items:stretch;flex-direction:column;padding:14px}.team-build-actions{align-items:stretch;flex-direction:column}.ascension-balance{grid-template-columns:auto 1fr;align-items:center;text-align:left}.ascension-balance strong{text-align:right}.starter-grid,.owned-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.starter-pick .character-art img{height:145px}.starter-pick .button{min-height:38px;padding:8px;font-size:10px}.owned-character-card{gap:6px;padding:7px}.owned-character-card .character-art{min-height:110px}.owned-character-card .character-art img{height:125px}.owned-team-toggle{font-size:9px}.owned-character-card .button{min-height:37px;padding:8px;font-size:10px}.battle-stage{gap:7px}.fighter-side{gap:7px;padding:7px}.fighter-side h3{font-size:8px;letter-spacing:.08em}.fighter-portrait-wrap{height:clamp(145px,44vw,220px)}.fighter-copy{padding:0 7px 8px}.fighter-top strong{font-size:10px}.fighter-hp-label{font-size:8px}.resource-row{gap:5px}.resource-meter small{font-size:7px}.battle-head{align-items:flex-start;flex-direction:column}.battle-head h2{font-size:17px}.battle-controls{padding:10px}.move-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.move-option{min-height:88px;padding:9px}.move-option strong{font-size:10px}.move-option small{font-size:8px}.target-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.target-option{padding:9px}.attack-row{align-items:stretch;flex-direction:column}.attack-row .button{width:100%}.room-card{align-items:stretch;flex-direction:column}.room-card .button{width:100%}.room-panel .section-title{align-items:stretch;flex-direction:column}.room-panel .section-title .button{width:100%}.battle-dialog-actions{flex-direction:column-reverse}.battle-dialog-actions .button{width:100%}.footer{font-size:9px}}
 @media(max-width:380px){.game-hero h1{font-size:26px}.hero-emblem{width:64px;height:64px}.hero-emblem span{font-size:21px}.hero-actions{flex-direction:column}.catalog-grid{grid-template-columns:1fr}.character-art{min-height:180px}.character-art img{height:200px}.starter-grid,.owned-grid{grid-template-columns:1fr}.move-grid{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
 `;
@@ -283,7 +315,7 @@ function renderPage({
         content = `<header class="page-heading"><span class="eyebrow">FORMAÇÃO DO AVENTUREIRO</span><h1>Minha equipe</h1><p>Escolha seu personagem inicial e organize sua linha de frente.</p></header><div id="pageNotice" class="notice" role="status" aria-live="polite"></div><div id="teamPanel" class="panel"><div class="empty-state">Carregando sua equipe...</div></div>`;
     } else {
         content = `<header class="page-heading arena-heading"><span class="eyebrow">ARENA WEB</span><h1>Batalhas</h1><p>Desafie jogadores deste grupo. Turnos de até 2 minutos.</p></header>
-            <div id="battleNotice" class="notice" role="status" aria-live="polite"></div><section id="activeBattle" class="panel battle-panel"><div class="empty-state">Carregando arena...</div></section><section id="roomPanel" class="panel room-panel"><div class="section-title"><div><span class="eyebrow">LOBBY DO GRUPO</span><h2>Salas disponíveis</h2></div><button id="createRoom" class="button primary" type="button" disabled>＋ Criar sala</button></div><div id="roomList" class="room-list"><div class="empty-state">Carregando salas...</div></div></section>`;
+            <div id="battleNotice" class="notice" role="status" aria-live="polite"></div><div id="battleDialog" class="battle-dialog" role="dialog" aria-modal="true" aria-labelledby="battleDialogTitle" hidden></div><section id="activeBattle" class="panel battle-panel"><div class="empty-state">Carregando arena...</div></section><section id="roomPanel" class="panel room-panel"><div class="section-title"><div><span class="eyebrow">LOBBY DO GRUPO</span><h2>Salas disponíveis</h2></div><button id="createRoom" class="button primary" type="button" disabled>＋ Criar sala</button></div><div id="roomList" class="room-list"><div class="empty-state">Carregando salas...</div></div></section>`;
     }
 
     return `<!doctype html>
@@ -321,6 +353,8 @@ ${content}
   let selectedTargetIndex = null;
   let pollTimer = null;
   let lastRoomPoll = 0;
+  let lastTurnDialogKey = null;
+  let lastResultDialogKey = null;
   const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, character => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
   })[character]);
@@ -330,6 +364,55 @@ ${content}
     node.textContent = message || "";
     node.className = message ? \`notice show\${isError ? " error" : ""}\` : "notice";
   };
+  function closeBattleDialog() {
+    const dialog = document.getElementById("battleDialog");
+    if (!dialog) return;
+    dialog.hidden = true;
+    dialog.innerHTML = "";
+  }
+  function showBattleDialog({ kind = "", eyebrow, title, message, icon = "✦", actions, onDismiss }) {
+    const dialog = document.getElementById("battleDialog");
+    if (!dialog) return;
+    const buttons = actions.map((action, index) =>
+      \`<button class="button \${action.primary ? "primary" : "secondary"}" type="button" data-dialog-action="\${index}">\${escapeHtml(action.label)}</button>\`
+    ).join("");
+    dialog.innerHTML = \`<section class="battle-dialog-card \${kind}" tabindex="-1"><button class="battle-dialog-close" type="button" data-dialog-dismiss aria-label="Fechar">×</button><span class="eyebrow">\${escapeHtml(eyebrow)}</span><span class="battle-dialog-icon" aria-hidden="true">\${escapeHtml(icon)}</span><h2 id="battleDialogTitle">\${escapeHtml(title)}</h2><p>\${escapeHtml(message)}</p><div class="battle-dialog-actions">\${buttons}</div></section>\`;
+    dialog.hidden = false;
+    dialog.onclick = event => {
+      if (event.target === dialog || event.target.closest("[data-dialog-dismiss]")) {
+        onDismiss();
+        return;
+      }
+      const actionButton = event.target.closest("[data-dialog-action]");
+      if (actionButton) actions[Number(actionButton.dataset.dialogAction)]?.onClick();
+    };
+    dialog.onkeydown = event => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onDismiss();
+      }
+    };
+    dialog.querySelector(".battle-dialog-card")?.focus();
+  }
+  function confirmBattleAction(message) {
+    return new Promise(resolve => {
+      const finish = answer => {
+        closeBattleDialog();
+        resolve(answer);
+      };
+      showBattleDialog({
+        eyebrow: "CONFIRMAR AÇÃO",
+        title: "Desistir da batalha?",
+        message,
+        icon: "!",
+        actions: [
+          { label: "Continuar lutando", onClick: () => finish(false) },
+          { label: "Desistir", primary: true, onClick: () => finish(true) }
+        ],
+        onDismiss: () => finish(false)
+      });
+    });
+  }
   async function request(action, extra = {}) {
     const response = await fetch("/api/account/rpg", {
       method: "POST",
@@ -542,16 +625,16 @@ ${content}
       } catch (error) { showError(error); button.disabled = false; }
     });
   }
-  function fighterMarkup(fighter) {
+  function fighterMarkup(fighter, isActive) {
     const hpPercent = Math.max(0, Math.min(100, 100 * fighter.hp / Math.max(1, fighter.maxHp)));
     const hpClass = hpPercent < 30 ? "bar hp low" : "bar hp";
     const manaPercent = Math.max(0, Math.min(100, 100 * fighter.mana / Math.max(1, fighter.maxMana)));
     const staminaPercent = Math.max(0, Math.min(100, 100 * fighter.stamina / Math.max(1, fighter.maxStamina)));
     const effects = (fighter.effects || []).map(effect => effect.name || effect.nome).filter(Boolean).join(" · ");
     const portrait = Number.isSafeInteger(Number(fighter.characterId))
-      ? \`<img class="fighter-portrait" src="/api/rpg/characters/\${Number(fighter.characterId)}/image" alt="" loading="lazy" onerror="this.remove()">\`
+      ? \`<img class="fighter-portrait" src="/api/rpg/characters/\${Number(fighter.characterId)}/image" alt="Arte de \${escapeHtml(fighter.name)}" loading="lazy" onerror="this.remove()">\`
       : "";
-    return \`<div class="fighter"><div class="fighter-heading">\${portrait}<div class="fighter-heading-copy"><div class="fighter-top"><strong>\${escapeHtml(fighter.name)}</strong><small>Nv. \${Number(fighter.level)}</small></div><small class="fighter-hp-label">\${Number(fighter.hp)}/\${Number(fighter.maxHp)} HP</small></div></div><div class="\${hpClass}"><i style="width:\${hpPercent}%"></i></div><div class="resource-row"><span class="resource-meter"><small>MP \${Number(fighter.mana)}/\${Number(fighter.maxMana)}</small><i><b style="width:\${manaPercent}%"></b></i></span><span class="resource-meter stamina"><small>ST \${Number(fighter.stamina)}/\${Number(fighter.maxStamina)}</small><i><b style="width:\${staminaPercent}%"></b></i></span></div>\${effects ? \`<div class="status-effects">\${escapeHtml(effects)}</div>\` : ""}</div>\`;
+    return \`<article class="fighter\${isActive ? " is-active" : ""}\${fighter.hp <= 0 ? " is-defeated" : ""}"><div class="fighter-portrait-wrap">\${portrait}\${isActive ? '<span class="fighter-turn-tag">Turno ativo</span>' : ""}</div><div class="fighter-copy"><div class="fighter-top"><strong>\${escapeHtml(fighter.name)}</strong><small>Nv. \${Number(fighter.level)}</small></div><small class="fighter-hp-label">\${Number(fighter.hp)}/\${Number(fighter.maxHp)} HP</small><div class="\${hpClass}"><i style="width:\${hpPercent}%"></i></div><div class="resource-row"><span class="resource-meter"><small>MP \${Number(fighter.mana)}/\${Number(fighter.maxMana)}</small><i><b style="width:\${manaPercent}%"></b></i></span><span class="resource-meter stamina"><small>ST \${Number(fighter.stamina)}/\${Number(fighter.maxStamina)}</small><i><b style="width:\${staminaPercent}%"></b></i></span></div>\${effects ? \`<div class="status-effects">\${escapeHtml(effects)}</div>\` : ""}</div></article>\`;
   }
   function renderBattle() {
     const panel = document.getElementById("activeBattle");
@@ -560,6 +643,7 @@ ${content}
     if (!battle) {
       selectedMoveId = null;
       selectedTargetIndex = null;
+      closeBattleDialog();
       panel.innerHTML = '<div class="empty-state">Você não tem uma batalha web ativa. Crie uma sala ou entre em uma disponível.</div>';
       return;
     }
@@ -567,17 +651,47 @@ ${content}
       selectedMoveId = null;
       selectedTargetIndex = null;
       const winner = battle.players?.[battle.winnerSide]?.name || "Jogador";
+      const victory = battle.winnerSide === battle.mySide;
       const reasons = {
         team_defeated: "Equipe derrotada",
         effect_damage: "Efeito de batalha",
         timeout: "Tempo esgotado",
         surrender: "Desistência"
       };
-      panel.innerHTML = \`<div class="battle-head"><div><span class="eyebrow">RESULTADO FINAL</span><h2>Batalha encerrada</h2></div><span class="battle-meta">\${escapeHtml(reasons[battle.reason] || "Resultado final")}</span></div><div class="turn-banner">\${escapeHtml(winner)} venceu a batalha.</div><div class="battle-events">\${battleEvents.map(line => \`<p>\${escapeHtml(line)}</p>\`).join("")}</div>\`;
+      panel.innerHTML = \`<div class="battle-head"><div><span class="eyebrow">RESULTADO FINAL</span><h2>\${victory ? "Vitória!" : "Derrota"}</h2></div><span class="battle-meta">\${escapeHtml(reasons[battle.reason] || "Resultado final")}</span></div><div class="turn-banner \${victory ? "your-turn" : ""}">\${escapeHtml(winner)} venceu a batalha.</div><div class="battle-events">\${battleEvents.map(line => \`<p>\${escapeHtml(line)}</p>\`).join("")}</div>\`;
+      const resultKey = \`\${battle.id}:\${battle.winnerSide}\`;
+      if (lastResultDialogKey !== resultKey) {
+        lastResultDialogKey = resultKey;
+        showBattleDialog({
+          kind: victory ? "result-victory" : "result-defeat",
+          eyebrow: "RESULTADO DA BATALHA",
+          title: victory ? "Vitória!" : "Derrota",
+          message: victory ? "Sua equipe venceu a batalha. As recompensas já foram processadas." : \`\${winner} venceu desta vez. Reorganize sua equipe e tente novamente.\`,
+          icon: victory ? "✦" : "⚔",
+          actions: [{ label: "Ver resultado", primary: true, onClick: closeBattleDialog }],
+          onDismiss: closeBattleDialog
+        });
+      }
       return;
     }
     const turn = battle.turn;
     const yourTurn = Boolean(turn?.isYourTurn);
+    if (yourTurn && turn) {
+      const turnKey = \`\${battle.id}:\${battle.round}:\${turn.actorSide}:\${turn.actorIndex}\`;
+      if (lastTurnDialogKey !== turnKey) {
+        lastTurnDialogKey = turnKey;
+        showBattleDialog({
+          eyebrow: \`RODADA \${Number(battle.round)} · SUA VEZ\`,
+          title: turn.availableMoves.length ? "É a sua vez!" : "Equipe sem ações!",
+          message: turn.availableMoves.length
+            ? \`\${turn.actorName} está em campo. Escolha um golpe e prepare sua ação.\`
+            : "Nenhum personagem da sua equipe consegue executar um golpe com os recursos atuais.",
+          icon: turn.availableMoves.length ? "⚔" : "!",
+          actions: [{ label: "Escolher golpe", primary: true, onClick: closeBattleDialog }],
+          onDismiss: closeBattleDialog
+        });
+      }
+    }
     if (!yourTurn || !turn) {
       selectedMoveId = null;
       selectedTargetIndex = null;
@@ -592,20 +706,30 @@ ${content}
         selectedTargetIndex = null;
       }
     }
-    const teams = battle.players.map(player => \`<div class="fighter-side"><h3>\${escapeHtml(player.name)}</h3>\${player.team.map(fighterMarkup).join("")}</div>\`).join("");
-    let controls = '<div class="turn-banner">Aguarde a vez da sua equipe.</div>';
+    const displayOrder = [battle.mySide, 1 - battle.mySide];
+    const teams = displayOrder.map((side, position) => {
+      const player = battle.players[side];
+      const isMine = side === battle.mySide;
+      const cards = player.team.map((fighter, fighterIndex) => {
+        const isActor = Number(turn?.actorSide) === side &&
+          (turn?.actorIndex == null ? turn?.actorName === fighter.name : Number(turn.actorIndex) === fighterIndex);
+        return fighterMarkup(fighter, isActor);
+      }).join("");
+      return \`<section class="fighter-side \${isMine ? "my-side" : "opponent-side"}"><h3>\${isMine ? "Sua equipe" : "Adversário"} · \${escapeHtml(player.name)}</h3>\${cards}</section>\`;
+    }).join("");
+    let controls = \`<div class="turn-banner">Vez de \${escapeHtml(turn?.actorPlayerName || turn?.actorName || "outro jogador")} · \${escapeHtml(turn?.actorName || "aguarde sua vez")}.</div>\`;
     if (yourTurn && turn) {
       if (!turn.availableMoves.length) {
-        controls = \`<div class="turn-banner">Nenhum golpe disponível com os recursos atuais. Aguarde o próximo turno ou encerre a partida.</div>\`;
+        controls = \`<div class="turn-banner">Nenhum personagem da sua equipe consegue agir com os recursos atuais. Você pode aguardar ou desistir da partida.</div>\`;
       } else {
         const moves = turn.availableMoves.map(move => {
           const healing = move.tipoAcao === "cura";
           return \`<button class="move-option\${healing ? " heal" : ""}" type="button" data-move="\${Number(move.id)}" aria-pressed="\${Number(move.id) === selectedMoveId}"><span class="move-type">\${healing ? "✚ Cura" : "✦ Ataque"}</span><strong>\${escapeHtml(move.nome)}</strong><small>\${healing ? \`Cura \${Number(move.damageAtLevel)} HP\` : \`Dano \${Number(move.damageAtLevel)}\`} · MP \${Number(move.custo?.mana) || 0} · ST \${Number(move.custo?.stamina) || 0}\${move.personagemSecundarioNome ? \` · combinado com \${escapeHtml(move.personagemSecundarioNome)}\` : ""}</small></button>\`;
         }).join("");
-        controls = \`<div class="turn-banner">Sua vez: \${escapeHtml(turn.actorName)}. Escolha um golpe e depois selecione o alvo.</div><section class="battle-controls" aria-label="Comandos do turno"><span class="control-label">① Escolha uma ação</span><div class="move-grid">\${moves}</div><div id="targetArea" hidden><span class="control-label">② Escolha o alvo</span><div id="targetGrid" class="target-grid"></div></div><div class="attack-row"><span id="actionHint" class="battle-meta">Selecione um golpe para continuar.</span><button id="attackButton" class="button primary" type="button" disabled>Executar ação <span aria-hidden="true">→</span></button></div></section>\`;
+        controls = \`<div class="turn-banner your-turn">Sua vez: \${escapeHtml(turn.actorName)}. Escolha um golpe e depois selecione o alvo.</div><section class="battle-controls" aria-label="Comandos do turno"><span class="control-label">① Escolha uma ação</span><div class="move-grid">\${moves}</div><div id="targetArea" hidden><span class="control-label">② Escolha o alvo</span><div id="targetGrid" class="target-grid"></div></div><div class="attack-row"><span id="actionHint" class="battle-meta">Selecione um golpe para continuar.</span><button id="attackButton" class="button primary" type="button" disabled>Executar ação <span aria-hidden="true">→</span></button></div></section>\`;
       }
     }
-    panel.innerHTML = \`<div class="battle-head"><div><span class="eyebrow">ARENA WEB · RODADA \${Number(battle.round)}</span><h2>Batalha em andamento</h2></div><span class="battle-meta">\${escapeHtml(battle.turnDeadlineAt ? \`Turno até \${new Date(battle.turnDeadlineAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}\` : "Ação em andamento")}</span></div><div class="fighters">\${teams}</div>\${controls}<div class="section-title battle-action-heading"><span class="eyebrow">HISTÓRICO DA PARTIDA</span><button id="surrenderButton" class="button danger" type="button">Desistir</button></div><div class="battle-events" aria-live="polite">\${battleEvents.length ? battleEvents.map(line => \`<p>\${escapeHtml(line)}</p>\`).join("") : "<p>Os acontecimentos da batalha aparecerão aqui.</p>"}</div>\`;
+    panel.innerHTML = \`<div class="battle-head"><div><span class="eyebrow">ARENA WEB · RODADA \${Number(battle.round)}</span><h2>Batalha em andamento</h2></div><span class="battle-meta">\${escapeHtml(battle.turnDeadlineAt ? \`Turno até \${new Date(battle.turnDeadlineAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}\` : "Ação em andamento")}</span></div><div class="battle-stage">\${teams}</div>\${controls}<div class="section-title battle-action-heading"><span class="eyebrow">HISTÓRICO DA PARTIDA</span><button id="surrenderButton" class="button danger" type="button">Desistir</button></div><div class="battle-events" aria-live="polite">\${battleEvents.length ? battleEvents.map(line => \`<p>\${escapeHtml(line)}</p>\`).join("") : "<p>Os acontecimentos da batalha aparecerão aqui.</p>"}</div>\`;
     const targetArea = panel.querySelector("#targetArea");
     const targetGrid = panel.querySelector("#targetGrid");
     const attackButton = panel.querySelector("#attackButton");
@@ -666,7 +790,7 @@ ${content}
       } catch (error) { showError(error); button.disabled = false; }
     });
     panel.querySelector("#surrenderButton")?.addEventListener("click", async event => {
-      if (!window.confirm("Deseja desistir desta batalha?")) return;
+      if (!await confirmBattleAction("A batalha será encerrada e a vitória ficará com seu adversário.")) return;
       const button = event.currentTarget;
       button.disabled = true;
       try {

@@ -303,6 +303,9 @@ function serializeRpgWebBattle(battle, centralId) {
     const turnState = rpgBattle.getTurnState(battle);
     turn = {
       actorName: turnState.actor.fighter.name,
+      actorPlayerName: turnState.actor.player.name,
+      actorSide: turnState.actor.side,
+      actorIndex: turnState.actor.characterIndex,
       isYourTurn: turnState.actor.player.centralId === centralId,
       availableMoves: turnState.availableMoves,
       availableTargets: turnState.availableTargets,

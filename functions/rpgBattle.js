@@ -183,6 +183,26 @@ function availableMoves(fighter, team) {
     );
 }
 
+function getActorWithAvailableMoves(actor) {
+    const team = actor.player.team;
+    let firstLivingActor = null;
+    for (let offset = 0; offset < team.length; offset += 1) {
+        const characterIndex = (actor.characterIndex + offset) % team.length;
+        const fighter = team[characterIndex];
+        if (fighter.hp <= 0) continue;
+
+        const candidate = { ...actor, characterIndex, fighter };
+        if (!firstLivingActor) firstLivingActor = candidate;
+        const moves = availableMoves(fighter, team);
+        if (moves.length) return { actor: candidate, moves };
+    }
+
+    return {
+        actor: firstLivingActor || actor,
+        moves: []
+    };
+}
+
 function damageForType(amount, typeId, target) {
     let multiplier = 1;
     if (typeId !== null && typeId !== undefined) {
@@ -1059,8 +1079,9 @@ function createBattleStore({
     }
 
     function getTurnState(battle) {
-        const actor = getCurrentActor(battle);
-        if (!actor) throw new Error("A batalha não tem um turno válido.");
+        const currentActor = getCurrentActor(battle);
+        if (!currentActor) throw new Error("A batalha não tem um turno válido.");
+        const { actor, moves } = getActorWithAvailableMoves(currentActor);
         const availableTargets = battle.players[1 - actor.side].team
             .map((fighter, characterIndex) => ({ fighter, characterIndex }))
             .filter(entry => entry.fighter.hp > 0)
@@ -1090,7 +1111,7 @@ function createBattleStore({
             actor,
             availableTargets,
             availableHealingTargets,
-            availableMoves: availableMoves(actor.fighter, actor.player.team).map(move => ({
+            availableMoves: moves.map(move => ({
                 ...move,
                 damageAtLevel: getMoveDamageAtLevel(move.dano, actor.fighter.level),
                 personagemSecundarioNome: combinedMoveSupport(move, actor.fighter, actor.player.team).secondary?.name || null
@@ -1161,6 +1182,10 @@ function createBattleStore({
         if (!selectedTarget) {
             throw new Error(`Alvo inválido. Escolha um número de 1 a ${targetPool.length}.`);
         }
+        battle.roundOrder[battle.roundOrderIndex] = {
+            side: state.actor.side,
+            characterIndex: state.actor.characterIndex
+        };
         const target = isHealing
             ? state.actor.player.team[selectedTarget.characterIndex]
             : battle.players[1 - state.actor.side].team[selectedTarget.characterIndex];
