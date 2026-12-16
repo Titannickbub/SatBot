@@ -338,9 +338,15 @@ test("battle payload marks and mentions the player whose turn it is per platform
     assert.match(whatsapp.caption, /1\. ⚔️ Corte de vento \(ID 7\)/);
     assert.match(whatsapp.caption, /1\. 👤 Target \(ID 0\) — 60\/110 HP/);
     assert.match(whatsapp.caption, /0\. 🏳️ Desistir da batalha/);
-    assert.match(whatsapp.caption, /apenas quem está na vez pode agir/);
+    assert.match(whatsapp.caption, /Apenas quem está na vez pode agir/);
+    assert.match(whatsapp.caption, /em até 2 minutos/);
     assert.match(whatsapp.caption, /ataque <nome ou id>/);
-    assert.match(whatsapp.caption, /2 1 usa a ação 2 no alvo 1/);
+    assert.match(whatsapp.caption, /Envie o número do golpe e o número do alvo\./);
+    assert.match(whatsapp.caption, /Exemplo: 1 2/);
+    assert.match(whatsapp.caption, /O primeiro número é o golpe; o segundo é o alvo\./);
+    assert.match(whatsapp.caption, /curas usam alguém da sua equipe; ataques, um adversário/);
+    assert.match(whatsapp.caption, /somente o número do golpe, o alvo será escolhido aleatoriamente/);
+    assert.match(whatsapp.caption, /Consulte as ações novamente com .*status_batalha/);
     assert.match(
         whatsapp.caption,
         /Corte de vento \(ID 7\)\n💥 Dano ajustado ao nível 3: 22\n🔷 Mana: 3\n🟡 Stamina: 2\n❤️ HP: 1\n\n2\. ⚔️ Golpe extra/

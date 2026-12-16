@@ -109,6 +109,23 @@ test("local shops use the compact wallet and store navigation bar", () => {
   assert.match(cosmeticsHtml, /updateLiveProfile\(\)/);
 });
 
+test("economy tasks navigation links to RPG with the selected platform and group", () => {
+  const html = webServer.renderEconomyTasks({
+    platform: "whatsapp",
+    groupId: "group@g.us",
+    account: { balance: 0, monochromes: 0 },
+    taskStatuses: [],
+    storeItems: [],
+    economyEnabled: true,
+    platformOffline: false
+  });
+
+  assert.match(
+    html,
+    /<a href="\/rpg\?plataforma=whatsapp&grupo=group%40g\.us">⚔ RPG<\/a>/
+  );
+});
+
 test("offline member panel shows saved data and keeps the local superuser link", () => {
   const data = createLocalPanelData();
   data.communityVip.shopOffers = [{
@@ -123,6 +140,10 @@ test("offline member panel shows saved data and keeps the local superuser link",
   assert.equal((html.match(/\/tarefas-economia\?plataforma=whatsapp/g) || []).length, 1);
   assert.match(html, /Loja &amp; tarefas/);
   assert.match(html, /\/mercado-local\?plataforma=whatsapp/);
+  assert.match(
+    html,
+    /href="\/rpg\?plataforma=whatsapp&grupo=group%40g\.us"><span>⚔<\/span><strong>RPG<\/strong>/
+  );
   assert.doesNotMatch(html, /data-local-vip-action/);
   assert.doesNotMatch(html, /Comprar com SatCoins/);
   assert.doesNotMatch(html, /\/painel-admin\?plataforma=whatsapp/);
@@ -153,16 +174,20 @@ test("store tasks API exposes tasks, store availability and robbery targets", ()
       account: {
         balance: 100000,
         monochromes: 3,
-        shieldCharges: 0
+        shieldCharges: 0,
+        rpgBattleRewardRemaining: 2
       }
     },
     taskState: null,
     taskStatuses: [
       { key: "trabalho", available: false, used: 5, limit: 5, remaining: 0 },
-      { key: "pesca", available: true, used: 0, limit: 5, remaining: 5 }
+      { key: "pesca", available: true, used: 0, limit: 5, remaining: 5 },
+      { key: "transferencia", available: false, used: 3, limit: 3, remaining: 0 }
     ],
     storeItems: [
       { key: "work", name: "resetar trabalho", position: 1, price: 10000, rarity: "common", product: false },
+      { key: "transfer", name: "resetar transferência", position: 5, price: 10000, rarity: "common", product: false },
+      { key: "rpg_battle", name: "resetar recompensas de batalha", position: 10, price: 30000, rarity: "common", product: false },
       { key: "monocromo", name: "monocromo", position: 8, price: 50000, rarity: "common", product: true }
     ],
     cooldownSeconds: 3,
@@ -181,6 +206,9 @@ test("store tasks API exposes tasks, store availability and robbery targets", ()
   assert.equal(payload.tasks.length, 6);
   assert.equal(payload.tasks.find(task => task.key === "trabalho").status.remaining, 0);
   assert.equal(payload.store.items.find(item => item.key === "work").available, true);
+  assert.equal(payload.store.items.find(item => item.key === "transfer").available, true);
+  assert.equal(payload.store.items.find(item => item.key === "rpg_battle").available, false);
+  assert.equal(payload.store.items.find(item => item.key === "rpg_battle").availabilityReason, "not_ready");
   assert.equal(payload.store.items.find(item => item.key === "monocromo").available, true);
   assert.equal(payload.monochromePurchase.unitPriceMinorUnits, 50000);
   assert.equal(payload.monochromePurchase.discountPercent, 10);
@@ -599,7 +627,7 @@ test("economy task page combines colored reset states and eligible quick purchas
     groupName: "Grupo de teste",
     economyEnabled: true,
     platformOffline: false,
-    account: { balance: 100000 },
+    account: { balance: 100000, rpgBattleRewardRemaining: 0 },
     taskStatuses,
     storeItems: economy.getStoreItems(),
     cooldownSeconds: 7,
@@ -617,6 +645,10 @@ test("economy task page combines colored reset states and eligible quick purchas
   assert.match(html, /data-reset-purchase="fishing"[^>]*disabled/);
   assert.match(html, /data-reset-purchase="all"[^>]*>Comprar reset<\/button>/);
   assert.match(html, /data-reset-purchase="casino"/);
+  assert.match(html, /class="task-status ready" id="store-status-transfer"/);
+  assert.match(html, /data-reset-purchase="transfer"[^>]*>Comprar reset<\/button>/);
+  assert.match(html, /class="task-status ready" id="store-status-rpg_battle">Limite esgotado · disponível para compra/);
+  assert.match(html, /data-reset-purchase="rpg_battle"[^>]*>Comprar reset<\/button>/);
   assert.match(html, /data-economy-purchase="shield"[^>]*>Comprar<\/button>/);
   assert.match(html, /data-economy-purchase="monocromo"[^>]*>Comprar<\/button>/);
   assert.match(html, /id="monochromePurchaseInput"[^>]*type="number"/);
@@ -642,6 +674,7 @@ test("economy task page combines colored reset states and eligible quick purchas
   assert.match(insufficientBalanceHtml, /data-reset-purchase="work"[^>]*disabled/);
   assert.match(insufficientBalanceHtml, /class="task-status exhausted" id="store-status-shield">Saldo mínimo:/);
   assert.match(insufficientBalanceHtml, /class="task-status exhausted" id="store-status-monocromo">Saldo insuficiente/);
+  assert.match(insufficientBalanceHtml, /id="store-status-rpg_battle">Recompensas disponíveis: 5\/5/);
   assert.match(insufficientBalanceHtml, /data-economy-purchase="shield"[^>]*disabled/);
   assert.match(insufficientBalanceHtml, /data-economy-purchase="monocromo"[^>]*disabled/);
 });

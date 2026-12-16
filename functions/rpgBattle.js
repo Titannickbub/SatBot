@@ -6,7 +6,9 @@ const rpgPlayer = require("./rpgPlayer");
 const localXp = require("./xp");
 
 const DEFAULT_FILE = path.join(__dirname, "..", "settings", "rpg", "batalhas.json");
-const TURN_TIMEOUT_MS = 60_000;
+const TURN_TIMEOUT_MS = 120_000;
+const CHALLENGE_TIMEOUT_MS = 60_000;
+const WEB_ROOM_TIMEOUT_MS = 30 * 60_000;
 const WINNER_XP = 10;
 const LOSER_XP = 1;
 
@@ -246,7 +248,8 @@ function getCurrentActor(battle) {
 function createBattleStore({
     filePath = DEFAULT_FILE,
     scheduleTimers = true,
-    challengeTimeoutMs = TURN_TIMEOUT_MS,
+    challengeTimeoutMs = CHALLENGE_TIMEOUT_MS,
+    webRoomTimeoutMs = WEB_ROOM_TIMEOUT_MS,
     now = () => Date.now()
 } = {}) {
     let data = emptyData();
@@ -256,6 +259,7 @@ function createBattleStore({
     let xpStore = localXp;
     let economyStore = economy;
     const timers = new Map();
+    const joiningRooms = new Set();
 
     function profilesForScope(scopeId) {
         if (!rpgGroupStore || !scopeId) {
@@ -294,35 +298,51 @@ function createBattleStore({
         clearTimer(`challenge:${challengeId}`);
     }
 
-    function activeBattleForPlayer(centralId, platform, scopeId) {
+    function recordMatchesMode(record, mode = "platform") {
+        return (record.mode || "platform") === mode;
+    }
+
+    function activeBattleForPlayer(centralId, platform, scopeId, mode = "platform") {
         return data.battles.find(battle =>
             battle.status === "active" &&
+            recordMatchesMode(battle, mode) &&
             battle.platform === platform &&
             battle.scopeId === scopeId &&
             battle.players.some(player => player.centralId === centralId)
         ) || null;
     }
 
-    function activeBattleForScope(platform, scopeId) {
+    function activeWebBattleForPlayer(centralId) {
         return data.battles.find(battle =>
             battle.status === "active" &&
+            recordMatchesMode(battle, "web") &&
+            battle.players.some(player => player.centralId === centralId)
+        ) || null;
+    }
+
+    function activeBattleForScope(platform, scopeId, mode = "platform") {
+        return data.battles.find(battle =>
+            battle.status === "active" &&
+            recordMatchesMode(battle, mode) &&
             battle.platform === platform &&
             battle.scopeId === scopeId
         ) || null;
     }
 
-    function pendingChallengeForScope(platform, scopeId) {
+    function pendingChallengeForScope(platform, scopeId, mode = "platform") {
         return data.challenges.find(challenge =>
+            recordMatchesMode(challenge, mode) &&
             challenge.platform === platform &&
             challenge.scopeId === scopeId
         ) || null;
     }
 
-    function hasPendingChallenge(centralId, platform, scopeId) {
+    function hasPendingChallenge(centralId, platform, scopeId, mode = "platform") {
         return data.challenges.some(challenge =>
+            recordMatchesMode(challenge, mode) &&
             challenge.platform === platform &&
             challenge.scopeId === scopeId &&
-            [challenge.challenger.centralId, challenge.opponent.centralId].includes(centralId)
+            [challenge.challenger?.centralId, challenge.opponent?.centralId].includes(centralId)
         );
     }
 
@@ -693,6 +713,7 @@ function createBattleStore({
         const createdAt = now();
         const challenge = {
             id,
+            mode: "platform",
             platform: message.platform,
             chatId: String(message.chatId),
             threadId: message.threadId || null,
@@ -731,6 +752,7 @@ function createBattleStore({
         data.challenges.splice(challengeIndex, 1);
         clearChallengeTimer(challenge.id);
         save();
+        if (recordMatchesMode(challenge, "web")) return clone(challenge);
         const send = require("./send");
         await send.text(
             challenge.platform,
@@ -746,28 +768,35 @@ function createBattleStore({
         message,
         centralId,
         centralName,
-        catalog
+        catalog,
+        mode = "platform"
     }) {
         ensureInitialized();
         const scope = assertGroup(message);
-        const challengeIndex = data.challenges.findIndex(entry => entry.id === challengeId);
+        let challengeIndex = data.challenges.findIndex(entry => entry.id === challengeId);
         const challenge = data.challenges[challengeIndex];
         if (!challenge) throw new Error("Desafio não encontrado ou já respondido.");
+        if (!recordMatchesMode(challenge, mode)) {
+            throw new Error("Esse desafio pertence a outro modo de batalha.");
+        }
         if (challenge.platform !== message.platform || challenge.scopeId !== scope.id) {
             throw new Error("Esse desafio pertence a outro grupo ou plataforma.");
         }
-        if (challenge.opponent.centralId !== centralId) {
+        if (challenge.opponent?.centralId !== centralId) {
             throw new Error("Somente o usuário desafiado pode aceitar.");
         }
         if (Date.parse(challenge.expiresAt) <= now()) {
             await expireChallenge(challenge.id);
             throw new Error("Esse desafio expirou por falta de resposta.");
         }
-        if (activeBattleForScope(message.platform, scope.id)) {
+        if (mode !== "web" && activeBattleForScope(message.platform, scope.id, mode)) {
             throw new Error("Já existe uma batalha ativa neste chat.");
         }
-        if ([challenge.challenger.centralId, centralId].some(playerId =>
-            activeBattleForPlayer(playerId, message.platform, scope.id)
+        if (mode === "web" && [challenge.challenger.centralId, centralId].some(activeWebBattleForPlayer)) {
+            throw new Error("Um dos jogadores já está em uma batalha web ativa.");
+        }
+        if (mode !== "web" && [challenge.challenger.centralId, centralId].some(playerId =>
+            activeBattleForPlayer(playerId, message.platform, scope.id, mode)
         )) {
             throw new Error("Um dos jogadores já está em uma batalha neste grupo.");
         }
@@ -807,6 +836,7 @@ function createBattleStore({
         const battle = {
             id,
             challengeId,
+            mode,
             platform: message.platform,
             chatId: challenge.chatId,
             threadId: challenge.threadId,
@@ -831,6 +861,8 @@ function createBattleStore({
         );
         await persistTeamMoveLearning(profiles, challenge.challenger.centralId, challengerTeamState);
         await persistTeamMoveLearning(profiles, centralId, opponentTeamState);
+        challengeIndex = data.challenges.findIndex(entry => entry.id === challenge.id);
+        if (challengeIndex < 0) throw new Error("Desafio não encontrado ou já respondido.");
         data.challenges.splice(challengeIndex, 1);
         clearChallengeTimer(challenge.id);
         rememberBattle(battle);
@@ -871,11 +903,13 @@ function createBattleStore({
         ensureInitialized();
         const scope = assertGroup(message);
         const challenges = data.challenges.filter(challenge =>
+            recordMatchesMode(challenge, "platform") &&
             challenge.platform === message.platform &&
             challenge.groupId === scope.groupId
         );
         const battles = data.battles.filter(battle =>
             battle.status === "active" &&
+            recordMatchesMode(battle, "platform") &&
             battle.platform === message.platform &&
             battle.groupId === scope.groupId
         );
@@ -892,6 +926,136 @@ function createBattleStore({
     function getBattleForPlayer(centralId, platform, scopeId) {
         const battle = activeBattleForPlayer(centralId, platform, scopeId);
         return battle ? clone(battle) : null;
+    }
+
+    function getWebBattleForPlayer(centralId) {
+        const battle = activeWebBattleForPlayer(centralId);
+        return battle ? clone(battle) : null;
+    }
+
+    function getWebRooms(message) {
+        ensureInitialized();
+        const scope = assertGroup(message);
+        return clone(data.challenges.filter(challenge =>
+            recordMatchesMode(challenge, "web") &&
+            challenge.platform === message.platform &&
+            challenge.scopeId === scope.id
+        ));
+    }
+
+    function createWebRoom({ message, centralId, centralName, catalog }) {
+        ensureInitialized();
+        const scope = assertGroup(message);
+        if (!centralId) throw new Error("Conta Central não identificada.");
+        if (activeWebBattleForPlayer(centralId)) {
+            throw new Error("Você já está em uma batalha web ativa.");
+        }
+        const account = centralAccounts.getCentralById(centralId);
+        if (!account) throw new Error("Conta Central do jogador não encontrada.");
+        const profiles = profilesForScope(scope.groupKey);
+        if (!profiles) throw new Error("Armazenamento RPG indisponível.");
+        const profile = profiles.getRpgProfile(centralId);
+        let team;
+        try {
+            team = getTeamSnapshot(profile, catalog);
+        } catch (error) {
+            if (/^Monte uma equipe com 1 a 3 personagens/.test(error.message)) {
+                throw new Error("Você ainda não possui uma equipe configurada. Escolha um personagem inicial comum e configure sua equipe antes de batalhar.");
+            }
+            throw error;
+        }
+
+        const createdAt = now();
+        const room = {
+            id: crypto.randomUUID().replace(/-/g, "").slice(0, 10),
+            mode: "web",
+            platform: message.platform,
+            chatId: String(message.chatId),
+            threadId: message.threadId || null,
+            scopeId: scope.id,
+            groupId: scope.groupId,
+            profileScopeId: scope.groupKey,
+            createdAt: new Date(createdAt).toISOString(),
+            expiresAt: new Date(createdAt + webRoomTimeoutMs).toISOString(),
+            challenger: {
+                centralId,
+                platformId: String(message.userId),
+                name: centralName || message.displayName || message.username || String(message.userId),
+                team
+            },
+            opponent: null
+        };
+        data.challenges.push(room);
+        save();
+        scheduleChallengeTimeout(room);
+        return clone(room);
+    }
+
+    async function joinWebRoom({ roomId, message, centralId, centralName, catalog }) {
+        ensureInitialized();
+        const scope = assertGroup(message);
+        if (!centralId) throw new Error("Conta Central não identificada.");
+        if (activeWebBattleForPlayer(centralId)) {
+            throw new Error("Você já está em uma batalha web ativa.");
+        }
+        const room = data.challenges.find(challenge =>
+            recordMatchesMode(challenge, "web") && challenge.id === roomId
+        );
+        if (!room || room.platform !== message.platform || room.scopeId !== scope.id) {
+            throw new Error("Sala não encontrada neste grupo ou já encerrada.");
+        }
+        if (room.challenger.centralId === centralId) {
+            throw new Error("Você não pode entrar na própria sala.");
+        }
+        if (Date.parse(room.expiresAt) <= now()) {
+            await expireChallenge(room.id);
+            throw new Error("Essa sala expirou.");
+        }
+        if (joiningRooms.has(room.id)) throw new Error("Outro jogador já está entrando nessa sala.");
+        joiningRooms.add(room.id);
+        clearChallengeTimer(room.id);
+        room.opponent = {
+            centralId,
+            platformId: String(message.userId),
+            name: centralName || message.displayName || message.username || String(message.userId)
+        };
+        try {
+            return await acceptChallenge({
+                challengeId: room.id,
+                message,
+                centralId,
+                centralName,
+                catalog,
+                mode: "web"
+            });
+        } catch (error) {
+            if (data.challenges.includes(room)) {
+                room.opponent = null;
+                save();
+                scheduleChallengeTimeout(room);
+            }
+            throw error;
+        } finally {
+            joiningRooms.delete(room.id);
+        }
+    }
+
+    function cancelWebRoom({ roomId, message, centralId }) {
+        ensureInitialized();
+        const scope = assertGroup(message);
+        if (joiningRooms.has(roomId)) throw new Error("Outro jogador já está entrando nessa sala.");
+        const index = data.challenges.findIndex(challenge =>
+            recordMatchesMode(challenge, "web") &&
+            challenge.id === roomId &&
+            challenge.platform === message.platform &&
+            challenge.scopeId === scope.id &&
+            challenge.challenger?.centralId === centralId
+        );
+        if (index < 0) throw new Error("Sala não encontrada ou você não é o criador.");
+        const [room] = data.challenges.splice(index, 1);
+        clearChallengeTimer(room.id);
+        save();
+        return clone(room);
     }
 
     function getTurnState(battle) {
@@ -1071,7 +1235,8 @@ function createBattleStore({
         const send = require("./send");
         const winner = battle.players[battle.winnerSide];
         const loser = battle.players[1 - battle.winnerSide];
-        const summary = `⏰ ${loser.name} não agiu em 60 segundos. ${winner.name} venceu por tempo. XP: ${WINNER_XP} para o vencedor e ${LOSER_XP} para o perdedor.`;
+        if (recordMatchesMode(battle, "web")) return clone(battle);
+        const summary = `⏰ ${loser.name} não agiu em 2 minutos. ${winner.name} venceu por tempo. XP: ${WINNER_XP} para o vencedor e ${LOSER_XP} para o perdedor.`;
         const { renderVictoryBanner } = require("./rpgBattleBanner");
         const bannerBuffer = await renderVictoryBanner(battle).catch(() => null);
         if (bannerBuffer && battle.platform === "discord") {
@@ -1088,7 +1253,7 @@ function createBattleStore({
                     embed: {
                         color: 0x28a879,
                         title: "🏁 Batalha encerrada",
-                        description: `⏰ ${escapeMd(loser.name)} não agiu em 60 segundos.\n🏆 ${winnerMention} venceu por tempo! (+${WINNER_XP} XP / ${escapeMd(loser.name)}: +${LOSER_XP} XP)`,
+                        description: `⏰ ${escapeMd(loser.name)} não agiu em 2 minutos.\n🏆 ${winnerMention} venceu por tempo! (+${WINNER_XP} XP / ${escapeMd(loser.name)}: +${LOSER_XP} XP)`,
                         image: { url: `attachment://${fileName}` }
                     },
                     files: [{ attachment: bannerBuffer, name: fileName }],
@@ -1134,11 +1299,16 @@ function createBattleStore({
         init,
         setTeam,
         createChallenge,
+        createWebRoom,
+        getWebRooms,
+        joinWebRoom,
+        cancelWebRoom,
         acceptChallenge,
         declineChallenge,
         expireChallenge,
         cancelAllInGroup,
         getBattleForPlayer,
+        getWebBattleForPlayer,
         getTurnState,
         attack,
         surrender,
@@ -1164,5 +1334,6 @@ module.exports = defaultStore;
 module.exports.createBattleStore = createBattleStore;
 module.exports.getBattleScope = assertGroup;
 module.exports.TURN_TIMEOUT_MS = TURN_TIMEOUT_MS;
+module.exports.CHALLENGE_TIMEOUT_MS = CHALLENGE_TIMEOUT_MS;
 module.exports.WINNER_XP = WINNER_XP;
 module.exports.LOSER_XP = LOSER_XP;

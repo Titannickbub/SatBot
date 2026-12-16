@@ -112,7 +112,7 @@ function promptForCharacter(message, draft, interaction = null) {
     const prefix = getCommandPrefix(message);
     const prompts = {
         nome: `Informe o nome do personagem com \`${prefix}rpgpersonagem continuar <nome>\`.`,
-        base: `Informe a base/obra de origem do personagem (ex.: REZERO), usando \`${prefix}rpgpersonagem continuar <base>\`.`,
+        base: `Informe a base/obra de origem do personagem (ex.: NARUTO, REZERO), usando \`${prefix}rpgpersonagem continuar <base>\`.`,
         sexo: `Escolha o sexo do personagem. No WhatsApp, use \`${prefix}rpgpersonagem sexo <opção>\`.`,
         hp: "Informe o HP inicial (> 0).",
         mana: "Informe a mana inicial (>= 0).",

@@ -1235,6 +1235,169 @@ test("only one challenge or active battle can occupy a chat at a time", async ()
     }
 });
 
+test("web rooms can coexist in a group, stay isolated from platform challenges, and allow one active match per player", async () => {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), "satbot-rpg-web-rooms-"));
+    const accounts = makeAccounts();
+    const catalog = makeCatalog();
+    const store = battleModule.createBattleStore({
+        filePath: path.join(directory, "batalhas.json"),
+        scheduleTimers: false
+    });
+    await initializeStore(store, accounts);
+
+    try {
+        await store.setTeam("central-a", [0], catalog, "discord:guild-1");
+        await store.setTeam("central-b", [1], catalog, "discord:guild-1");
+        await store.setTeam("central-c", [2], catalog, "discord:guild-1");
+        const firstRoom = store.createWebRoom({
+            message: makeMessage("user-a"),
+            centralId: "central-a",
+            centralName: "Alpha",
+            catalog
+        });
+        const secondRoom = store.createWebRoom({
+            message: makeMessage("user-c"),
+            centralId: "central-c",
+            centralName: "Gamma",
+            catalog
+        });
+        const platformChallenge = store.createChallenge({
+            message: makeMessage("user-a"),
+            centralId: "central-a",
+            opponentCentralId: "central-b",
+            opponentPlatformId: "user-b",
+            catalog
+        });
+
+        assert.equal(firstRoom.mode, "web");
+        assert.equal(secondRoom.mode, "web");
+        assert.equal(store.getWebRooms(makeMessage("user-a")).length, 2);
+        assert.equal(store.data.challenges.some(entry => entry.id === platformChallenge.id), true);
+
+        const battle = await store.joinWebRoom({
+            roomId: firstRoom.id,
+            message: makeMessage("user-b"),
+            centralId: "central-b",
+            centralName: "Beta",
+            catalog
+        });
+        assert.equal(battle.mode, "web");
+        assert.equal(store.getWebBattleForPlayer("central-a").id, battle.id);
+        assert.equal(store.getBattleForPlayer("central-a", "discord", firstRoom.scopeId), null);
+        assert.deepEqual(store.cancelAllInGroup(makeMessage("admin")), {
+            challenges: 1,
+            battles: 0
+        });
+        assert.equal(store.data.challenges.some(entry => entry.id === secondRoom.id), true);
+        assert.equal(store.getWebBattleForPlayer("central-a").id, battle.id);
+        assert.throws(() => store.cancelWebRoom({
+            roomId: secondRoom.id,
+            message: { ...makeMessage("user-c"), chatId: "channel-2" },
+            centralId: "central-c"
+        }), /não é o criador|Sala não encontrada/);
+        assert.throws(() => store.createWebRoom({
+            message: makeMessage("user-b"),
+            centralId: "central-b",
+            catalog
+        }), /batalha web ativa/);
+        await assert.rejects(store.joinWebRoom({
+            roomId: secondRoom.id,
+            message: makeMessage("user-b"),
+            centralId: "central-b",
+            catalog
+        }), /batalha web ativa/);
+        assert.equal(battleModule.TURN_TIMEOUT_MS, 120_000);
+        assert.equal(battleModule.CHALLENGE_TIMEOUT_MS, 60_000);
+    } finally {
+        store.stop();
+        await fs.rm(directory, { recursive: true, force: true });
+    }
+});
+
+test("web rooms expire without sending messages to platform groups", async () => {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), "satbot-rpg-web-room-expiry-"));
+    const accounts = makeAccounts();
+    const catalog = makeCatalog();
+    const store = battleModule.createBattleStore({
+        filePath: path.join(directory, "batalhas.json"),
+        webRoomTimeoutMs: 20
+    });
+    const previousRegistry = global.platformRegistry;
+    const sentMessages = [];
+    global.platformRegistry = {
+        discord: {
+            async sendText(...args) {
+                sentMessages.push(args);
+            }
+        }
+    };
+    await initializeStore(store, accounts);
+
+    try {
+        await store.setTeam("central-a", [0], catalog, "discord:guild-1");
+        const room = store.createWebRoom({
+            message: makeMessage("user-a"),
+            centralId: "central-a",
+            catalog
+        });
+        await new Promise(resolve => setTimeout(resolve, 60));
+        assert.equal(store.data.challenges.some(entry => entry.id === room.id), false);
+        assert.equal(sentMessages.length, 0);
+    } finally {
+        store.stop();
+        global.platformRegistry = previousRegistry;
+        await fs.rm(directory, { recursive: true, force: true });
+    }
+});
+
+test("a web room cannot be cancelled or joined twice while a player is entering", async () => {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), "satbot-rpg-web-room-race-"));
+    const accounts = makeAccounts();
+    const catalog = makeCatalog();
+    const store = battleModule.createBattleStore({
+        filePath: path.join(directory, "batalhas.json"),
+        scheduleTimers: false
+    });
+    await initializeStore(store, accounts);
+
+    try {
+        await store.setTeam("central-a", [0], catalog, "discord:guild-1");
+        await store.setTeam("central-b", [1], catalog, "discord:guild-1");
+        await store.setTeam("central-c", [2], catalog, "discord:guild-1");
+        const room = store.createWebRoom({
+            message: makeMessage("user-a"),
+            centralId: "central-a",
+            catalog
+        });
+        const firstJoin = store.joinWebRoom({
+            roomId: room.id,
+            message: makeMessage("user-b"),
+            centralId: "central-b",
+            catalog
+        });
+        const secondJoin = store.joinWebRoom({
+            roomId: room.id,
+            message: makeMessage("user-c"),
+            centralId: "central-c",
+            catalog
+        });
+
+        assert.throws(() => store.cancelWebRoom({
+            roomId: room.id,
+            message: makeMessage("user-a"),
+            centralId: "central-a"
+        }), /entrando nessa sala/);
+        const results = await Promise.allSettled([firstJoin, secondJoin]);
+        assert.equal(results.filter(result => result.status === "fulfilled").length, 1);
+        assert.equal(results.filter(result => result.status === "rejected").length, 1);
+        assert.equal(store.data.battles.filter(battle => battle.mode === "web").length, 1);
+        assert.equal(store.data.challenges.some(challenge => challenge.id === room.id), false);
+    } finally {
+        store.stop();
+        await fs.rm(directory, { recursive: true, force: true });
+    }
+});
+
 test("pending challenges expire after one minute and notify the group", async () => {
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), "satbot-rpg-challenge-timeout-"));
     const accounts = makeAccounts();
@@ -1396,7 +1559,7 @@ test("effect affinity blocks status while still allowing immediate weakness dama
     }
 });
 
-test("the 60-second turn timeout ends the match and grants the configured XP", async () => {
+test("the 2-minute turn timeout ends the match and grants the configured XP", async () => {
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), "satbot-rpg-battle-timeout-"));
     const previousRegistry = global.platformRegistry;
     global.platformRegistry = {

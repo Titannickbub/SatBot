@@ -11,7 +11,7 @@ function renderPage(platform) {
     const characterForm = (id, edit = false) => `
       <form id="${id}" class="character-form">
         ${edit ? '<label>Personagem<select name="id" data-window-target="characters" required><option value="">Selecione um personagem</option></select></label>' : ""}
-        <div class="grid"><label>Nome<input name="nome" maxlength="80" required></label><label>Base/obra de origem<input name="base" maxlength="80" placeholder="Ex.: REZERO" required></label></div>
+        <div class="grid"><label>Nome<input name="nome" maxlength="80" required></label><label>Base/obra de origem<input name="base" maxlength="80" placeholder="Ex.: Naruto, REZERO" required></label></div>
         <label>Sexo<select name="sexo" required><option value="">Selecione</option>${sexOptions}</select></label>
         <label>Imagem (opcional na edição; PNG, JPEG, GIF ou WebP, até 8 MB)<input name="imagem" type="file" accept="image/png,image/jpeg,image/gif,image/webp" ${edit ? "" : "required"}></label>
         <label>Raridade<select name="raridade" required>${rarityOptions}</select><span class="hint">Personagens comuns podem ser escolhidos como personagem inicial gratuito.</span></label>

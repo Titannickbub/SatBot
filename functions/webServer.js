@@ -19,6 +19,10 @@ const auditLogs = require("./auditLogs");
 const { getCurrentChangelog } = require("./changelog");
 const rpgMaker = require("./rpgMaker");
 const rpgMakerWeb = require("./rpgMakerWeb");
+const rpgWebDashboard = require("./rpgWebDashboard");
+const rpgBattle = require("./rpgBattle");
+const rpgPlayer = require("./rpgPlayer");
+const rpgGroupStore = require("./rpgGroupStore");
 const config = require("./config");
 const send = require("./send");
 const activity = require("./activity");
@@ -270,6 +274,54 @@ function profileMessage(platform, groupId, userId) {
   };
 }
 
+function serializeRpgFighter(fighter) {
+  return {
+    characterId: fighter.characterId,
+    name: fighter.name,
+    level: fighter.level,
+    hp: fighter.hp,
+    maxHp: fighter.maxHp,
+    mana: fighter.mana,
+    maxMana: fighter.maxMana,
+    stamina: fighter.stamina,
+    maxStamina: fighter.maxStamina,
+    effects: (fighter.effects || []).map(effect => ({
+      name: effect.nome || effect.name || "Efeito"
+    }))
+  };
+}
+
+function serializeRpgWebBattle(battle, centralId) {
+  const mySide = battle.players.findIndex(player => player.centralId === centralId);
+  if (mySide < 0 || battle.mode !== "web") return null;
+  const players = battle.players.map(player => ({
+    name: player.name,
+    team: player.team.map(serializeRpgFighter)
+  }));
+  let turn = null;
+  if (battle.status === "active") {
+    const turnState = rpgBattle.getTurnState(battle);
+    turn = {
+      actorName: turnState.actor.fighter.name,
+      isYourTurn: turnState.actor.player.centralId === centralId,
+      availableMoves: turnState.availableMoves,
+      availableTargets: turnState.availableTargets,
+      healingTargets: turnState.availableHealingTargets
+    };
+  }
+  return {
+    id: battle.id,
+    status: battle.status,
+    round: battle.round,
+    turnDeadlineAt: battle.turnDeadlineAt,
+    players,
+    mySide,
+    winnerSide: battle.winnerSide,
+    reason: battle.reason,
+    turn
+  };
+}
+
 async function executeWebEconomyTask(message, centralAccountId, taskState) {
   const result = await economyTaskFlow.executeTask(message, centralAccountId, taskState);
   return result.state;
@@ -511,6 +563,36 @@ async function isPlatformGroupMember(platform, groupId, platformId) {
   }
 
   return false;
+}
+
+const rpgGroupMembershipCache = new Map();
+const RPG_GROUP_MEMBERSHIP_CACHE_TTL_MS = 30_000;
+
+async function verifyRpgGroupMembership(platform, groupId, platformAccount) {
+  const platformId = String(platformAccount.platformId);
+  if (!isPlatformConnected(platform)) {
+    const cachedGroups = Array.isArray(platformAccount.cachedGroups) ? platformAccount.cachedGroups : [];
+    if (cachedGroups.some(group => String(group.id) === groupId)) return true;
+    throw new Error("A plataforma está offline e não há uma associação em grupo salva para validar.");
+  }
+
+  const cacheKey = `${platform}:${platformId}:${groupId}`;
+  const cached = rpgGroupMembershipCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) return true;
+
+  const isMember = await isPlatformGroupMember(platform, groupId, platformId);
+  if (!isMember) {
+    rpgGroupMembershipCache.delete(cacheKey);
+    return false;
+  }
+  rpgGroupMembershipCache.set(cacheKey, {
+    expiresAt: Date.now() + RPG_GROUP_MEMBERSHIP_CACHE_TTL_MS
+  });
+  if (rpgGroupMembershipCache.size > 5000) {
+    const oldestKey = rpgGroupMembershipCache.keys().next().value;
+    if (oldestKey) rpgGroupMembershipCache.delete(oldestKey);
+  }
+  return true;
 }
 
 function getPlatformAdapter(platform) {
@@ -2755,6 +2837,19 @@ function getLocalGroupMessage(platform, groupId, platformId) {
   return profileMessage(platform, groupId, platformId);
 }
 
+function getRpgBattleRewardRemaining(account, today = economy.getLocalDate()) {
+  if (!account || account.rpgBattleRewardDate !== today) {
+    return economy.RPG_BATTLE_REWARD_STOCK;
+  }
+  const remaining = account.rpgBattleRewardRemaining;
+  if (!Number.isSafeInteger(remaining) ||
+      remaining < 0 ||
+      remaining > economy.RPG_BATTLE_REWARD_STOCK) {
+    throw new Error("A cota diária de recompensas RPG está inválida.");
+  }
+  return remaining;
+}
+
 function isPlatformConnected(platform) {
   if (platform === "whatsapp") return whatsappConnection.isConnected(global.whatsappSock);
   if (platform === "discord") return Boolean(global.discordClient?.isReady?.());
@@ -2864,7 +2959,8 @@ async function getLocalAccountData(central, platform, groupId, { allowOffline = 
       casinoCount: account.casinoDate === today ? Number(account.casinoCount) || 0 : 0,
       robberyCount: account.robberyDate === today ? Number(account.robberyCount) || 0 : 0,
       transferCount: account.transferDate === today ? Number(account.transferCount) || 0 : 0,
-      shieldCharges: Number(account.shieldCharges) || 0
+      shieldCharges: Number(account.shieldCharges) || 0,
+      rpgBattleRewardRemaining: getRpgBattleRewardRemaining(account, today)
     } : {
       balance: 0,
       vaultBalance: 0,
@@ -2877,7 +2973,8 @@ async function getLocalAccountData(central, platform, groupId, { allowOffline = 
       casinoCount: 0,
       robberyCount: 0,
       transferCount: 0,
-      shieldCharges: 0
+      shieldCharges: 0,
+      rpgBattleRewardRemaining: economy.RPG_BATTLE_REWARD_STOCK
     },
     dailyProfits: profits?.profits || null,
     dailyProfitTotal: profits?.total || 0,
@@ -2972,6 +3069,9 @@ function renderEconomyTasks(data) {
   const accountBalance = Number(data.account?.balance) || 0;
   const monochromeCount = Number(data.account?.monochromes) || 0;
   const shieldCharges = Number(data.account?.shieldCharges) || 0;
+  const rpgBattleRewardRemaining = Number(
+    data.account?.rpgBattleRewardRemaining ?? economy.RPG_BATTLE_REWARD_STOCK
+  );
   const minimumShieldBalance = economy.MIN_SHIELD_BALANCE;
   const hasPendingTask = data.taskState?.status === "pending";
   const taskActionsAvailable = data.economyEnabled && !data.platformOffline;
@@ -2982,12 +3082,15 @@ function renderEconomyTasks(data) {
   const getStoreItemState = item => {
     const isMonochrome = item.key === "monocromo";
     const isShield = item.key === "shield";
+    const isRpgBattle = item.key === "rpg_battle";
     const eligible = isMonochrome
       ? monochromeCount < Number.MAX_SAFE_INTEGER
       : isShield
         ? shieldCharges === 0 && accountBalance >= minimumShieldBalance
-        : item.requirements.length > 0 &&
-          item.requirements.every(key => Number(taskStatuses.get(key)?.remaining) === 0);
+        : isRpgBattle
+          ? rpgBattleRewardRemaining === 0
+          : item.requirements.length > 0 &&
+            item.requirements.every(key => Number(taskStatuses.get(key)?.remaining) === 0);
     const canPurchase = taskActionsAvailable && !hasPendingTask && eligible &&
       accountBalance >= item.price;
     const statusText = canPurchase
@@ -2998,6 +3101,8 @@ function renderEconomyTasks(data) {
         ? `Escudo ativo · ${shieldCharges} carga(s)`
         : isShield && accountBalance < minimumShieldBalance
           ? `Saldo mínimo: ${economy.formatMoney(minimumShieldBalance)}`
+          : isRpgBattle && !eligible
+            ? `Recompensas disponíveis: ${rpgBattleRewardRemaining}/${economy.RPG_BATTLE_REWARD_STOCK}`
           : !isMonochrome && !isShield && !eligible
             ? item.key === "all"
               ? "Disponível quando trabalho, pesca, mineração e roubo esgotarem"
@@ -3048,14 +3153,17 @@ function renderEconomyTasks(data) {
       : "";
     return `<article class="task-card"><div class="task-card-top"><div class="task-card-icon" aria-hidden="true">${task.icon}</div><div class="task-card-copy"><h2>${task.title}</h2><p>${task.description}</p></div></div><div class="task-card-statuses"><small class="task-status ${statusClass}" id="task-status-${task.key}">${escapeHtml(statusText)}</small>${resetStatus}</div><div class="task-card-actions"><button type="button" class="task-button" data-task-button="${task.key}" ${disabled ? "disabled" : ""}>${buttonText}</button>${resetButton}</div></article>`;
   }).join("");
-  const storeCards = storeItems.filter(item => item.product || item.key === "all").map(item => {
+  const storeCards = storeItems.filter(item =>
+    item.product || ["all", "transfer", "rpg_battle"].includes(item.key)
+  ).map(item => {
     const { canPurchase, statusText, statusClass } = getStoreItemState(item);
     const isMonochrome = item.key === "monocromo";
     const isShield = item.key === "shield";
+    const isRpgBattle = item.key === "rpg_battle";
     const cardId = isMonochrome || isShield ? `store-${item.key}` : `reset-${item.key}`;
     const purchaseAttribute = !item.product ? `data-reset-purchase="${escapeHtml(item.key)}"` : "";
     const buttonLabel = item.product ? "Comprar" : "Comprar reset";
-    const icon = isShield ? "🛡️" : isMonochrome ? "🎟️" : "🔄";
+    const icon = isShield ? "🛡️" : isMonochrome ? "🎟️" : isRpgBattle ? "⚔️" : "🔄";
     return `<article class="reset-card ${canPurchase ? "is-ready" : "is-unavailable"}" id="${cardId}" data-store-item="${escapeHtml(item.key)}" data-store-price="${Number(item.price) || 0}">
       <div class="reset-card-copy"><h3><span aria-hidden="true">${icon}</span> ${escapeHtml(item.name)}</h3><small class="task-status ${statusClass}" id="store-status-${escapeHtml(item.key)}">${escapeHtml(statusText)}</small>${isShield && shieldCharges > 0 ? `<small class="store-item-detail">Cargas restantes: ${shieldCharges}</small>` : ""}${isMonochrome ? `<small class="store-item-detail" id="monochromeCount">Você possui ${monochromeCount} Monocromo(s)</small>` : ""}</div>
       <div class="reset-card-action"><strong>${escapeHtml(economy.formatMoney(item.price))}</strong><button class="task-button reset-button" type="button" data-economy-purchase="${escapeHtml(item.key)}" ${purchaseAttribute} ${canPurchase ? "" : "disabled"}>${buttonLabel}</button></div>
@@ -3182,7 +3290,7 @@ function renderEconomyTasks(data) {
     .tasks-topbar-copy{text-align:center}.tasks-topbar-copy strong,.tasks-topbar-copy small{display:block}.tasks-topbar-copy strong{font-size:15px}.tasks-topbar-copy small{margin-top:3px;color:#8290aa;font-size:10px}
     .tasks-walletbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:14px 0 0;padding:11px 14px;border:1px solid #ffffff12;border-radius:14px;background:#111724cc}
     .tasks-walletbar span{display:flex;align-items:center;gap:7px;color:#aab5ca;font-size:11px}.tasks-walletbar strong{color:#f5f7fb;font-size:12px}.tasks-walletbar .wallet{color:#72e7b0}.tasks-walletbar .monochrome{color:#c6bdff}
-    .tasks-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:10px;border-bottom:1px solid #ffffff12}
+    .tasks-nav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-top:10px;border-bottom:1px solid #ffffff12}
     .tasks-nav a{display:flex;align-items:center;justify-content:center;gap:7px;min-height:48px;padding:8px 5px;border-bottom:2px solid transparent;color:#8290aa;font-size:11px;font-weight:800;text-decoration:none}
     .tasks-nav a.active{border-bottom-color:#58d6a3;color:#9cf0cf}.tasks-nav a:hover{color:#dce2f3}
     .task-section{margin-top:28px}
@@ -3213,6 +3321,7 @@ function renderEconomyTasks(data) {
       <a class="active" href="/tarefas-economia?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">⌁ Loja &amp; tarefas</a>
       <a href="/loja-cosmeticos?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">◉ Cosméticos</a>
       <a href="/busca-sinais?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">✦ Sinais</a>
+      <a href="/rpg?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">⚔ RPG</a>
     </nav>
     <section class="task-section" aria-labelledby="taskSectionTitle">
       <header class="task-section-heading"><div><h2 id="taskSectionTitle">Tarefas Econômicas</h2><p>Inicie uma tarefa ou compre o reset do limite diário.</p></div></header>
@@ -3232,7 +3341,7 @@ function renderEconomyTasks(data) {
     </dialog>
     <p class="task-feedback" id="taskFeedback" role="status" aria-live="polite"></p>
     <section class="reset-store" id="reset-store" aria-labelledby="resetStoreTitle">
-      <header class="reset-store-heading"><h2 id="resetStoreTitle">Itens da Loja</h2><p>Escudo Anti-Roubo e Monocromos disponíveis para compra.</p></header>
+      <header class="reset-store-heading"><h2 id="resetStoreTitle">Itens da Loja</h2><p>Resets de atividades e recompensas, Escudo Anti-Roubo e Monocromos.</p></header>
       <div class="reset-list">${storeCards || '<p class="reset-empty">Nenhum item disponível.</p>'}</div>
     </section>
     <p class="tasks-note">${data.platformOffline ? "A plataforma está offline. Você pode consultar suas tarefas e uma espera pendente, mas precisa reconectar para iniciar ou concluir ações." : "Cada tarefa mantém os limites diários já usados pelos comandos do bot. A economia precisa estar ativada neste grupo ou servidor."}</p>
@@ -3307,6 +3416,7 @@ function renderEconomyTasks(data) {
     let balanceValue=${accountBalance};
     let monochromeCount=${monochromeCount};
     let shieldCharges=${shieldCharges};
+    let rpgBattleRewardRemaining=${rpgBattleRewardRemaining};
     let taskState=${stateJson};
     let animationFrame=null;
     let completing=false;
@@ -3346,11 +3456,14 @@ function renderEconomyTasks(data) {
         const byKey=new Map(statuses.map(status=>[status.key,status]));
         const isMonochrome=item.key==="monocromo";
         const isShield=item.key==="shield";
+        const isRpgBattle=item.key==="rpg_battle";
         const eligible=isMonochrome
           ?monochromeCount<Number.MAX_SAFE_INTEGER
           :isShield
             ?shieldCharges===0&&balanceValue>=minimumShieldBalance
-            :item.requirements.length>0&&item.requirements.every(key=>Number(byKey.get(key)?.remaining)===0);
+            :isRpgBattle
+              ?rpgBattleRewardRemaining===0
+              :item.requirements.length>0&&item.requirements.every(key=>Number(byKey.get(key)?.remaining)===0);
         const canPurchase=taskActionsAvailable&&taskState?.status!=="pending"&&eligible&&balanceValue>=item.price;
         button.disabled=!canPurchase;
         label.textContent=canPurchase
@@ -3359,6 +3472,8 @@ function renderEconomyTasks(data) {
             ?"Escudo ativo · "+shieldCharges+" carga(s)"
             :isShield&&balanceValue<minimumShieldBalance
               ?"Saldo mínimo: "+formatMoney(minimumShieldBalance)
+              :isRpgBattle&&!eligible
+                ?"Recompensas disponíveis: "+rpgBattleRewardRemaining+"/"+${economy.RPG_BATTLE_REWARD_STOCK}
               :!isMonochrome&&!isShield&&!eligible
                 ?item.key==="all"?"Disponível quando trabalho, pesca, mineração e roubo esgotarem":"Disponível quando o limite diário acabar"
                 :balanceValue<item.price
@@ -3649,20 +3764,24 @@ function renderEconomyTasks(data) {
         document.getElementById("taskPageBalance").textContent=result.balance;
         monochromeCount=Number(result.monochromes)||0;
         shieldCharges=Number(result.shieldCharges)||0;
+        if(Number.isSafeInteger(result.rpgBattleRewardRemaining))rpgBattleRewardRemaining=result.rpgBattleRewardRemaining;
         document.getElementById("taskPageMonochromes").textContent=String(monochromeCount);
         const monochromeLabel=document.getElementById("monochromeCount");
         if(monochromeLabel)monochromeLabel.textContent="Você possui "+monochromeCount+" Monocromo(s)";
         applyStatuses(result.taskStatuses||taskStatuses);
         const isMonochrome=result.itemKey==="monocromo";
         const isShield=result.itemKey==="shield";
+        const isRpgBattle=result.itemKey==="rpg_battle";
         showResult({
           kicker:"Loja & tarefas",
-          title:isMonochrome?"Monocromo comprado":isShield?"Escudo ativado":"Reset comprado",
-          icon:isMonochrome?"🎟️":isShield?"🛡️":"🔄",
+          title:isMonochrome?"Monocromo comprado":isShield?"Escudo ativado":isRpgBattle?"Recompensas de batalha restauradas":"Reset comprado",
+          icon:isMonochrome?"🎟️":isShield?"🛡️":isRpgBattle?"⚔️":"🔄",
           message:isMonochrome
             ?result.quantity+" Monocromo(s) comprado(s)."+(result.discount?" Desconto de "+result.discount+"% aplicado.":"")+" Você agora possui "+monochromeCount+"."
             :isShield
               ?"Escudo Anti-Roubo ativado com "+shieldCharges+" carga(s)."
+              :isRpgBattle
+                ?"Cota de recompensas de batalha restaurada: "+rpgBattleRewardRemaining+"/"+${economy.RPG_BATTLE_REWARD_STOCK}+"."
               :result.itemName+" foi ativado para hoje.",
           amountLabel:"Valor pago",
           amountFormatted:result.price,
@@ -3853,7 +3972,7 @@ function renderLocalAccount(data) {
     .rank-link small{display:block;margin-top:4px;color:var(--muted);font-size:10px;font-weight:500}
     .rank-link:hover{border-color:#8599ff88;background:#8599ff12}
     .rank-link span{color:#a99dff}
-    .local-store-links{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+    .local-store-links{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
     .local-store-link{display:grid;grid-template-columns:auto 1fr;align-items:center;column-gap:11px;min-height:84px;padding:14px;border:1px solid var(--line);border-radius:14px;background:#ffffff05;color:#e8ebf5;text-decoration:none;transition:transform .16s ease,border-color .16s ease,background .16s ease}
     .local-store-link:hover,.local-store-link:focus-visible{transform:translateY(-2px);border-color:#a99dff88;background:#a99dff0d;outline:2px solid #a99dff44;outline-offset:2px}
     .local-store-link>span{grid-row:span 2;font-size:23px}
@@ -3915,12 +4034,14 @@ function renderLocalAccount(data) {
     .rank-links{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
     .rank-link{justify-content:space-between;padding:13px;border-color:#8b7bff55;background:#8877ff12}
     .rank-link:hover{border-color:#a99dff;background:#8877ff22}
-    .local-store-links{grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+    .local-store-links{grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
     .local-store-link{min-height:96px;border-color:#ffffff12;background:#ffffff05}
     .bot-store-link{border-color:#9b87ff55;background:#9b87ff12}
     .market-store-link{border-color:#45d69755;background:#45d69712}
     .cosmetics-store-link{border-color:#f0a8c655;background:#f0a8c612}
     .signal-search-link{border-color:#48b9ea55;background:#48b9ea12}
+    .rpg-store-link{border-color:#d15beb66;background:linear-gradient(145deg,#c744e822,#7857ef12)}
+    .rpg-store-link:hover,.rpg-store-link:focus-visible{border-color:#e18bff;background:linear-gradient(145deg,#c744e833,#7857ef20)}
     .local-stats{gap:10px}
     .local-stat{min-height:98px;border-color:#ffffff12;background:#ffffff05}
     .local-stat.level-stat{border-color:#9b87ff55;background:#9b87ff12}
@@ -3983,12 +4104,13 @@ function renderLocalAccount(data) {
       </div>
     </section>
     <section class="local-section" aria-labelledby="storesSectionTitle">
-      <header class="local-section-heading"><div><h2 id="storesSectionTitle">Lojas &amp; Recursos</h2></div><p>4 disponíveis</p></header>
+      <header class="local-section-heading"><div><h2 id="storesSectionTitle">Lojas &amp; Recursos</h2></div><p>5 disponíveis</p></header>
       <section class="local-panel"><div class="local-store-links">
         <a class="local-store-link bot-store-link" href="/tarefas-economia?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}"><span>🛒</span><strong>Loja &amp; tarefas</strong><small>Tarefas, cassino e resets da economia</small></a>
         <a class="local-store-link market-store-link" href="/mercado-local?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}"><span>🏪</span><strong>Mercado Local</strong><small>Itens cadastrados pelos administradores</small></a>
         <a class="local-store-link cosmetics-store-link" href="/loja-cosmeticos?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}"><span>🎨</span><strong>Loja de cosméticos</strong><small>Personalize seu perfil</small></a>
         <a class="local-store-link signal-search-link" href="/busca-sinais?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}"><span>✦</span><strong>Busca de Sinais</strong><small>Escolha uma busca e confira os prêmios</small></a>
+        <a class="local-store-link rpg-store-link" href="/rpg?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}"><span>⚔</span><strong>RPG</strong><small>Personagens, equipes e batalhas web</small></a>
       </div></section>
     </section>
     <section class="local-section" aria-labelledby="rankingsSectionTitle">
@@ -8798,6 +8920,9 @@ function buildEconomyStoreTasksApiPayload({
   const balance = Number(data.account?.balance) || 0;
   const monochromes = Number(data.account?.monochromes) || 0;
   const shieldCharges = Number(data.account?.shieldCharges) || 0;
+  const rpgBattleRewardRemaining = Number(
+    data.account?.rpgBattleRewardRemaining ?? economy.RPG_BATTLE_REWARD_STOCK
+  );
   const actionsAvailable = data.economyEnabled && !data.platformOffline;
   const pending = taskState?.status === "pending";
   const pendingTask = pending
@@ -8820,6 +8945,8 @@ function buildEconomyStoreTasksApiPayload({
     } else if (item.key === "shield") {
       if (shieldCharges > 0) availabilityReason = "shield_active";
       else if (balance < economy.MIN_SHIELD_BALANCE) availabilityReason = "shield_min_balance";
+    } else if (item.key === "rpg_battle" && rpgBattleRewardRemaining > 0) {
+      availabilityReason = "not_ready";
     } else if (requirements.length &&
         !requirements.every(key => Number(statusByKey.get(key)?.remaining) === 0)) {
       availabilityReason = "not_ready";
@@ -8854,6 +8981,7 @@ function buildEconomyStoreTasksApiPayload({
     balanceFormatted: economy.formatMoney(balance),
     monochromes,
     shieldCharges,
+    rpgBattleRewardRemaining,
     cooldownSeconds: Math.max(1, Number(cooldownSeconds) || 1),
     taskState,
     pendingTask,
@@ -10781,6 +10909,198 @@ function start(options = {}) {
       }
       if (!central) {
         sendJson(response, 401, { error: "Sua sessão expirou. Entre novamente para continuar." });
+        return;
+      }
+
+      if (requestUrl.pathname === "/api/account/rpg") {
+        const action = String(payload?.action || "");
+        const platform = String(payload?.platform || "").toLowerCase();
+        const groupId = typeof payload?.groupId === "string" ? payload.groupId : "";
+        webLog.platform = platform;
+        webLog.groupId = groupId;
+        webLog.action = `rpg.${action || "unknown"}`;
+        try {
+          if (action === "catalog") {
+            const catalog = rpgMaker.readCatalog();
+            sendJson(response, 200, {
+              catalog,
+              initialOptions: rpgPlayer.getStartingCharacters(catalog)
+            });
+            return;
+          }
+          if (!["discord", "telegram", "whatsapp"].includes(platform) ||
+              !isValidPlatformGroupId(groupId)) {
+            throw new Error("O grupo atual não foi identificado. Abra o RPG pelo painel do grupo.");
+          }
+          const platformAccount = getLinkedPlatformAccount(central, platform);
+          const isMember = await verifyRpgGroupMembership(platform, groupId, platformAccount);
+          if (!isMember) {
+            sendJson(response, 403, { error: "Sua conta vinculada não participa mais deste grupo ou servidor." });
+            return;
+          }
+          const message = {
+            ...getLocalGroupMessage(platform, groupId, String(platformAccount.platformId)),
+            displayName: platformAccount.displayName || platformAccount.username || String(platformAccount.platformId),
+            centralAccountId: central.id
+          };
+          if (!rpgGroupStore.isEnabled(message)) {
+            sendJson(response, 400, { error: "O RPG está desativado neste grupo ou servidor. Peça a um administrador para habilitá-lo." });
+            return;
+          }
+          const scope = rpgBattle.getBattleScope(message);
+          const catalog = rpgMaker.readCatalog();
+          let result;
+
+          if (action === "state") {
+            const profile = rpgGroupStore.getRpgProfile(scope.groupKey, central.id);
+            const ownedCharacters = profile.characters.flatMap(save => {
+              const character = catalog.personagens.find(entry => entry.id === save.characterId);
+              return character ? [{ id: character.id, character, save }] : [];
+            });
+            let battle = rpgBattle.getWebBattleForPlayer(central.id);
+            if (battle && Date.parse(battle.turnDeadlineAt) <= Date.now()) {
+              await rpgBattle.expireBattle(battle.id);
+              battle = null;
+            }
+            const rooms = rpgBattle.getWebRooms(message).map(room => ({
+              id: room.id,
+              createdAt: room.createdAt,
+              expiresAt: room.expiresAt,
+              isOwner: room.challenger.centralId === central.id,
+              ownerName: room.challenger.name,
+              team: room.challenger.team.map(fighter => ({
+                name: fighter.name,
+                level: fighter.level
+              }))
+            }));
+            result = {
+              group: {
+                platform,
+                groupId,
+                name: typeof payload?.groupName === "string" && payload.groupName.trim()
+                  ? payload.groupName.trim().slice(0, 120)
+                  : economy.getScope(message)?.name || `${platform} ${groupId}`
+              },
+              profile,
+              catalog,
+              ownedCharacters,
+              initialOptions: rpgPlayer.getStartingCharacters(catalog),
+              rooms,
+              battle: battle ? serializeRpgWebBattle(battle, central.id) : null
+            };
+          } else if (action === "initial") {
+            result = await rpgPlayer.chooseInitialCharacter(
+              rpgGroupStore.forScope(scope.groupKey),
+              central.id,
+              catalog,
+              payload?.characterId
+            );
+            result = { success: true, character: result.character };
+          } else if (action === "team.set") {
+            const team = await rpgBattle.setTeam(
+              central.id,
+              payload?.characterIds,
+              catalog,
+              scope.groupKey
+            );
+            result = { success: true, team };
+          } else if (action === "ascend") {
+            const ascension = await rpgPlayer.ascendCharacter(
+              rpgGroupStore.forScope(scope.groupKey),
+              central.id,
+              payload?.characterId,
+              catalog
+            );
+            const definition = catalog.personagens.find(entry => entry.id === ascension.character.characterId);
+            result = {
+              success: true,
+              character: {
+                name: definition?.nome || "Personagem",
+                level: ascension.character.level
+              },
+              learnedMoves: ascension.learnedMoves.map(move => move.nome),
+              newlyPendingMoves: ascension.newlyPendingMoves.map(move => move.nome)
+            };
+          } else if (action === "room.create") {
+            const room = rpgBattle.createWebRoom({
+              message,
+              centralId: central.id,
+              centralName: central.name,
+              catalog
+            });
+            result = { success: true, roomId: room.id };
+          } else if (action === "room.join") {
+            const battle = await rpgBattle.joinWebRoom({
+              roomId: String(payload?.roomId || ""),
+              message,
+              centralId: central.id,
+              centralName: central.name,
+              catalog
+            });
+            result = {
+              success: true,
+              battle: serializeRpgWebBattle(battle, central.id),
+              events: [...(battle.learnedMoveEvents || []), ...(battle.pendingMoveEvents || []).map(event =>
+                `${event.characterName}: novos golpes aguardando espaço (${event.moveNames.join(", ")}).`
+              )]
+            };
+          } else if (action === "room.cancel") {
+            rpgBattle.cancelWebRoom({
+              roomId: String(payload?.roomId || ""),
+              message,
+              centralId: central.id
+            });
+            result = { success: true };
+          } else if (action === "battle.attack") {
+            const battleId = String(payload?.battleId || "");
+            const battle = rpgBattle.getWebBattleForPlayer(central.id);
+            if (!battle || battle.id !== battleId) {
+              sendJson(response, 404, { error: "Sua batalha web ativa não foi encontrada." });
+              return;
+            }
+            const attack = await rpgBattle.attack({
+              battleId,
+              centralId: central.id,
+              moveId: payload?.moveId,
+              targetIndex: payload?.targetIndex === null || payload?.targetIndex === undefined
+                ? null
+                : payload.targetIndex
+            });
+            result = {
+              success: true,
+              completed: attack.completed === true,
+              expired: attack.expired === true,
+              battle: serializeRpgWebBattle(attack.battle, central.id),
+              events: attack.events || []
+            };
+          } else if (action === "battle.surrender") {
+            const battleId = String(payload?.battleId || "");
+            const battle = rpgBattle.getWebBattleForPlayer(central.id);
+            if (!battle || battle.id !== battleId) {
+              sendJson(response, 404, { error: "Sua batalha web ativa não foi encontrada." });
+              return;
+            }
+            const completedBattle = await rpgBattle.surrender({ battleId, centralId: central.id });
+            result = {
+              success: true,
+              battle: serializeRpgWebBattle(completedBattle, central.id),
+              events: ["Um jogador desistiu da batalha."]
+            };
+          } else {
+            sendJson(response, 400, { error: "Ação do painel RPG inválida." });
+            return;
+          }
+          sendJson(response, 200, result);
+        } catch (error) {
+          const reason = String(error?.message || "Não foi possível concluir a ação do RPG.");
+          const statusCode = /não participa|somente o usuário|não é o criador|restrito|não está vinculada/i.test(reason)
+            ? 403
+            : /offline/i.test(reason) ? 503 : 400;
+          if (statusCode === 503) {
+            console.error(`[WEB] Falha ao acessar RPG ${platform}/${groupId}:`, reason);
+          }
+          sendJson(response, statusCode, { error: reason });
+        }
         return;
       }
 
@@ -12744,6 +13064,7 @@ function start(options = {}) {
               sendJson(response, 400, { error: errors[result.reason] || "Não foi possível concluir a compra." });
               return;
             }
+            const purchasedAccount = economy.getAccount(message).account;
             sendJson(response, 200, {
               success: true,
               balance: economy.formatMoney(result.balance),
@@ -12753,8 +13074,9 @@ function start(options = {}) {
               price: economy.formatMoney(result.totalPrice ?? result.item.price),
               quantity: result.quantity,
               discount: result.discount || 0,
-              shieldCharges: Number(economy.getAccount(message).account.shieldCharges) || 0,
+              shieldCharges: Number(purchasedAccount.shieldCharges) || 0,
               monochromes: Number(result.monochromes) || 0,
+              rpgBattleRewardRemaining: getRpgBattleRewardRemaining(purchasedAccount),
               taskStatuses: economy.getDailyTaskStatuses(message)
             });
             return;
@@ -14235,6 +14557,50 @@ function start(options = {}) {
         "X-Content-Type-Options": "nosniff"
       });
       response.end(renderHome(config.getBotName(), central));
+      return;
+    }
+
+    if (request.method === "GET" &&
+        ["/rpg", "/rpg/inicio", "/rpg/catalogo", "/rpg/ajuda", "/rpg/equipe", "/rpg/batalhas"].includes(requestUrl.pathname)) {
+      webLog.action = "page.rpg";
+      const central = await getSessionCentral(request);
+      if (!central) {
+        response.writeHead(302, { Location: "/dashboard", "Cache-Control": "no-store" });
+        response.end();
+        return;
+      }
+      const page = requestUrl.pathname === "/rpg"
+        ? "inicio"
+        : requestUrl.pathname.slice("/rpg/".length);
+      const selectedPlatform = String(requestUrl.searchParams.get("plataforma") || "").toLowerCase();
+      const selectedGroupId = String(requestUrl.searchParams.get("grupo") || "");
+      const platformAccount = central.platformAccounts.find(account => account.platform === selectedPlatform);
+      const groupMessage = ["discord", "telegram", "whatsapp"].includes(selectedPlatform) &&
+          isValidPlatformGroupId(selectedGroupId) &&
+          platformAccount?.platformId
+        ? getLocalGroupMessage(selectedPlatform, selectedGroupId, String(platformAccount?.platformId || ""))
+        : null;
+      const groupName = groupMessage
+        ? economy.getScope(groupMessage)?.name || selectedGroupId
+        : "";
+      const responsePage = page === "inicio" || Object.prototype.hasOwnProperty.call(rpgWebDashboard.PAGES, page)
+        ? page
+        : "inicio";
+      webLog.detail = responsePage;
+      response.writeHead(200, {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-store",
+        "Referrer-Policy": "no-referrer",
+        "X-Content-Type-Options": "nosniff"
+      });
+      response.end(rpgWebDashboard.renderPage({
+        page: responsePage,
+        botName: config.getBotName(),
+        userName: platformAccount?.displayName || platformAccount?.username || central.name,
+        selectedPlatform,
+        selectedGroupId,
+        selectedGroupName: groupName
+      }));
       return;
     }
 
