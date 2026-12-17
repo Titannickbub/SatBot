@@ -8775,7 +8775,7 @@ async function readProfile(url, { allowEmpty = false, includeRpgCharacter = fals
   let rpgCharacter = null;
   if (includeRpgCharacter && central?.id && rpgGroupStore.isEnabled(message)) {
     const rpgProfile = rpgGroupStore.getRpgProfile(rpgGroupStore.getGroupKey(message), central.id);
-    const characterId = rpgProfile.initialCharacterId;
+    const characterId = rpgProfile.teamCharacterIds[0];
     if (Number.isSafeInteger(characterId)) {
       const character = rpgMaker.readCatalog().personagens.find(item => item.id === characterId);
       const imageFile = character?.media?.[0]?.file;
