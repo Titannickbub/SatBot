@@ -2895,7 +2895,7 @@ async function getLocalAccountData(central, platform, groupId, { allowOffline = 
   profileUrl.searchParams.set("plataforma", platform);
   profileUrl.searchParams.set("grupo", groupId);
   profileUrl.searchParams.set("usuario", platformId);
-  const profile = await readProfile(profileUrl, { allowEmpty: true });
+  const profile = await readProfile(profileUrl, { allowEmpty: true, includeRpgCharacter: true });
   const account = economy.getAccountByUser(message, platformId);
   const communityVip = economy.getCommunityVip(message);
   const localVipMember = communityVip?.members[platformId];
@@ -2947,6 +2947,7 @@ async function getLocalAccountData(central, platform, groupId, { allowOffline = 
     vaultConfig: economy.getVaultConfig(message),
     groupName: profile.groupName || `Grupo ${groupId}`,
     userName: profile.name || platformAccount.displayName || platformAccount.username || "Sua conta",
+    rpgCharacter: profile.rpgCharacter,
     profileBackground: cosmetics.background,
     profileOutline: cosmetics.outline,
     profileCircle: cosmetics.circle,
@@ -3906,6 +3907,9 @@ function renderLocalAccount(data) {
     ? `<a class="admin-panel-button" href="/painel-admin?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">⚙ Painel de administração</a>`
     : "";
   const offlineNotice = renderLocalConnectionNotice(data);
+  const rpgCharacterArt = data.rpgCharacter
+    ? `<img class="rpg-character-art" src="${escapeHtml(data.rpgCharacter.imageUrl)}" alt="" aria-hidden="true">`
+    : "";
 
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>${escapeHtml(data.groupName)} · ${safeBotName}</title><style>
     ${homeStyles()}
@@ -4021,6 +4025,7 @@ function renderLocalAccount(data) {
     .profile-card .eyebrow{color:#72e7b0}
     .profile-card .local-avatar-frame{width:84px;height:84px;border-radius:26px;border-color:#72e7b0aa;box-shadow:0 0 0 3px #58d6a31f,0 0 22px #58d6a344}
     .profile-card .local-avatar{width:72px;height:72px;border-radius:18px}
+    .profile-card .rpg-character-art{position:absolute;z-index:0;inset:0 0 0 auto;width:min(34%,260px);height:100%;object-fit:contain;object-position:right center;opacity:.2;pointer-events:none;mask-image:linear-gradient(to left,#000 0%,transparent 100%);-webkit-mask-image:linear-gradient(to left,#000 0%,transparent 100%)}
     .local-hero-actions{margin-left:auto}
     .local-hero-action-links{gap:8px}
     .local-offline-notice{border-radius:14px}
@@ -4099,7 +4104,7 @@ function renderLocalAccount(data) {
     ${cosmeticThemeStyles}
   </style></head><body><main class="local-page">
     <nav class="local-topbar"><a href="/dashboard" aria-label="Voltar para a Conta Central">←</a><div class="local-topbar-copy"><strong>${safeBotName}</strong><small>${groupType} · ${escapeHtml(data.platform)}</small></div><button class="local-refresh" type="button" aria-label="Atualizar página" onclick="location.reload()">↻</button></nav>
-    <header class="${localHeroClasses}"><div class="local-hero-main"><span class="${avatarFrameClasses}" ${avatarFrameStyle}><img class="local-avatar" src="${escapeHtml(data.avatarUrl || "/semfoto.jpg")}" alt="Foto de perfil de ${escapeHtml(data.userName)}" onerror="this.onerror=null;this.src='/semfoto.jpg'">${avatarFrostMarks}</span><div><div class="eyebrow">Painel da conta local</div><h1>${escapeHtml(data.userName)}</h1><p>ID: ${escapeHtml(data.platformId || data.account.platformId || "—")}</p><div class="profile-badges"><span class="profile-badge">${safeBotName}</span><span class="profile-badge platform">${escapeHtml(data.platform)}</span></div><div class="profile-statuses"><span class="profile-status warning">${data.warnings} Advertências</span><span class="profile-status">${data.platformOffline ? "Offline" : "Verde"}</span></div></div></div></header>
+    <header class="${localHeroClasses}">${rpgCharacterArt}<div class="local-hero-main"><span class="${avatarFrameClasses}" ${avatarFrameStyle}><img class="local-avatar" src="${escapeHtml(data.avatarUrl || "/semfoto.jpg")}" alt="Foto de perfil de ${escapeHtml(data.userName)}" onerror="this.onerror=null;this.src='/semfoto.jpg'">${avatarFrostMarks}</span><div><div class="eyebrow">Painel da conta local</div><h1>${escapeHtml(data.userName)}</h1><p>ID: ${escapeHtml(data.platformId || data.account.platformId || "—")}</p><div class="profile-badges"><span class="profile-badge">${safeBotName}</span><span class="profile-badge platform">${escapeHtml(data.platform)}</span></div><div class="profile-statuses"><span class="profile-status warning">${data.warnings} Advertências</span><span class="profile-status">${data.platformOffline ? "Offline" : "Verde"}</span></div></div></div></header>
     ${data.canManage || data.isSuperUser ? `<div class="local-admin-actions">${adminPanelLink}${superUserLink}</div>` : ""}
     ${offlineNotice}
     <section class="local-section" aria-labelledby="statsSectionTitle">
@@ -8739,7 +8744,7 @@ function renderGroupAdmin(data, pageMode = "overview") {
     .replace(/<dialog class="antilink-dialog" id="blockcmdDialog"[\s\S]*?<\/dialog>/, "");
 }
 
-async function readProfile(url, { allowEmpty = false } = {}) {
+async function readProfile(url, { allowEmpty = false, includeRpgCharacter = false } = {}) {
   const platform = String(url.searchParams.get("plataforma") || url.searchParams.get("platform") || "discord").toLowerCase();
   const groupId = url.searchParams.get("grupo") || url.searchParams.get("group");
   const userId = url.searchParams.get("usuario") || url.searchParams.get("user");
@@ -8765,6 +8770,24 @@ async function readProfile(url, { allowEmpty = false } = {}) {
 
   if (!scope || (!allowEmpty && !account && !xpUser && !activityUser)) {
     return { error: "Não encontrei um usuário ou grupo com esses identificadores." };
+  }
+
+  let rpgCharacter = null;
+  if (includeRpgCharacter && central?.id && rpgGroupStore.isEnabled(message)) {
+    const rpgProfile = rpgGroupStore.getRpgProfile(rpgGroupStore.getGroupKey(message), central.id);
+    const characterId = rpgProfile.initialCharacterId;
+    if (Number.isSafeInteger(characterId)) {
+      const character = rpgMaker.readCatalog().personagens.find(item => item.id === characterId);
+      const imageFile = character?.media?.[0]?.file;
+      if (character && typeof imageFile === "string" && path.basename(imageFile) === imageFile &&
+          fs.existsSync(path.resolve(rpgMaker.MEDIA_DIR, imageFile))) {
+        rpgCharacter = {
+          id: character.id,
+          name: character.nome,
+          imageUrl: `/api/rpg/characters/${character.id}/image`
+        };
+      }
+    }
   }
 
   const xpValue = Number(xpUser?.xp) || 0;
@@ -8817,6 +8840,7 @@ async function readProfile(url, { allowEmpty = false } = {}) {
       permanent: Boolean(communityVipMember?.permanent),
       expiresAt: communityVipMember?.expiresAt || null
     },
+    rpgCharacter,
     marriage: marriageStatus,
     marriages: marriageStatuses
   };

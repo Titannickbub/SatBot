@@ -11,6 +11,7 @@ const activity = require("./activity");
 const economy = require("./economy");
 const xp = require("./xp");
 const profileCosmetics = require("./profileCosmetics");
+const rpgMaker = require("./rpgMaker");
 
 function escapeXml(value) {
     return String(value ?? "")
@@ -140,6 +141,32 @@ function walletCard(x, y, width, walletBalance, vaultBalance, position, theme, o
     ].join("");
 }
 
+async function loadRpgCharacterArt(characterId) {
+    if (!Number.isSafeInteger(characterId)) return null;
+    const character = rpgMaker.readCatalog().personagens.find(item => item.id === characterId);
+    const imageFile = character?.media?.[0]?.file;
+    if (!character || typeof imageFile !== "string" || path.basename(imageFile) !== imageFile) return null;
+
+    const mediaRoot = path.resolve(rpgMaker.MEDIA_DIR);
+    const imagePath = path.resolve(mediaRoot, imageFile);
+    if (!imagePath.startsWith(`${mediaRoot}${path.sep}`) || !fs.existsSync(imagePath)) return null;
+    try {
+        return await sharp(await fs.promises.readFile(imagePath))
+            .resize(230, 400, { fit: "contain" })
+            .png()
+            .toBuffer();
+    } catch (error) {
+        console.warn(`[IMG_PERFIL] Não foi possível carregar a arte do personagem RPG ${characterId}:`, error.message || error);
+        return null;
+    }
+}
+
+function rpgCharacterArtOverlay(imageBuffer) {
+    if (!imageBuffer) return "";
+    const image = imageBuffer.toString("base64");
+    return `<defs><linearGradient id="rpg-character-fade" x1="1" y1="0" x2="0" y2="0"><stop offset="0" stop-color="white" stop-opacity=".85"/><stop offset=".58" stop-color="white" stop-opacity=".55"/><stop offset="1" stop-color="white" stop-opacity="0"/></linearGradient><mask id="rpg-character-mask"><rect x="900" y="185" width="230" height="400" fill="url(#rpg-character-fade)"/></mask></defs><image x="900" y="185" width="230" height="400" href="data:image/png;base64,${image}" preserveAspectRatio="xMidYMid meet" opacity=".22" mask="url(#rpg-character-mask)"/>`;
+}
+
 function baseSvg(width, height, title, subtitle, body, titleX = 70, theme, outlineColor) {
     const botName = config.getBotName();
     const stops = theme?.stops || ["#421c5a", "#1a1223", "#09070f"];
@@ -166,7 +193,7 @@ async function renderProfile(message) {
         grupo: scope.id,
         plataforma: scope.platform,
         usuario: String(message.userId)
-    }), { allowEmpty: true });
+    }), { allowEmpty: true, includeRpgCharacter: true });
     if (profile.error) return profile;
 
     const marriages = Array.isArray(profile.marriages) && profile.marriages.length
@@ -263,6 +290,9 @@ async function renderProfile(message) {
     const marriageTheme = currentMarriage && !currentMarriage.selfMarriage
         ? partnerBackgroundTheme
         : backgroundTheme;
+    const rpgCharacterArt = profile.rpgCharacter
+        ? rpgCharacterArtOverlay(await loadRpgCharacterArt(profile.rpgCharacter.id))
+        : "";
     const marriageOutline = currentMarriage && !currentMarriage.selfMarriage && partnerOutline
         ? partnerOutline
         : profileOutline;
@@ -293,7 +323,8 @@ async function renderProfile(message) {
         walletCard(70, 295, 510, profile.economy.walletBalance, profile.economy.vaultBalance, profile.economy.position, backgroundTheme, outlineColor),
         card(600, 295, 530, "XP • NÍVEL", `${profile.xp.value} XP • Nível ${profile.xp.level}`, `Posição no XP: ${xpPosition}`, "#f5f7fb", backgroundTheme, outlineColor),
         card(70, 445, 510, "ATIVIDADE", profile.activity.total, `Posição no ranking: ${profile.activity.position ? `#${profile.activity.position}` : "Não classificado"}`, "#f5f7fb", backgroundTheme, outlineColor),
-        marriageCard
+        marriageCard,
+        rpgCharacterArt
     ].join("");
     const image = sharp(Buffer.from(baseSvg(
         1200,

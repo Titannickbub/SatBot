@@ -1465,6 +1465,49 @@ function adjustBalance(message, target, amount, operation) {
     };
 }
 
+function adjustMonochromes(message, target, quantity, operation) {
+    const scope = getScope(message);
+    if (!scope) {
+        throw new Error("A economia não está disponível em conversas privadas.");
+    }
+    if (!target || !target.userId) return null;
+    if (!Number.isSafeInteger(quantity) || quantity < 0 ||
+        !["set", "add", "remove"].includes(operation)) {
+        throw new Error("Quantidade ou operação de monocromos inválida.");
+    }
+
+    const store = loadScope(scope);
+    const account = store.accounts[String(target.userId)];
+    if (!account || typeof account !== "object") return null;
+    const previousMonochromes = Object.prototype.hasOwnProperty.call(account, "monochromes")
+        ? account.monochromes
+        : 0;
+    if (!Number.isSafeInteger(previousMonochromes) || previousMonochromes < 0) {
+        throw new Error("O saldo de monocromos desta conta está inválido.");
+    }
+    if (operation === "remove" && quantity > previousMonochromes) {
+        return { insufficient: true, previousMonochromes };
+    }
+
+    const monochromes = operation === "set"
+        ? quantity
+        : operation === "add"
+            ? previousMonochromes + quantity
+            : previousMonochromes - quantity;
+    if (!Number.isSafeInteger(monochromes) || monochromes < 0) {
+        return { limitExceeded: true, previousMonochromes };
+    }
+
+    account.monochromes = monochromes;
+    saveScope(scope, store);
+    recordAuditLog(message, "balance",
+        `🎟️ Responsável: ${auditLogs.describeActor(message)}\n` +
+        `👥 Membro: ${auditLogs.formatMember(message, target.userId, target.displayName || target.username || account.displayName || account.username)}\n` +
+        `🎟️ Ação: ${operation === "set" ? "monocromos definidos" : operation === "add" ? "monocromos adicionados" : "monocromos removidos"}\n` +
+        `📊 Monocromos: ${previousMonochromes} → ${monochromes}`);
+    return { previousMonochromes, monochromes, account, scope };
+}
+
 function createDailyProfits() {
     return DAILY_PROFIT_KEYS.reduce((profits, key) => {
         profits[key] = 0;
@@ -3979,6 +4022,7 @@ module.exports = {
     getVaultTaxPreview,
     updateVaultConfig,
     adjustBalance,
+    adjustMonochromes,
     claimRpgBattleReward,
     getDailyProfits,
     getDailyTaskStatuses,

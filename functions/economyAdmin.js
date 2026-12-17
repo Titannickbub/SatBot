@@ -15,6 +15,12 @@ function parseAmount(value) {
     return Number.isSafeInteger(amount) && amount >= 0 ? amount : null;
 }
 
+function parseQuantity(value) {
+    if (value === undefined || value === null || !/^\d+$/.test(String(value).trim())) return null;
+    const quantity = Number(value);
+    return Number.isSafeInteger(quantity) ? quantity : null;
+}
+
 function resolveTarget(message, targetArgument) {
     const candidates = [
         message.quoted?.userId,
@@ -54,5 +60,6 @@ function isUsableId(platform, value) {
 module.exports = {
     isAdmin,
     parseAmount,
+    parseQuantity,
     resolveTarget
 };
