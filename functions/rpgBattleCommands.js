@@ -449,13 +449,21 @@ async function makeBattlePayload(message, battle, store, extraEvents = [], catal
         addLine("💡 Como agir", "heading");
         if (message.platform === "whatsapp") {
             addLine("Envie o número do golpe e o número do alvo.");
-            addLine("Exemplo: 1 2");
-            addLine("O primeiro número é o golpe; o segundo é o alvo.");
-            addLine("O alvo depende do golpe: curas usam alguém da sua equipe; ataques, um adversário.");
-            addLine("Se enviar somente o número do golpe, o alvo será escolhido aleatoriamente.");
-            addLine("Apenas quem está na vez pode agir, em até 2 minutos.");
-            addLine(`Comandos de texto também funcionam: ${getCommandPrefix(message)}ataque <nome ou id> [alvo] e ${getCommandPrefix(message)}desistir_desafio.`);
-            addLine(`Consulte as ações novamente com ${getCommandPrefix(message)}status_batalha.`);
+            addLine("Exemplo: 1 2 (golpe 1, alvo 2).");
+            addBlank();
+            addLine("🎯 Escolha do alvo", "heading");
+            addLine("• Cura: alguém da sua equipe.");
+            addLine("• Ataque: um adversário.");
+            addLine("• Sem alvo informado: escolha aleatória.");
+            addBlank();
+            addLine("⏱️ Sua vez", "heading");
+            addLine("Somente quem está na vez pode agir, em até 2 minutos.");
+            addBlank();
+            addLine("⌨️ Comandos", "heading");
+            addLine(`${getCommandPrefix(message)}ataque <nome ou id> [alvo]`);
+            addLine(`${getCommandPrefix(message)}desistir_desafio — desistir da batalha`);
+            addBlank();
+            addLine(`${getCommandPrefix(message)}status_batalha — consultar as ações`);
         } else {
             addLine(`⌨️ Use ${getCommandPrefix(message)}ataque <nome ou id> [alvo] em até 2 minutos.`);
             addLine(`🏳️ Para encerrar, use ${getCommandPrefix(message)}desistir_desafio.`);

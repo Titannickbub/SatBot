@@ -1,7 +1,7 @@
 {
   "name": "SatBot",
-  "version": "1.4.4",
-  "description": "rpg fix painel",
+  "version": "1.4.5",
+  "description": "rpg fix text & bronxys updade",
   "main": "index.js",
   "scripts": {
     "test": "node --test",
