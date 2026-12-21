@@ -1,14 +1,12 @@
 const PAGES = Object.freeze({
     inicio: "Início",
     catalogo: "Catálogo",
-    ajuda: "Guia rápido",
     equipe: "Minha equipe",
-    batalhas: "Batalhas"
+    batalhas: "Batalhar"
 });
 const PAGE_ICONS = Object.freeze({
     inicio: "⌂",
     catalogo: "▤",
-    ajuda: "✧",
     equipe: "♟",
     batalhas: "⚔"
 });
@@ -26,17 +24,13 @@ a{color:inherit}button{font:inherit}
 .group-badge{display:grid;grid-template-columns:9px auto;align-items:center;column-gap:8px;max-width:min(36vw,260px);padding:7px 11px;border:1px solid #b48dff3d;border-radius:11px;background:#9c70ff12;color:#f0e8ff;font-size:12px;font-weight:750}
 .group-badge i,.context-chip i{width:7px;height:7px;border-radius:50%;background:#79e3bc;box-shadow:0 0 10px #79e3bc88}
 .group-badge small{grid-column:2;color:#aaa0bd;font-size:9px;font-weight:650}
-.user-nav{display:flex;gap:6px;overflow-x:auto;margin:12px 0 0;padding:5px;border:1px solid #ffffff12;border-radius:14px;background:#11101bcc;scrollbar-width:thin}
-.user-nav-link{display:inline-flex;flex:none;align-items:center;justify-content:center;gap:7px;min-height:39px;padding:8px 13px;border:1px solid transparent;border-radius:10px;color:#bdb5ce;text-decoration:none;font-size:12px;font-weight:750;transition:background .18s ease,border-color .18s ease,color .18s ease}
-.user-nav-link>span{font-size:15px}
-.user-nav-link:hover{background:#ffffff09;color:#fff}
-.user-nav-link.active{border-color:#d15beb44;background:linear-gradient(120deg,#c744e822,#a43bc722);color:#f4d8ff}
-.rpg-nav{display:flex;gap:8px;overflow-x:auto;margin:14px 0 10px;padding:2px 0 7px;scrollbar-width:thin}
-.rpg-tab{display:inline-flex;flex:none;align-items:center;gap:8px;min-height:39px;padding:8px 13px;border:1px solid #ffffff13;border-radius:11px;background:#ffffff05;color:#bdb5ce;text-decoration:none;font-size:12px;font-weight:750;transition:all .18s ease}
-.rpg-tab>span{color:#c3a0ff;font-size:15px}
-.rpg-tab:hover{border-color:#bc8dff66;background:#a879ff14;color:#fff}
-.rpg-tab.active{border-color:#d15beb70;background:linear-gradient(120deg,#c744e82c,#a43bc722);color:#fff;box-shadow:0 5px 18px #a43bc71c}
+.rpg-primary-nav{display:flex;flex:1;align-items:center;justify-content:center;gap:6px;min-width:0}
+.rpg-primary-link{display:inline-flex;flex:none;align-items:center;justify-content:center;gap:7px;min-height:39px;padding:8px 12px;border:1px solid transparent;border-radius:10px;color:#bdb5ce;text-decoration:none;font-size:12px;font-weight:800;transition:background .18s ease,border-color .18s ease,color .18s ease}
+.rpg-primary-link>span{color:#d39cff;font-size:15px}
+.rpg-primary-link:hover{border-color:#bc8dff66;background:#a879ff14;color:#fff}
+.rpg-primary-link.active{border-color:#d15beb70;background:linear-gradient(120deg,#c744e82c,#a43bc722);color:#fff;box-shadow:0 5px 18px #a43bc71c}
 .group-status{display:flex;align-items:center;gap:8px;min-height:28px;margin:0 2px 14px;color:#a89dbb;font-size:11px}
+.group-status[hidden]{display:none}
 .group-status:before{width:6px;height:6px;border-radius:50%;background:#79e3bc;content:""}
 .group-status.error{color:#ffabb7}
 .group-status.error:before{background:#ff8499}
@@ -113,6 +107,88 @@ a{color:inherit}button{font:inherit}
 .stat{display:grid;gap:3px;padding:8px 5px;border:1px solid #ffffff0e;border-radius:9px;background:#ffffff04;text-align:center}
 .stat strong{font-size:12px}.stat small{color:#a89dbb;font-size:8px;text-transform:uppercase}
 .character-moves{margin-top:10px;padding-top:9px;border-top:1px solid #ffffff10;color:#c8b9d5;font-size:9px;line-height:1.5}
+.home-team-list,.owned-list{display:grid;gap:12px}
+.team-slot-empty{display:flex;align-items:center;gap:12px;min-height:90px;padding:16px;border:1px dashed #ffffff25;border-radius:15px;color:#a99fba}
+.team-slot-empty strong{display:block;color:#e5d8f1;font-size:12px}
+.team-slot-empty small{display:block;margin-top:4px;font-size:10px}
+.detail-card{display:grid;grid-template-columns:minmax(150px,210px) minmax(0,1fr);overflow:hidden;border:1px solid #ffffff17;border-radius:16px;background:linear-gradient(145deg,#211b2e,#12111b);box-shadow:0 10px 26px #05040a44}
+.detail-art{position:relative;min-height:220px;overflow:hidden;background:radial-gradient(ellipse at 50% 30%,#905be94d,#221b36 70%)}
+.detail-art:after{position:absolute;inset:auto 0 0;height:30%;background:linear-gradient(transparent,#15121d);content:"";pointer-events:none}
+.detail-art img{width:100%;height:100%;min-height:220px;object-fit:cover;object-position:center 25%}
+.detail-copy{display:grid;align-content:start;gap:12px;min-width:0;padding:16px}
+.detail-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.detail-heading h2{margin:0;font-size:18px}
+.detail-heading p{margin:5px 0 0;color:#a99fba;font-size:10px;line-height:1.5}
+.detail-level{flex:none;padding:6px 8px;border:1px solid #d15beb38;border-radius:8px;background:#c744e812;color:#e8c4ff;font-size:10px;font-weight:800}
+.detail-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.detail-stat{display:grid;gap:6px;min-width:0;padding:9px;border:1px solid #ffffff10;border-radius:10px;background:#ffffff04}
+.detail-stat-heading{display:flex;align-items:baseline;justify-content:space-between;gap:5px}
+.detail-stat-heading strong{font-size:12px}
+.detail-stat-heading small{color:#a89dbb;font-size:9px;white-space:nowrap}
+.growth-meter{position:relative;height:8px;overflow:hidden;border-radius:99px;background:#ffffff18}
+.growth-meter i{position:absolute;top:0;bottom:0}
+.growth-meter .growth-base{left:0;background:linear-gradient(90deg,#e83f65,#ff856a)}
+.growth-meter .growth-level{background:linear-gradient(90deg,#a879ff,#e18bff)}
+.detail-properties{display:flex;flex-wrap:wrap;gap:6px}
+.detail-properties span,.move-chip{padding:5px 7px;border:1px solid #ffffff14;border-radius:7px;background:#ffffff05;color:#c9bdd8;font-size:9px}
+.detail-move-groups{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.detail-move-group{min-width:0;padding:10px;border:1px solid #ffffff10;border-radius:10px;background:#0e0c15}
+.detail-move-group h3{margin:0 0 7px;color:#cfa1ff;font-size:9px;font-weight:900;letter-spacing:.1em;text-transform:uppercase}
+.detail-move-list{display:grid;gap:5px;margin:0;padding:0;list-style:none}
+.detail-move-list li{display:flex;align-items:flex-start;justify-content:space-between;gap:7px;color:#ded3e8;font-size:9px;line-height:1.4}
+.detail-move-list li>span{display:grid;gap:2px;min-width:0}
+.detail-move-list li small{flex:none;color:#a89dbb;font-size:8px}
+.detail-move-list li>span small{font-size:7px}
+.detail-move-list .move-empty{color:#a89dbb}
+.catalog-tile{display:grid;width:100%;padding:0;overflow:hidden;border:1px solid #ffffff17;border-radius:16px;background:linear-gradient(155deg,#211b2e,#12111b);color:var(--ink);text-align:left;cursor:pointer;box-shadow:0 10px 26px #05040a55;animation:card-in .25s ease both;transition:transform .18s ease,border-color .18s ease}
+.catalog-tile:hover,.catalog-tile:focus-visible{transform:translateY(-3px);border-color:#d15beb88;outline:2px solid #d15beb33;outline-offset:2px}
+.catalog-tile.owned{border-color:#6ce4a1;box-shadow:0 0 0 2px #4bdc8b33,0 0 24px #4bdc8b2b,0 10px 26px #05040a55}
+.catalog-tile.owned:hover,.catalog-tile.owned:focus-visible{border-color:#8df0b5;box-shadow:0 0 0 2px #4bdc8b55,0 0 28px #4bdc8b44,0 10px 26px #05040a55}
+.catalog-tile-art{position:relative;height:230px;overflow:hidden;background:radial-gradient(ellipse at 50% 30%,#905be94d,#221b36 70%)}
+.catalog-tile-art img{width:100%;height:100%;object-fit:cover;object-position:center 25%}
+.catalog-tile-copy{display:grid;gap:5px;padding:12px}
+.catalog-tile-copy strong{font-size:13px}
+.catalog-tile-copy small{color:#a99fba;font-size:9px}
+.catalog-sentinel{min-height:1px}
+.catalog-load-more-wrap{display:flex;justify-content:center;margin:15px 0}
+.catalog-load-more-wrap button[hidden]{display:none}
+.character-dialog{width:min(720px,calc(100% - 24px));max-width:none;max-height:calc(100% - 24px);padding:0;overflow:auto;border:1px solid #d2a2ff77;border-radius:20px;background:#0b0d17;color:#f5f7fb;box-shadow:0 30px 110px #000d}
+.character-dialog::backdrop{background:#03040bcc;backdrop-filter:blur(7px)}
+.character-dialog-inner{padding:clamp(16px,4vw,28px);background:radial-gradient(ellipse at 50% 15%,#7251a055,transparent 58%),linear-gradient(145deg,#101525,#090b13 70%)}
+.character-dialog-header{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
+.character-dialog-header small{color:#d6bbff;font-size:10px;font-weight:850;letter-spacing:.18em}
+.character-dialog-close{display:grid;width:36px;height:36px;place-items:center;border:1px solid #ffffff2a;border-radius:10px;background:#ffffff0b;color:#fff;font-size:22px;cursor:pointer}
+.character-card-stage{display:grid;min-height:480px;place-items:center;overflow:hidden;perspective:1200px}
+.rpg-flip-card{position:relative;width:min(330px,82vw);height:440px;transform-style:preserve-3d;cursor:pointer;animation:rpg-card-enter .9s cubic-bezier(.16,.76,.25,1) both;transition:transform .7s cubic-bezier(.2,.8,.2,1)}
+.rpg-flip-card.is-back{transform:rotateY(180deg)}
+.rpg-flip-face{position:absolute;inset:0;display:flex;flex-direction:column;overflow:hidden;border:1px solid #9de7ff99;border-radius:19px;background:linear-gradient(155deg,#173b56,#101a2d 58%,#101423);backface-visibility:hidden;-webkit-backface-visibility:hidden;box-shadow:0 20px 55px #0009,inset 0 0 0 5px #8ce2f012,inset 0 0 26px #72d9f022}
+.rpg-flip-face:before{position:absolute;inset:8px;border:1px solid #9de7ff24;border-radius:13px;content:"";pointer-events:none}
+.rpg-flip-front{padding:16px;transform:rotateY(0deg)}
+.rpg-flip-back{gap:9px;padding:15px;overflow:auto;transform:rotateY(180deg);background:radial-gradient(circle,#285678,#10182a 67%)}
+.rpg-flip-card.epic .rpg-flip-face{border-color:#ebc0ff;background:linear-gradient(155deg,#633c79,#261f43 58%,#151426);box-shadow:0 20px 65px #6d319799,inset 0 0 0 5px #f4d0ff12,inset 0 0 34px #d787ff55}
+.rpg-flip-card.legendary .rpg-flip-face{border-color:#ffe28a;box-shadow:0 20px 70px #d49b2877,inset 0 0 0 5px #fff0b322,inset 0 0 38px #ffd65a66}
+.rpg-flip-rarity{display:flex;justify-content:space-between;gap:8px;color:#91def5;font-size:9px;font-weight:900;letter-spacing:.17em}
+.rpg-flip-art{position:relative;display:grid;flex:1;min-height:0;place-items:center;margin:13px 0 9px;overflow:hidden;border:1px solid #9de7ff24;border-radius:12px;background:radial-gradient(ellipse at 50% 48%,#3679a955,transparent 58%),linear-gradient(145deg,#162d45,#101425)}
+.rpg-flip-art img{width:100%;height:100%;object-fit:contain}
+.rpg-flip-copy{display:grid;gap:5px}
+.rpg-flip-copy small,.rpg-flip-back small{color:#b4c3d5;font-size:9px}
+.rpg-flip-copy strong{font-size:19px;line-height:1.2}
+.rpg-flip-index{margin-top:8px;color:#91a9be;font-size:7px;font-weight:800;letter-spacing:.14em}
+.rpg-flip-back h3{margin:0;color:#d8b8ff;font-size:9px;letter-spacing:.15em}
+.detail-move-group-title{color:#d8b8ff;font-size:8px;letter-spacing:.12em}
+.rpg-flip-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+.rpg-flip-stats span{display:flex;justify-content:space-between;gap:5px;padding:6px 7px;border:1px solid #ffffff1a;border-radius:7px;background:#ffffff09;color:#b9c9dc;font-size:8px}
+.rpg-flip-stats b{color:#fff;font-size:9px}
+.rpg-flip-properties{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.rpg-flip-properties div{display:grid;gap:3px;min-width:0}
+.rpg-flip-properties strong{color:#9eb2c7;font-size:7px;letter-spacing:.12em}
+.rpg-flip-properties span{color:#edf4ff;font-size:8px;line-height:1.3;overflow-wrap:anywhere}
+.rpg-flip-moves{display:grid;gap:5px;max-height:125px;overflow:auto;margin:0;padding:0;list-style:none}
+.rpg-flip-moves li{display:flex;justify-content:space-between;gap:7px;color:#f4eaff;font-size:8px;line-height:1.3}
+.rpg-flip-hint{margin-top:auto;color:#bc9fe7;font-size:7px;font-weight:850;letter-spacing:.13em;text-align:center}
+.character-dialog-actions{display:flex;justify-content:center;gap:9px;margin-top:12px}
+.character-dialog-actions .button{min-width:150px}
+.character-dialog-actions:empty{display:none}
 .guide-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px}
 .guide-card{position:relative;min-height:196px;overflow:hidden;padding:20px;border:1px solid #ffffff17;border-radius:17px;background:radial-gradient(ellipse at top right,#c744e81a,transparent 45%),linear-gradient(145deg,#1b1727,#12111c);color:var(--ink);text-decoration:none;transition:transform .18s ease,border-color .18s ease}
 .guide-card:hover{transform:translateY(-3px);border-color:#d15beb77}
@@ -128,6 +204,27 @@ a{color:inherit}button{font:inherit}
 .ascension-balance{display:grid;gap:3px;min-width:105px;padding:9px 12px;border:1px solid #d15beb44;border-radius:11px;background:#c744e812;text-align:center}
 .ascension-balance strong{color:#ecc8ff;font-size:16px}
 .ascension-balance small{color:#b7a9c6;font-size:9px}
+.owned-list{display:grid;gap:14px}
+.team-catalog-entry{position:relative;min-width:0;border-radius:17px}
+.team-catalog-entry.selected .catalog-tile{border-color:#6ce4a1;box-shadow:0 0 0 2px #4bdc8b33,0 0 24px #4bdc8b2b,0 10px 26px #05040a55}
+.team-catalog-entry.selected .catalog-tile:hover{border-color:#8df0b5}
+.team-catalog-toggle{position:absolute;top:10px;right:10px;z-index:2;display:grid;width:30px;height:30px;place-items:center;border:1px solid #ffffff55;border-radius:9px;background:#110d1ddc;cursor:pointer;backdrop-filter:blur(8px)}
+.team-catalog-toggle input{width:17px;height:17px;margin:0;accent-color:#4fe293}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.team-replacement-dialog{width:min(440px,calc(100% - 24px));max-width:none;padding:0;border:1px solid #b98aff77;border-radius:18px;background:#151120;color:var(--ink);box-shadow:0 25px 90px #000b}
+.team-replacement-dialog::backdrop{background:#03020acc;backdrop-filter:blur(6px)}
+.team-replacement-card{display:grid;gap:12px;padding:clamp(17px,4vw,25px);background:radial-gradient(ellipse at 80% 0,#c744e81b,transparent 48%),linear-gradient(145deg,#21182e,#12111b)}
+.team-replacement-card header{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.team-replacement-card h2{margin:0;font-size:20px}
+.team-replacement-card p{margin:0;color:#c5bbd4;font-size:12px;line-height:1.5}
+.team-replacement-options{display:grid;gap:8px}
+.team-replacement-option{display:grid;grid-template-columns:48px minmax(0,1fr) auto;align-items:center;gap:10px;width:100%;padding:8px;border:1px solid #ffffff20;border-radius:12px;background:#ffffff08;color:var(--ink);text-align:left;cursor:pointer}
+.team-replacement-option:hover,.team-replacement-option:focus-visible{border-color:#6ce4a1;outline:2px solid #4bdc8b33}
+.team-replacement-option img{width:48px;height:54px;border-radius:8px;background:#28213a;object-fit:cover}
+.team-replacement-option span{display:grid;gap:4px;min-width:0}
+.team-replacement-option strong{font-size:12px}
+.team-replacement-option small{color:#a99fba;font-size:9px}
+.team-replacement-option b{color:#8df0b5;font-size:10px}
 .starter-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:13px}
 .starter-pick{display:grid;gap:9px}
 .starter-pick .character-art img{height:200px}
@@ -143,6 +240,7 @@ a{color:inherit}button{font:inherit}
 .owned-character-card .button{width:100%}
 .battle-panel{margin-bottom:14px}
 .battle-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;padding-bottom:13px;border-bottom:1px solid #ffffff12}
+.battle-head-actions{display:flex;align-items:center;gap:10px}
 .battle-head h2{margin:0;font-size:20px}
 .battle-meta{color:#aaa0bd;font-size:11px;line-height:1.5}
 .battle-stage{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:14px}
@@ -150,9 +248,15 @@ a{color:inherit}button{font:inherit}
 .fighter-side.my-side{border-color:#a879ff4d;background:linear-gradient(160deg,#8e5cff12,#ffffff02)}
 .fighter-side.opponent-side{border-color:#ff7f9a35;background:linear-gradient(160deg,#ff547c0c,#ffffff02)}
 .fighter-side h3{display:flex;align-items:center;gap:8px;margin:0 0 2px;color:#e9d9ff;font-size:11px;font-weight:900;letter-spacing:.13em;text-transform:uppercase}
+.fighter-side h3{overflow-wrap:anywhere}
 .fighter-side h3:before{width:7px;height:7px;border-radius:50%;background:#d15beb;box-shadow:0 0 9px #d15beb88;content:""}
 .opponent-side h3:before{background:#ff7897;box-shadow:0 0 9px #ff789788}
-.fighter{position:relative;display:grid;grid-template-columns:76px minmax(0,1fr);align-items:center;gap:11px;min-width:0;overflow:hidden;padding:9px;border:1px solid #ffffff17;border-radius:14px;background:#171421;transition:border-color .2s ease,box-shadow .2s ease,opacity .2s ease}
+.fighter{position:relative;display:grid;width:100%;grid-template-columns:76px minmax(0,1fr);align-items:center;gap:11px;min-width:0;overflow:hidden;padding:9px;border:1px solid #ffffff17;border-radius:14px;background:#171421;color:var(--ink);font:inherit;text-align:left;transition:border-color .2s ease,box-shadow .2s ease,opacity .2s ease}
+.fighter.targetable{cursor:pointer}
+.fighter.targetable:hover,.fighter.targetable:focus-visible{border-color:#e4a4ff;outline:2px solid #e4a4ff33;outline-offset:1px}
+.fighter.targetable[aria-pressed=true]{border-color:#f0bbff;background:linear-gradient(145deg,#7a3d8b44,#171421);box-shadow:inset 0 0 0 1px #e4a4ff55}
+.fighter.targetable.ally-target[aria-pressed=true]{border-color:#79e3bc;background:linear-gradient(145deg,#28644c55,#171421)}
+.fighter:disabled{opacity:1;cursor:default}
 .fighter.is-active{z-index:1;border-color:#f0bbff;animation:active-fighter-glow 1.7s ease-in-out infinite alternate}
 .opponent-side .fighter.is-active{border-color:#ffb5c3;animation:active-opponent-glow 1.7s ease-in-out infinite alternate}
 .fighter.is-defeated{opacity:.55;filter:grayscale(.8)}
@@ -163,6 +267,7 @@ a{color:inherit}button{font:inherit}
 .fighter-top{display:flex;align-items:center;justify-content:space-between;gap:9px}
 .fighter-top strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
 .fighter-top small{color:#c1b6d0;font-size:9px;white-space:nowrap}
+.fighter-origin{color:#aaa0bd;font-size:8px}
 .fighter-hp-label{display:block;margin-top:5px;color:#c5bbd4;font-size:10px}
 .bar{height:8px;overflow:hidden;margin-top:7px;border-radius:99px;background:#ffffff18}
 .bar i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#ff647e,#ffb66d);transition:width .3s ease}
@@ -204,8 +309,17 @@ a{color:inherit}button{font:inherit}
 .room-card>div{display:grid;gap:5px;min-width:0}
 .room-card strong{font-size:12px}
 .room-card small,.room-team{color:#aaa0bd;font-size:10px}
-.battle-events{display:grid;gap:6px;max-height:210px;overflow:auto;margin-top:13px;padding:12px;border:1px solid #ffffff10;border-radius:12px;background:#0e0c15}
-.battle-events p{margin:0;color:#d1c5df;font-size:10px;line-height:1.55}
+.room-card{align-items:flex-start}
+.room-team-cards{display:flex;flex-wrap:wrap;gap:7px;margin-top:5px}
+.room-team-member{display:grid;grid-template-columns:36px minmax(0,1fr);align-items:center;gap:7px;min-width:120px;padding:5px;border:1px solid #ffffff14;border-radius:9px;background:#ffffff05}
+.room-team-member img{width:36px;height:42px;border-radius:6px;background:#28213a;object-fit:cover}
+.room-team-member span{display:grid;gap:3px;min-width:0}
+.room-team-member strong{overflow:hidden;color:#e9e0f0;font-size:9px;text-overflow:ellipsis;white-space:nowrap}
+.room-team-member small{color:#aaa0bd;font-size:8px}
+.battle-log{margin-top:16px}
+.battle-log h3{margin:0 0 8px;color:#d994ff;font-size:11px;letter-spacing:.1em;text-transform:uppercase}
+.battle-events{display:grid;gap:8px;max-height:420px;overflow:auto;margin-top:0;padding:13px;border:1px solid #ffffff10;border-radius:12px;background:#0e0c15}
+.battle-events p{margin:0;padding:7px 9px;border-left:2px solid #c879ed55;border-radius:0 7px 7px 0;background:#ffffff04;color:#e3d8ed;font-size:12px;line-height:1.55}
 .notice{display:none;margin:0 0 12px;padding:10px 12px;border:1px solid #78e3bf44;border-radius:11px;background:#78e3bf10;color:#baf4dc;font-size:11px}
 .notice.show{display:block}
 .notice.error{border-color:#ff849955;background:#ff849911;color:#ffb1be}
@@ -241,7 +355,11 @@ a{color:inherit}button{font:inherit}
 @media(max-width:900px){.shell{padding-right:20px;padding-left:20px}.home-dashboard{grid-template-columns:1fr 1fr}.player-overview{grid-column:1/-1}.player-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.hero-emblem{width:145px;height:145px}.catalog-grid{grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}}
 @media(max-width:640px){.shell{padding:10px 12px 30px}.topbar{top:5px;padding:10px;border-radius:14px}.top-actions{gap:7px}.player-greeting{display:none}.group-badge{max-width:48vw;padding:6px 8px;font-size:10px}.brand-mark{width:36px;height:36px}.brand small{font-size:8px}.user-nav{margin-top:8px}.user-nav-link{min-height:36px;padding:7px 10px;font-size:10px}.user-nav-link>span{font-size:13px}.rpg-nav{margin:10px 0 7px}.rpg-tab{min-height:36px;padding:7px 10px;font-size:10px}.group-status{margin-bottom:10px;font-size:10px}.game-hero{min-height:unset;margin:8px 0 12px;padding:22px 18px;border-radius:18px}.game-hero h1{font-size:30px}.game-hero p{font-size:12px}.hero-actions{margin-top:15px}.hero-actions .button{flex:1}.hero-emblem{width:78px;height:78px}.hero-emblem span{font-size:25px}.hero-emblem strong{font-size:8px}.hero-emblem small{font-size:6px}.home-dashboard{grid-template-columns:1fr;gap:10px}.player-overview{grid-column:auto}.panel{padding:15px;border-radius:15px}.section-title{align-items:flex-start}.section-title h2,.panel h2{font-size:16px}.player-stats{gap:7px}.game-stat{min-height:64px;padding:9px}.game-stat-icon{width:32px;height:32px;font-size:14px}.game-stat-copy strong{font-size:15px}.game-stat-copy small{font-size:9px}.party-member{grid-template-columns:48px minmax(0,1fr) auto}.party-member img{width:48px;height:54px}.page-heading{margin:8px 0 12px;padding:19px 17px;border-radius:16px}.page-heading h1{font-size:28px}.page-heading p{font-size:11px}.catalog-toolbar{align-items:stretch;flex-direction:column;gap:10px;padding:12px}.catalog-filter{grid-template-columns:1fr;gap:6px}.catalog-filter select{min-height:42px}.catalog-count{align-self:flex-end}.catalog-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.character-art{min-height:140px}.character-art img{height:155px}.character-copy{padding:10px}.character-card .character-copy h3{font-size:12px}.character-copy>p{font-size:9px}.stat-grid{gap:4px}.stat{padding:6px 3px}.stat strong{font-size:10px}.stat small{font-size:7px}.character-moves{font-size:8px}.guide-grid{grid-template-columns:1fr;gap:8px}.guide-card{min-height:unset;padding:15px}.guide-icon{width:35px;height:35px;margin-bottom:9px;font-size:16px}.guide-card h2{font-size:14px}.guide-card p{font-size:10px}.team-build-banner{align-items:stretch;flex-direction:column;padding:14px}.team-build-actions{align-items:stretch;flex-direction:column}.ascension-balance{grid-template-columns:auto 1fr;align-items:center;text-align:left}.ascension-balance strong{text-align:right}.starter-grid,.owned-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.starter-pick .character-art img{height:145px}.starter-pick .button{min-height:38px;padding:8px;font-size:10px}.owned-character-card{gap:6px;padding:7px}.owned-character-card .character-art{min-height:110px}.owned-character-card .character-art img{height:125px}.owned-team-toggle{font-size:9px}.owned-character-card .button{min-height:37px;padding:8px;font-size:10px}.battle-stage{gap:7px}.fighter-side{gap:7px;padding:7px}.fighter-side h3{font-size:8px;letter-spacing:.08em}.fighter-portrait-wrap{height:clamp(145px,44vw,220px)}.fighter-copy{padding:0 7px 8px}.fighter-top strong{font-size:10px}.fighter-hp-label{font-size:8px}.resource-row{gap:5px}.resource-meter small{font-size:7px}.battle-head{align-items:flex-start;flex-direction:column}.battle-head h2{font-size:17px}.battle-controls{padding:10px}.move-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.move-option{min-height:88px;padding:9px}.move-option strong{font-size:10px}.move-option small{font-size:8px}.target-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.target-option{padding:9px}.attack-row{align-items:stretch;flex-direction:column}.attack-row .button{width:100%}.room-card{align-items:stretch;flex-direction:column}.room-card .button{width:100%}.room-panel .section-title{align-items:stretch;flex-direction:column}.room-panel .section-title .button{width:100%}.battle-dialog-actions{flex-direction:column-reverse}.battle-dialog-actions .button{width:100%}.footer{font-size:9px}}
 @media(max-width:640px){.battle-stage{grid-template-columns:1fr;gap:9px}.fighter-side{gap:8px;padding:9px}.fighter{grid-template-columns:64px minmax(0,1fr);gap:9px;padding:8px}.fighter-portrait{width:64px;height:82px}.fighter-copy{padding:0}.fighter-top strong{font-size:11px}.fighter-hp-label{font-size:9px}.battle-dialog{padding:12px}.battle-dialog-card{padding:25px 18px}.battle-dialog-card p{font-size:16px}.battle-dialog-summary{grid-template-columns:1fr}.battle-dialog-actions{flex-direction:column-reverse}.battle-dialog-actions .button{width:100%}}
+@media(max-width:640px){.battle-head-actions{width:100%;justify-content:space-between}}
 @media(max-width:380px){.game-hero h1{font-size:26px}.hero-emblem{width:64px;height:64px}.hero-emblem span{font-size:21px}.hero-actions{flex-direction:column}.catalog-grid{grid-template-columns:1fr}.character-art{min-height:180px}.character-art img{height:200px}.starter-grid,.owned-grid{grid-template-columns:1fr}.move-grid{grid-template-columns:1fr}}
+@media(max-width:900px){.topbar{flex-wrap:wrap}.rpg-primary-nav{order:3;flex:0 0 100%;justify-content:flex-start;overflow-x:auto}.top-actions{margin-left:auto}}
+@media(max-width:640px){.topbar{top:5px;padding:10px}.player-greeting{display:none}.group-badge{max-width:48vw;padding:6px 8px;font-size:10px}.rpg-primary-nav{justify-content:space-between}.rpg-primary-link{min-height:37px;padding:7px 9px;font-size:10px}.catalog-toolbar{align-items:stretch;flex-direction:column;gap:9px}.catalog-filter{grid-template-columns:70px minmax(0,1fr)}.catalog-filter select{min-width:0}.catalog-tile-art{height:165px}.detail-card{grid-template-columns:1fr}.detail-art,.detail-art img{height:190px;min-height:190px}.detail-copy{padding:13px}.detail-move-groups{grid-template-columns:repeat(2,minmax(0,1fr))}.owned-entry-actions{align-items:flex-start;flex-wrap:wrap}.battle-stage{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.fighter-side{gap:6px;padding:6px}.fighter-side h3{font-size:8px;letter-spacing:.04em}.fighter{grid-template-columns:42px minmax(0,1fr);gap:5px;padding:5px}.fighter-portrait{width:42px;height:54px}.fighter-top{align-items:flex-start;flex-direction:column;gap:2px}.fighter-top strong{font-size:9px}.fighter-top small{font-size:8px}.fighter-turn-tag{padding:3px 5px;font-size:7px}.fighter-hp-label{font-size:8px}.resource-row{grid-template-columns:1fr;gap:4px;margin-top:5px}.resource-meter small{font-size:7px}.fighter .status-effects{font-size:7px}.battle-log h3{font-size:10px}.battle-events p{font-size:11px}.room-card{align-items:stretch;flex-direction:column}.room-team-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.room-team-member{min-width:0}.character-card-stage{min-height:450px}.rpg-flip-card{height:420px}.character-dialog-actions .button{width:100%}}
+@media(max-width:380px){.detail-stats{gap:5px}.detail-stat{padding:7px}.detail-stat-heading strong{font-size:10px}.detail-stat-heading small{font-size:8px}.battle-stage{gap:4px}.fighter-side{padding:4px}.fighter{grid-template-columns:36px minmax(0,1fr);gap:4px;padding:4px}.fighter-portrait{width:36px;height:48px}.fighter-top strong{font-size:8px}.room-team-cards{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
 `;
 
@@ -274,13 +392,13 @@ function renderPage({
     selectedGroupName = ""
 }) {
     const activePage = Object.prototype.hasOwnProperty.call(PAGES, page) ? page : "inicio";
-    const pageTitle = PAGES[activePage];
+    const pageTitle = PAGES[activePage] || "RPG";
     const pageQuery = new URLSearchParams();
     if (selectedPlatform) pageQuery.set("plataforma", selectedPlatform);
     if (selectedGroupId) pageQuery.set("grupo", selectedGroupId);
     const querySuffix = pageQuery.toString() ? `?${pageQuery.toString()}` : "";
     const pages = Object.entries(PAGES).map(([id, label]) =>
-        `<a class="rpg-tab${id === activePage ? " active" : ""}" href="${id === "inicio" ? "/rpg" : `/rpg/${id}`}${escapeHtml(querySuffix)}"${id === activePage ? ' aria-current="page"' : ""}><span aria-hidden="true">${PAGE_ICONS[id]}</span>${label}</a>`
+        `<a class="rpg-primary-link${id === activePage ? " active" : ""}" href="${id === "inicio" ? "/rpg" : `/rpg/${id}`}${escapeHtml(querySuffix)}"${id === activePage ? ' aria-current="page"' : ""}><span aria-hidden="true">${PAGE_ICONS[id]}</span>${label}</a>`
     ).join("");
     const withContext = route => `${route}${escapeHtml(querySuffix)}`;
     const platformLabel = {
@@ -290,41 +408,26 @@ function renderPage({
     }[selectedPlatform] || "Grupo";
     const contextValid = ["discord", "telegram", "whatsapp"].includes(selectedPlatform) && Boolean(selectedGroupId);
     const contextName = selectedGroupName || selectedGroupId || "Grupo atual";
-    const userNavigation = [
-        ["⌂", "Painel", "/painel-local"],
-        ["▦", "Mercado", "/mercado-local"],
-        ["⌁", "Loja & tarefas", "/tarefas-economia"],
-        ["◉", "Cosméticos", "/loja-cosmeticos"],
-        ["✦", "Sinais", "/busca-sinais"],
-        ["⚔", "RPG", "/rpg"]
-    ].map(([icon, label, route]) =>
-        `<a class="user-nav-link${route === "/rpg" ? " active" : ""}" href="${withContext(route)}"${route === "/rpg" ? ' aria-current="page"' : ""}><span aria-hidden="true">${icon}</span>${label}</a>`
-    ).join("");
     const initialData = safeJson({
         page: activePage,
         selectedPlatform,
         selectedGroupId,
         selectedGroupName: contextName,
         contextValid,
-        userName: userName || "Jogador"
+        userName: userName || "Jogador",
+        catalogUrl: withContext("/rpg/catalogo")
     });
 
+    const characterDialogMarkup = `<dialog id="characterCardDialog" class="character-dialog" aria-labelledby="characterDialogTitle"><div class="character-dialog-inner"><header class="character-dialog-header"><small id="characterDialogTitle">CARTA DO PERSONAGEM</small><button class="character-dialog-close" type="button" aria-label="Fechar carta">×</button></header><div class="character-card-stage"><article id="rpgFlipCard" class="rpg-flip-card" tabindex="0" role="button" aria-pressed="false" aria-label="Carta do personagem"><div id="rpgFlipFront" class="rpg-flip-face rpg-flip-front"></div><div id="rpgFlipBack" class="rpg-flip-face rpg-flip-back"></div></article></div><footer id="characterDialogActions" class="character-dialog-actions"></footer></div></dialog>`;
     let content = "";
     if (activePage === "inicio") {
-        content = `<header class="game-hero"><div class="game-hero-copy"><span class="eyebrow"><span aria-hidden="true">✦</span> CRÔNICAS DO RPG</span><h1>Bem-vindo de volta, <span>${escapeHtml(userName || "aventureiro")}</span></h1><p>Prepare sua formação e avance na jornada deste grupo.</p><div class="hero-actions"><a class="button primary" href="${withContext("/rpg/equipe")}">♟ Minha equipe</a><a class="button secondary" href="${withContext("/rpg/batalhas")}">⚔ Ir para a arena</a></div></div><div class="hero-emblem" aria-hidden="true"><span>✦</span><strong>RPG</strong><small>MULTIVERSO</small></div></header>
-            <section class="home-dashboard">
-              <article class="panel player-overview"><header class="section-title"><div><span class="eyebrow">STATUS DO AVENTUREIRO</span><h2>${escapeHtml(contextName)}</h2></div><span class="context-chip"><i></i>${platformLabel}</span></header><div id="playerStats" class="player-stats"><div class="loading-card">Carregando seu progresso...</div></div></article>
-              <article class="panel party-panel"><header class="section-title"><div><span class="eyebrow">FORMAÇÃO ATIVA</span><h2>Seu grupo de batalha</h2></div><a class="text-link" href="${withContext("/rpg/equipe")}">Editar <span aria-hidden="true">→</span></a></header><div id="homeParty" class="party-preview"><div class="loading-card">Preparando sua equipe...</div></div></article>
-              <article class="panel quick-panel"><span class="eyebrow">PRÓXIMO PASSO</span><div id="nextAdventure" class="next-adventure"><strong>Carregando jornada...</strong></div><div class="quick-links"><a href="${withContext("/rpg/catalogo")}"><span>▤</span>Explorar personagens</a><a href="${withContext("/rpg/batalhas")}"><span>⚔</span>Encontrar uma batalha</a></div></article>
-            </section>`;
+        content = `<header class="page-heading"><span class="eyebrow">FORMAÇÃO ATIVA</span><h1>Sua equipe</h1><p>Os atributos refletem o nível atual de cada personagem.</p></header><section id="homeTeam" class="home-team-list"><div class="loading-card">Carregando sua equipe...</div></section>`;
     } else if (activePage === "catalogo") {
-        content = `<header class="page-heading"><span class="eyebrow">ARQUIVO DE PERSONAGENS</span><h1>Catálogo</h1><p>Explore personagens de diferentes bases, seus atributos e estilos de luta.</p></header><section class="catalog-toolbar" aria-label="Filtros do catálogo"><div class="catalog-toolbar-copy"><span class="eyebrow">PERSONAGENS</span><strong>Filtre por base de origem</strong></div><label class="catalog-filter" for="catalogBaseFilter"><span>Base</span><select id="catalogBaseFilter" disabled><option value="">Todas as bases</option></select></label><span id="catalogCount" class="catalog-count" aria-live="polite"></span></section><div id="catalogGrid" class="catalog-grid"><div class="empty-state">Carregando personagens...</div></div>`;
-    } else if (activePage === "ajuda") {
-        content = `<header class="page-heading"><span class="eyebrow">GUIA RÁPIDO</span><h1>Pronto para jogar</h1><p>Seu progresso e sua equipe pertencem a este grupo.</p></header><section class="guide-grid"><a class="guide-card" href="${withContext("/rpg/equipe")}"><span class="guide-icon">♟</span><span class="step-number">01</span><h2>Escolha seu inicial</h2><p>Selecione um personagem comum em Minha equipe.</p></a><a class="guide-card" href="${withContext("/rpg/equipe")}"><span class="guide-icon">✦</span><span class="step-number">02</span><h2>Monte a formação</h2><p>Equipe de um a três personagens que você possui.</p></a><a class="guide-card" href="${withContext("/rpg/batalhas")}"><span class="guide-icon">⚔</span><span class="step-number">03</span><h2>Entre na arena</h2><p>Crie uma sala ou entre em uma partida disponível.</p></a></section>`;
+        content = `<header class="page-heading"><span class="eyebrow">ARQUIVO DE PERSONAGENS</span><h1>Catálogo</h1><p>Escolha uma base e filtre por raridade. Abra uma carta para ver a ficha completa.</p></header><div id="catalogNotice" class="notice" role="status" aria-live="polite"></div><section class="catalog-toolbar" aria-label="Filtros do catálogo"><label class="catalog-filter" for="catalogBaseFilter"><span>Base</span><select id="catalogBaseFilter" disabled><option>Carregando...</option></select></label><label class="catalog-filter" for="catalogRarityFilter"><span>Raridade</span><select id="catalogRarityFilter" disabled><option value="">Todas</option></select></label><span id="catalogCount" class="catalog-count" aria-live="polite"></span></section><div id="catalogGrid" class="catalog-grid"><div class="empty-state">Carregando personagens...</div></div><div class="catalog-load-more-wrap"><button id="catalogLoadMore" class="button secondary" type="button" hidden>Carregar mais personagens</button></div>${characterDialogMarkup}`;
     } else if (activePage === "equipe") {
-        content = `<header class="page-heading"><span class="eyebrow">FORMAÇÃO DO AVENTUREIRO</span><h1>Minha equipe</h1><p>Escolha seu personagem inicial e organize sua linha de frente.</p></header><div id="pageNotice" class="notice" role="status" aria-live="polite"></div><div id="teamPanel" class="panel"><div class="empty-state">Carregando sua equipe...</div></div>`;
+        content = `<header class="page-heading"><span class="eyebrow">PERSONAGENS POSSUÍDOS</span><h1>Minha equipe</h1><p>Selecione até três personagens e organize sua formação.</p></header><div id="pageNotice" class="notice" role="status" aria-live="polite"></div><div id="teamPanel" class="panel"><div class="empty-state">Carregando sua equipe...</div></div><dialog id="teamReplacementDialog" class="team-replacement-dialog" aria-labelledby="teamReplacementTitle"><div class="team-replacement-card"><header><span class="eyebrow">FORMAÇÃO COMPLETA</span><button class="character-dialog-close" type="button" data-cancel-team-replacement aria-label="Cancelar substituição">×</button></header><h2 id="teamReplacementTitle">Quem deseja substituir?</h2><p id="teamReplacementPrompt"></p><div id="teamReplacementOptions" class="team-replacement-options"></div><button class="button secondary" type="button" data-cancel-team-replacement>Cancelar</button></div></dialog>${characterDialogMarkup}`;
     } else {
-        content = `<header class="page-heading arena-heading"><span class="eyebrow">ARENA WEB</span><h1>Batalhas</h1><p>Desafie jogadores deste grupo. Turnos de até 2 minutos.</p></header>
+        content = `<header class="page-heading arena-heading"><span class="eyebrow">ARENA WEB</span><h1>Batalhar</h1><p>Encontre uma sala ou desafie alguém deste grupo.</p></header>
             <div id="battleNotice" class="notice" role="status" aria-live="polite"></div><div id="battleDialog" class="battle-dialog" role="dialog" aria-modal="true" aria-labelledby="battleDialogTitle" hidden></div><section id="activeBattle" class="panel battle-panel"><div class="empty-state">Carregando arena...</div></section><section id="roomPanel" class="panel room-panel" hidden><div class="section-title"><div><span class="eyebrow">LOBBY DO GRUPO</span><h2>Salas disponíveis</h2></div><button id="createRoom" class="button primary" type="button" disabled>＋ Criar sala</button></div><div id="roomList" class="room-list"><div class="empty-state">Carregando salas...</div></div></section>`;
     }
 
@@ -337,10 +440,8 @@ function renderPage({
 </head>
 <body>
 <main class="shell">
-<header class="topbar"><a class="brand" href="${withContext("/painel-local")}" aria-label="Voltar ao painel do usuário"><span class="brand-mark">✦</span><span>${escapeHtml(botName)}<small>AVENTURA · RPG</small></span></a><div class="top-actions"><span class="player-greeting">Olá, ${escapeHtml(userName || "aventureiro")}</span><span class="group-badge"><i></i>${escapeHtml(contextName)}<small>${platformLabel}</small></span></div></header>
-<nav class="user-nav" aria-label="Navegação do painel do usuário">${userNavigation}</nav>
-<nav class="rpg-nav" aria-label="Navegação do RPG">${pages}</nav>
-<div id="groupStatus" class="group-status${contextValid ? "" : " error"}" role="status">${contextValid ? `${escapeHtml(contextName)} · ${platformLabel}` : "Abra o RPG pelo painel do grupo para continuar sua jornada."}</div>
+<header class="topbar"><a class="brand" href="${withContext("/rpg")}" aria-label="Início do RPG"><span class="brand-mark">✦</span><span>${escapeHtml(botName)}<small>AVENTURA · RPG</small></span></a><nav class="rpg-primary-nav" aria-label="Navegação do RPG">${pages}</nav><div class="top-actions"><span class="player-greeting">Olá, ${escapeHtml(userName || "aventureiro")}</span><span class="group-badge"><i></i>${escapeHtml(contextName)}<small>${platformLabel}</small></span></div></header>
+<div id="groupStatus" class="group-status${contextValid ? "" : " error"}" role="status"${contextValid ? " hidden" : ""}>${contextValid ? `${escapeHtml(contextName)} · ${platformLabel}` : "Abra o RPG pelo painel do grupo para continuar sua jornada."}</div>
 ${content}
 <footer class="footer"><span>⚔</span> Batalhas web entre jogadores web · uma partida ativa por jogador · turno de 2 minutos.</footer>
 </main>
@@ -361,6 +462,10 @@ ${content}
   let battleEvents = [];
   let selectedMoveId = null;
   let selectedTargetIndex = null;
+  let pendingTeamAdditionId = null;
+  let catalogVisibleCount = 10;
+  let catalogMatches = [];
+  let catalogObserver = null;
   let pollTimer = null;
   let lastRoomPoll = 0;
   let lastTurnDialogKey = null;
@@ -369,7 +474,9 @@ ${content}
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
   })[character]);
   const setNotice = (message, isError = false) => {
-    const node = document.getElementById("battleNotice") || document.getElementById("pageNotice");
+    const node = document.getElementById("battleNotice") ||
+      document.getElementById("pageNotice") ||
+      document.getElementById("catalogNotice");
     if (!node) return;
     node.textContent = message || "";
     node.className = message ? \`notice show\${isError ? " error" : ""}\` : "notice";
@@ -452,6 +559,7 @@ ${content}
   function showError(error) {
     groupStatus.textContent = error.message || "Não foi possível carregar o RPG.";
     groupStatus.classList.add("error");
+    groupStatus.hidden = false;
     setNotice(error.message || "Não foi possível concluir a ação.", true);
   }
   async function loadState() {
@@ -461,13 +569,19 @@ ${content}
       return;
     }
     groupStatus.classList.remove("error");
-    groupStatus.textContent = "Validando grupo e carregando o RPG...";
+    groupStatus.hidden = true;
     try {
       const hadActiveBattle = activeBattle?.status === "active";
       state = await request("state");
       activeBattle = state.battle || null;
       groupStatus.textContent = \`\${state.group.name} · \${state.group.platform}\`;
+      groupStatus.hidden = true;
       renderPageState();
+      const characterDialog = document.getElementById("characterCardDialog");
+      if ((page === "catalogo" || page === "equipe") &&
+          characterDialog?.open && characterDialog.dataset.characterId) {
+        openCharacterCard(characterDialog.dataset.characterId);
+      }
       if (hadActiveBattle && !activeBattle) {
         setNotice("A batalha foi encerrada ou o turno expirou. As recompensas foram processadas pelo RPG.");
       }
@@ -475,6 +589,7 @@ ${content}
       state = null;
       groupStatus.textContent = error.message || "Não foi possível carregar esse grupo.";
       groupStatus.classList.add("error");
+      groupStatus.hidden = false;
       renderPageState();
     }
   }
@@ -484,96 +599,275 @@ ${content}
     if (page === "equipe") renderTeam();
     if (page === "batalhas") renderBattles();
   }
+  const rarityNames = {
+    comum: "Comum",
+    incomum: "Incomum",
+    raro: "Raro",
+    epico: "Épico",
+    lendario: "Lendário"
+  };
+  function getCharacterDetails(character) {
+    const catalog = state?.catalog || publicCatalog?.catalog;
+    const owned = state?.ownedCharacters?.find(item => Number(item.id) === Number(character.id)) || null;
+    const save = owned?.save || null;
+    const level = Number(save?.level) || 1;
+    const stats = owned?.stats || character;
+    const learnedMoves = owned?.learnedMoves || [];
+    const progressionIds = character.podeClonarGolpes
+      ? [character.golpeClonagemId]
+      : character.golpesPermanentes || [];
+    const learnedIds = new Set(learnedMoves.map(move => move.id));
+    const upcomingMoves = owned?.upcomingMoves || progressionIds
+      .filter(id => !learnedIds.has(id))
+      .map(id => catalog?.golpes?.find(move => move.id === id))
+      .filter(Boolean);
+    return { catalog, owned, save, level, stats, learnedMoves, upcomingMoves };
+  }
+  function detailStatMarkup(character, stats, key, label) {
+    const base = Math.max(0, Number(character[key]) || 0);
+    const effective = Math.max(base, Number(stats[key]) || base);
+    const basePercent = effective > 0 ? Math.min(100, 100 * base / effective) : 0;
+    const levelPercent = Math.max(0, 100 - basePercent);
+    const bonus = Math.max(0, effective - base);
+    const formatStat = value => Number.isInteger(value) ? String(value) : String(Number(value.toFixed(2)));
+    const displayedBase = formatStat(base);
+    const displayedEffective = formatStat(effective);
+    const displayedBonus = formatStat(bonus);
+    return \`<div class="detail-stat"><div class="detail-stat-heading"><strong>\${label} · \${displayedEffective}</strong><small>\${displayedBase} base\${bonus ? \` + \${displayedBonus} nível\` : ""}</small></div><div class="growth-meter" aria-label="\${label}: \${displayedBase} base e \${displayedBonus} de bônus de nível"><i class="growth-base" style="width:\${basePercent}%"></i><i class="growth-level" style="left:\${basePercent}%;width:\${levelPercent}%"></i></div></div>\`;
+  }
+  function moveListMarkup(moves, emptyMessage, pending = false, currentLevel = 1) {
+    if (!moves.length) return \`<li class="move-empty">\${escapeHtml(emptyMessage)}</li>\`;
+    return moves.map(move => {
+      const stateLabel = move.forgotten
+        ? "esquecido"
+        : move.pending
+          ? "aguardando espaço"
+          : pending
+            ? Number(move.nivelDesbloqueio) <= currentLevel
+              ? "disponível para aprender"
+              : \`Nv. \${Number(move.nivelDesbloqueio) || 1}\`
+            : "aprendido";
+      const costs = move.custo || {};
+      const moveDetails = [
+        Number.isFinite(Number(move.dano)) ? \`Dano \${Number(move.dano)}\` : "",
+        \`MP \${Number(costs.mana) || 0}\`,
+        \`ST \${Number(costs.stamina) || 0}\`
+      ].filter(Boolean).join(" · ");
+      return \`<li><span>\${escapeHtml(move.nome)}<small>ID \${Number(move.id)} · \${moveDetails}</small></span><small>\${escapeHtml(stateLabel)}</small></li>\`;
+    }).join("");
+  }
+  function detailCharacterCard(item) {
+    const { character, save, stats, learnedMoves, upcomingMoves } = item;
+    const level = Number(save?.level) || 1;
+    const rarity = rarityNames[character.raridade] || character.raridade || "—";
+    const properties = [
+      \`ID \${Number(character.id)}\`,
+      character.base || "Sem base",
+      rarity
+    ].map(value => \`<span>\${escapeHtml(value)}</span>\`).join("");
+    const learned = moveListMarkup(learnedMoves, "Nenhum golpe aprendido.");
+    const upcoming = moveListMarkup(upcomingMoves, "Nenhum golpe pendente.", true, level);
+    const image = \`/api/rpg/characters/\${Number(character.id)}/image\`;
+    return \`<article class="detail-card"><div class="detail-art"><span class="rarity">\${escapeHtml(rarity)}</span><img src="\${image}" alt="Arte de \${escapeHtml(character.nome)}" loading="lazy" onerror="this.remove()"></div><div class="detail-copy"><header class="detail-heading"><div><h2>\${escapeHtml(character.nome)}</h2><p>\${escapeHtml(character.base || "Sem base")} · ID \${Number(character.id)}</p></div><span class="detail-level">Nv. \${level}</span></header><div class="detail-properties">\${properties}</div><div class="detail-stats">\${detailStatMarkup(character, stats, "hp", "Vida")}\${detailStatMarkup(character, stats, "mana", "Mana")}\${detailStatMarkup(character, stats, "stamina", "Stamina")}\${detailStatMarkup(character, stats, "agilidade", "Agilidade")}</div><div class="detail-move-groups"><section class="detail-move-group"><h3>Golpes aprendidos · \${learnedMoves.length}</h3><ul class="detail-move-list">\${learned}</ul></section><section class="detail-move-group"><h3>Próximos golpes · \${upcomingMoves.length}</h3><ul class="detail-move-list">\${upcoming}</ul></section></div></div></article>\`;
+  }
   function renderHome() {
-    const stats = document.getElementById("playerStats");
-    const party = document.getElementById("homeParty");
-    const next = document.getElementById("nextAdventure");
-    if (!stats || !party || !next) return;
+    const container = document.getElementById("homeTeam");
+    if (!container) return;
     if (!state) {
-      const empty = hasCurrentContext
-        ? "Não foi possível carregar o progresso deste grupo."
-        : "Abra o RPG pelo painel do grupo para carregar seu perfil.";
-      stats.innerHTML = \`<div class="empty-state">\${escapeHtml(empty)}</div>\`;
-      party.innerHTML = \`<div class="empty-state">\${escapeHtml(empty)}</div>\`;
-      next.innerHTML = '<span class="next-adventure-icon">⌂</span><div><strong>Grupo não carregado</strong><p>Entre pelo painel do grupo para acessar sua aventura.</p></div>';
+      const message = hasCurrentContext
+        ? "Não foi possível carregar a equipe deste grupo."
+        : "Abra o RPG pelo painel do grupo para carregar sua equipe.";
+      container.innerHTML = \`<div class="empty-state">\${escapeHtml(message)}</div>\`;
       return;
     }
     const profile = state.profile;
-    const owned = state.ownedCharacters || [];
-    const teamIds = new Set(profile.teamCharacterIds || []);
-    const team = owned.filter(item => teamIds.has(item.id));
-    const highestLevel = owned.reduce((level, item) => Math.max(level, Number(item.save.level) || 1), 0);
-    stats.innerHTML = [
-      ["♟", "Personagens", owned.length],
-      ["⚔", "Na formação", \`\${team.length}/3\`],
-      ["✦", "Ascensão", Number(profile.ascensao) || 0],
-      ["⬆", "Maior nível", highestLevel || "—"]
-    ].map(([icon, label, value]) => \`<div class="game-stat"><span class="game-stat-icon" aria-hidden="true">\${icon}</span><span class="game-stat-copy"><small>\${label}</small><strong>\${value}</strong></span></div>\`).join("");
-    party.innerHTML = team.length
-      ? team.map(item => \`<article class="party-member"><img src="/api/rpg/characters/\${Number(item.id)}/image" alt="" loading="lazy" onerror="this.remove()"><div><h3>\${escapeHtml(item.character.nome)}</h3><p>\${escapeHtml(item.character.base || "Sem base")} · \${escapeHtml(item.character.raridade || "Comum")}</p></div><span class="party-level">Nv. \${Number(item.save.level)}</span></article>\`).join("")
-      : '<div class="empty-state">Sua formação está vazia. Escolha um personagem e prepare sua equipe.</div>';
-    if (profile.initialCharacterId === null) {
-      next.innerHTML = '<span class="next-adventure-icon">✦</span><div><strong>Escolha seu personagem inicial</strong><p>Sua primeira escolha define o começo da jornada neste grupo.</p></div>';
-    } else if (!team.length) {
-      next.innerHTML = '<span class="next-adventure-icon">♟</span><div><strong>Monte sua formação</strong><p>Escolha de um a três personagens para entrar na arena.</p></div>';
-    } else {
-      next.innerHTML = '<span class="next-adventure-icon">⚔</span><div><strong>Sua equipe está pronta</strong><p>Encontre outro jogador e comece uma batalha web.</p></div>';
+    const byId = new Map((state.ownedCharacters || []).map(item => [Number(item.id), item]));
+    const teamIds = (profile.teamCharacterIds || []).slice(0, 3);
+    const cards = teamIds.map(id => byId.get(Number(id)))
+      .filter(Boolean)
+      .map(item => detailCharacterCard(item));
+    while (cards.length < 3) {
+      const slot = cards.length + 1;
+      const message = profile.initialCharacterId === null
+        ? "Escolha seu personagem inicial no Catálogo."
+        : "Escolha alguém entre seus personagens em Minha equipe.";
+      cards.push(\`<article class="team-slot-empty"><span class="game-stat-icon" aria-hidden="true">♟</span><div><strong>Vaga \${slot} · disponível</strong><small>\${escapeHtml(message)}</small></div></article>\`);
+    }
+    container.innerHTML = profile.initialCharacterId === null
+      ? \`<div class="next-adventure"><span class="next-adventure-icon">✦</span><div><strong>Escolha seu personagem inicial</strong><p>A primeira escolha é feita na carta do personagem no Catálogo.</p></div></div>\${cards.join("")}\`
+      : cards.join("");
+  }
+  function characterCard(character, { selectable = false, selected = false } = {}) {
+    const rarity = rarityNames[character.raridade] || character.raridade || "—";
+    const base = character.base || "Sem base";
+    const image = \`/api/rpg/characters/\${Number(character.id)}/image\`;
+    const owned = state?.ownedCharacters?.find(item => Number(item.id) === Number(character.id)) || null;
+    const save = owned?.save;
+    const tileClass = !selectable && owned ? "catalog-tile owned" : "catalog-tile";
+    const tile = \`<button class="\${tileClass}" type="button" data-character-view="\${Number(character.id)}" aria-label="Abrir carta de \${escapeHtml(character.nome)}"><div class="catalog-tile-art"><span class="rarity">\${escapeHtml(rarity)}</span><img src="\${image}" alt="" loading="lazy" onerror="this.remove()"></div><span class="catalog-tile-copy"><strong>\${escapeHtml(character.nome)}</strong><small>\${escapeHtml(base)} · ID \${Number(character.id)}\${save ? \` · Nv. \${Number(save.level)}\` : ""}</small></span></button>\`;
+    if (!selectable) return tile;
+    return \`<article class="team-catalog-entry\${selected ? " selected" : ""}">\${tile}<label class="team-catalog-toggle"><input class="team-choice" type="checkbox" value="\${Number(character.id)}"\${selected ? " checked" : ""}><span class="sr-only">Incluir \${escapeHtml(character.nome)} na equipe</span></label></article>\`;
+  }
+  function flipCharacterCard() {
+    const card = document.getElementById("rpgFlipCard");
+    if (!card) return;
+    const showBack = !card.classList.contains("is-back");
+    card.classList.toggle("is-back", showBack);
+    card.setAttribute("aria-pressed", String(showBack));
+    const title = document.getElementById("characterDialogTitle");
+    if (title) title.textContent = showBack ? "FICHA DO PERSONAGEM" : "CARTA DO PERSONAGEM";
+    card.setAttribute("aria-label", showBack
+      ? "Ficha do personagem. Clique para voltar à carta."
+      : "Carta do personagem. Clique para ver os detalhes.");
+  }
+  function openCharacterCard(characterId) {
+    const catalog = state?.catalog || publicCatalog?.catalog;
+    const character = catalog?.personagens?.find(item => Number(item.id) === Number(characterId));
+    const dialog = document.getElementById("characterCardDialog");
+    const card = document.getElementById("rpgFlipCard");
+    const front = document.getElementById("rpgFlipFront");
+    const back = document.getElementById("rpgFlipBack");
+    const actions = document.getElementById("characterDialogActions");
+    if (!character || !dialog || !card || !front || !back || !actions) return;
+    const details = getCharacterDetails(character);
+    const rarity = rarityNames[character.raridade] || character.raridade || "—";
+    const rarityClass = character.raridade === "epico"
+      ? "epic"
+      : character.raridade === "lendario"
+        ? "legendary"
+        : "";
+    const image = \`/api/rpg/characters/\${Number(character.id)}/image\`;
+    const statDetails = [
+      ["Vida", "hp"], ["Mana", "mana"], ["Stamina", "stamina"], ["Agilidade", "agilidade"]
+    ].map(([label, key]) => \`<span>\${label} <b>\${Number(details.stats[key]) || 0}\${Number(details.stats[key]) !== Number(character[key]) ? \` (base \${Number(character[key]) || 0})\` : ""}</b></span>\`).join("");
+    const learned = moveListMarkup(details.learnedMoves, "Nenhum golpe aprendido.", false);
+    const upcoming = moveListMarkup(details.upcomingMoves, "Sem outros golpes definidos.", true, details.level);
+    const weaknesses = (character.fraquezas || []).join(", ") || "Nenhuma";
+    const affinities = (character.afinidades || []).join(", ") || "Nenhuma";
+    front.innerHTML = \`<div class="rpg-flip-rarity"><span>\${escapeHtml(rarity)}</span><span>✦ ✦ ✦</span></div><div class="rpg-flip-art"><img src="\${image}" alt="Arte de \${escapeHtml(character.nome)}" onerror="this.remove()"></div><div class="rpg-flip-copy"><small>\${escapeHtml(character.base || "Sem base")} · ID \${Number(character.id)}\${details.save ? \` · NÍVEL \${details.level}\` : ""}</small><strong>\${escapeHtml(character.nome)}</strong></div><span class="rpg-flip-index">RPG · ARQUIVO DE PERSONAGENS</span>\`;
+    back.innerHTML = \`<h3>FICHA DO PERSONAGEM · Nv. \${details.level}</h3><strong>\${escapeHtml(character.nome)}</strong><small>\${escapeHtml(character.base || "Sem base")} · ID \${Number(character.id)}</small><div class="rpg-flip-stats">\${statDetails}</div><div class="rpg-flip-properties"><div><strong>FRAQUEZAS</strong><span>\${escapeHtml(weaknesses)}</span></div><div><strong>AFINIDADES</strong><span>\${escapeHtml(affinities)}</span></div></div><strong class="detail-move-group-title">GOLPES APRENDIDOS</strong><ul class="rpg-flip-moves">\${learned}</ul><strong class="detail-move-group-title">PRÓXIMOS GOLPES</strong><ul class="rpg-flip-moves">\${upcoming}</ul><span class="rpg-flip-hint">CLIQUE NA CARTA PARA VOLTAR</span>\`;
+    card.className = \`rpg-flip-card\${rarityClass ? \` \${rarityClass}\` : ""}\`;
+    card.setAttribute("aria-pressed", "false");
+    card.setAttribute("aria-label", \`Carta de \${character.nome}. Clique para ver os detalhes.\`);
+    const mayChooseInitial = state?.profile?.initialCharacterId === null &&
+      (state.initialOptions || []).some(item => Number(item.id) === Number(character.id)) &&
+      !(state.ownedCharacters || []).some(item => Number(item.id) === Number(character.id));
+    const mayAscend = Boolean(details.owned);
+    dialog.dataset.characterId = String(character.id);
+    actions.innerHTML = [
+      mayChooseInitial
+        ? \`<button class="button primary" type="button" data-initial-choice="\${Number(character.id)}">Escolher como personagem inicial</button>\`
+        : "",
+      mayAscend
+        ? \`<button class="button secondary" type="button" data-ascend-choice="\${Number(character.id)}" aria-label="Ascender \${escapeHtml(character.nome)} por 1 ponto" \${Number(state?.profile?.ascensao) < 1 ? "disabled" : ""}>✦ Ascender · 1 ponto</button>\`
+        : ""
+    ].filter(Boolean).join("");
+    if (!dialog.open) dialog.showModal();
+  }
+  async function performAscension(characterId, button) {
+    button.disabled = true;
+    try {
+      const result = await request("ascend", { characterId: Number(characterId) });
+      await loadState();
+      if (!state) return;
+      const learned = (result.learnedMoves || []).join(", ");
+      const pending = (result.newlyPendingMoves || []).join(", ");
+      const details = [
+        \`\${result.character.name} avançou para o nível \${result.character.level}.\`,
+        learned ? \`Novos golpes: \${learned}.\` : "",
+        pending ? \`Golpes aguardando espaço: \${pending}.\` : ""
+      ].filter(Boolean).join(" ");
+      setNotice(details);
+    } catch (error) {
+      showError(error);
+      button.disabled = false;
     }
   }
-  function characterCard(character, save = null) {
-    const rarity = character.raridade || "—";
-    const base = character.base || "Sem base";
-    const img = \`/api/rpg/characters/\${Number(character.id)}/image\`;
+  function catalogPool() {
     const catalog = state?.catalog || publicCatalog?.catalog;
-    const moveNames = (character.golpesPermanentes || [])
-      .map(id => catalog?.golpes?.find(move => move.id === id)?.nome)
-      .filter(Boolean)
-      .slice(0, 3)
-      .join(" · ");
-    return \`<article class="character-card"><div class="character-art"><span class="rarity">\${escapeHtml(rarity)}</span><img src="\${img}" alt="Arte de \${escapeHtml(character.nome)}" loading="lazy" onerror="this.remove();this.parentElement.insertAdjacentHTML('beforeend','<span class=placeholder>✦</span>')"></div><div class="character-copy"><h3>\${escapeHtml(character.nome)}</h3><p>\${escapeHtml(base)}\${save ? \` · Nv. \${Number(save.level)}\` : ""}</p><div class="stat-grid"><span class="stat"><strong>\${Number(character.hp) || 0}</strong><small>HP</small></span><span class="stat"><strong>\${Number(character.mana) || 0}</strong><small>Mana</small></span><span class="stat"><strong>\${Number(character.stamina) || 0}</strong><small>Stamina</small></span><span class="stat"><strong>\${Number(character.agilidade) || 0}</strong><small>Agilidade</small></span></div><div class="character-moves">\${escapeHtml(moveNames || "Golpes definidos no catálogo do RPG")}</div></div></article>\`;
+    if (!catalog) return [];
+    const profile = state?.profile;
+    if (!profile || profile.initialCharacterId === null) {
+      const allowed = new Set((state?.initialOptions || publicCatalog?.initialOptions || []).map(item => Number(item.id)));
+      const owned = new Set((state?.ownedCharacters || []).map(item => Number(item.id)));
+      return catalog.personagens.filter(character =>
+        allowed.has(Number(character.id)) && !owned.has(Number(character.id))
+      );
+    }
+    return catalog.personagens || [];
+  }
+  function loadMoreCatalog() {
+    const grid = document.getElementById("catalogGrid");
+    const loadMore = document.getElementById("catalogLoadMore");
+    if (!grid || !loadMore || loadMore.disabled || catalogVisibleCount >= catalogMatches.length) return;
+    loadMore.disabled = true;
+    const currentCount = grid.querySelectorAll(".catalog-tile").length;
+    const nextCount = Math.min(currentCount + 10, catalogMatches.length);
+    const nextMarkup = catalogMatches.slice(currentCount, nextCount).map(character => characterCard(character)).join("");
+    grid.insertAdjacentHTML("beforeend", nextMarkup);
+    catalogVisibleCount = nextCount;
+    loadMore.hidden = catalogVisibleCount >= catalogMatches.length;
+    loadMore.disabled = false;
+    const count = document.getElementById("catalogCount");
+    if (count) count.textContent = \`\${catalogVisibleCount} de \${catalogMatches.length} personagens\`;
+    if (catalogObserver && !loadMore.hidden) {
+      catalogObserver.unobserve(loadMore);
+      catalogObserver.observe(loadMore);
+    }
   }
   function renderCatalog() {
     const grid = document.getElementById("catalogGrid");
     if (!grid) return;
     const catalog = state?.catalog || publicCatalog?.catalog;
-    const filter = document.getElementById("catalogBaseFilter");
+    const baseFilter = document.getElementById("catalogBaseFilter");
+    const rarityFilter = document.getElementById("catalogRarityFilter");
     const count = document.getElementById("catalogCount");
+    const loadMore = document.getElementById("catalogLoadMore");
     if (!catalog) {
       grid.innerHTML = '<div class="empty-state">Não foi possível carregar o catálogo.</div>';
       return;
     }
-    const characters = catalog.personagens || [];
-    const previousBase = filter?.value || "";
-    const basesByKey = new Map();
-    characters.forEach(character => {
-      const base = String(character.base || "Sem base").trim() || "Sem base";
-      const key = base.toLocaleLowerCase("pt-BR");
-      if (!basesByKey.has(key)) basesByKey.set(key, base);
-    });
-    const bases = [...basesByKey.values()].sort((first, second) =>
-      first.localeCompare(second, "pt-BR", { sensitivity: "base" })
+    const characters = catalogPool();
+    const previousBase = baseFilter?.value || "";
+    const previousRarity = rarityFilter?.value || "all";
+    const bases = [...new Set(characters.map(character =>
+      String(character.base || "Sem base").trim() || "Sem base"
+    ))];
+    if (baseFilter) {
+      baseFilter.disabled = bases.length === 0;
+      baseFilter.innerHTML = bases.map(base =>
+        \`<option value="\${escapeHtml(base)}">\${escapeHtml(base)}</option>\`
+      ).join("") || '<option value="">Nenhuma base</option>';
+      baseFilter.value = bases.includes(previousBase) ? previousBase : bases[0] || "";
+    }
+    const rarityKeys = [...new Set(characters.map(character => character.raridade || "comum"))];
+    const rarityOrder = ["comum", "incomum", "raro", "epico", "lendario"];
+    rarityKeys.sort((first, second) => rarityOrder.indexOf(first) - rarityOrder.indexOf(second));
+    if (rarityFilter) {
+      rarityFilter.disabled = rarityKeys.length === 0;
+      rarityFilter.innerHTML = '<option value="all">Todas</option>' + rarityKeys.map(rarity =>
+        \`<option value="\${escapeHtml(rarity)}">\${escapeHtml(rarityNames[rarity] || rarity)}</option>\`
+      ).join("");
+      rarityFilter.value = rarityKeys.includes(previousRarity) ? previousRarity : "all";
+    }
+    const selectedBase = baseFilter?.value || "";
+    const selectedRarity = rarityFilter?.value || "all";
+    catalogMatches = characters.filter(character =>
+      String(character.base || "Sem base").trim() === selectedBase &&
+      (selectedRarity === "all" || character.raridade === selectedRarity)
     );
-    if (filter) {
-      filter.disabled = false;
-      filter.innerHTML = '<option value="">Todas as bases</option>' +
-        bases.map(base => \`<option value="\${escapeHtml(base)}">\${escapeHtml(base)}</option>\`).join("");
-      filter.value = previousBase;
+    catalogVisibleCount = Math.min(Math.max(catalogVisibleCount, 10), catalogMatches.length);
+    if (count) count.textContent = \`\${Math.min(catalogVisibleCount, catalogMatches.length)} de \${catalogMatches.length} personagens\`;
+    grid.innerHTML = catalogMatches.slice(0, catalogVisibleCount).map(character => characterCard(character)).join("") ||
+      \`<div class="empty-state">\${characters.length ? "Nenhum personagem corresponde a esses filtros." : state?.profile?.initialCharacterId === null ? "Não há personagens iniciais disponíveis." : "O catálogo ainda não possui personagens."}</div>\`;
+    if (loadMore) loadMore.hidden = catalogVisibleCount >= catalogMatches.length;
+    if (catalogObserver) catalogObserver.disconnect();
+    if (loadMore && !loadMore.hidden && typeof IntersectionObserver === "function") {
+      catalogObserver = new IntersectionObserver(entries => {
+        if (entries.some(entry => entry.isIntersecting)) loadMoreCatalog();
+      }, { rootMargin: "260px" });
+      catalogObserver.observe(loadMore);
     }
-    const selectedBase = filter?.value || "";
-    const filteredCharacters = selectedBase
-      ? characters.filter(character =>
-        String(character.base || "Sem base").trim().toLocaleLowerCase("pt-BR") === selectedBase.toLocaleLowerCase("pt-BR")
-      )
-      : characters;
-    if (count) {
-      count.textContent = selectedBase
-        ? \`\${filteredCharacters.length} de \${characters.length} personagens\`
-        : \`\${characters.length} personagens\`;
-    }
-    grid.innerHTML = filteredCharacters.map(character => characterCard(character)).join("") ||
-      (characters.length
-        ? \`<div class="empty-state">Nenhum personagem encontrado para “\${escapeHtml(selectedBase)}”.</div>\`
-        : '<div class="empty-state">O catálogo ainda não possui personagens.</div>');
   }
   async function loadPublicCatalog() {
     try {
@@ -584,6 +878,37 @@ ${content}
       if (grid) grid.innerHTML = \`<div class="empty-state">\${escapeHtml(error.message || "Não foi possível carregar o catálogo.")}</div>\`;
     }
   }
+  function updateTeamSelectionCount(panel = document.getElementById("teamPanel")) {
+    if (!panel) return;
+    const selectedCount = panel.querySelectorAll(".team-choice:checked").length;
+    const count = panel.querySelector("#teamSelectionCount");
+    const clearButton = panel.querySelector("#clearTeam");
+    if (count) count.textContent = \`FORMAÇÃO · \${selectedCount}/3\`;
+    if (clearButton) clearButton.disabled = selectedCount === 0;
+  }
+  function openTeamReplacementDialog(characterId, selectedInputs) {
+    const dialog = document.getElementById("teamReplacementDialog");
+    const prompt = document.getElementById("teamReplacementPrompt");
+    const options = document.getElementById("teamReplacementOptions");
+    const character = state?.ownedCharacters?.find(item => Number(item.id) === Number(characterId));
+    if (!dialog || !prompt || !options || !character) {
+      setNotice("Não foi possível abrir a substituição da equipe.", true);
+      return;
+    }
+    const replacements = selectedInputs.map(input => {
+      const current = state.ownedCharacters.find(item => Number(item.id) === Number(input.value));
+      if (!current) return "";
+      return \`<button class="team-replacement-option" type="button" data-replace-team-id="\${Number(current.id)}"><img src="/api/rpg/characters/\${Number(current.id)}/image" alt="" onerror="this.remove()"><span><strong>\${escapeHtml(current.character.nome)}</strong><small>\${escapeHtml(current.character.base || "Sem base")} · ID \${Number(current.id)}</small></span><b>Substituir</b></button>\`;
+    }).filter(Boolean);
+    if (!replacements.length) {
+      setNotice("Não foi possível encontrar os personagens atuais da equipe.", true);
+      return;
+    }
+    pendingTeamAdditionId = Number(characterId);
+    prompt.textContent = \`Sua equipe já tem três personagens. Escolha quem sai para incluir \${character.character.nome}.\`;
+    options.innerHTML = replacements.join("");
+    if (!dialog.open) dialog.showModal();
+  }
   function renderTeam() {
     const panel = document.getElementById("teamPanel");
     if (!panel) return;
@@ -593,48 +918,37 @@ ${content}
     }
     const profile = state.profile;
     if (profile.initialCharacterId === null) {
-      panel.innerHTML = \`<div class="team-build-banner"><div><span class="eyebrow">PRIMEIRO PASSO</span><h2>Escolha seu personagem inicial</h2><p>Essa escolha é permanente neste grupo.</p></div></div><div class="starter-grid">\${state.initialOptions.map(character => \`<div class="starter-pick">\${characterCard(character)}<button class="button primary" type="button" data-initial="\${Number(character.id)}">Escolher \${escapeHtml(character.nome)}</button></div>\`).join("")}</div>\`;
-      panel.querySelectorAll("[data-initial]").forEach(button => button.addEventListener("click", async () => {
-        button.disabled = true;
-        try {
-          await request("initial", { characterId: Number(button.dataset.initial) });
-          await loadState();
-          if (!state) return;
-          setNotice("Personagem inicial escolhido.");
-        } catch (error) { showError(error); button.disabled = false; }
-      }));
+      panel.innerHTML = \`<div class="team-build-banner"><div><span class="eyebrow">PRIMEIRO PASSO</span><h2>Escolha seu personagem inicial</h2><p>A escolha permanente é feita na carta do personagem.</p></div><a class="button primary" href="\${escapeHtml(config.catalogUrl)}">Abrir Catálogo</a></div>\`;
       return;
     }
     const owned = state.ownedCharacters || [];
-    const selected = new Set(profile.teamCharacterIds || []);
+    const selected = new Set((profile.teamCharacterIds || []).map(Number));
     const ascensionPoints = Number(profile.ascensao) || 0;
-    panel.innerHTML = \`<div class="team-build-banner"><div><span class="eyebrow">FORMAÇÃO ATIVA</span><h2>Monte sua equipe</h2><p>Escolha até três personagens. Inicial: \${escapeHtml(state.catalog.personagens.find(item => item.id === profile.initialCharacterId)?.nome || "Escolhido")}</p></div><div class="team-build-actions"><div class="ascension-balance" aria-label="\${ascensionPoints} pontos de Ascensão disponíveis"><strong>✦ \${ascensionPoints}</strong><small>Pontos de Ascensão</small></div><button id="saveTeam" class="button primary" type="button">Salvar equipe</button></div></div><div class="owned-grid">\${owned.map(item => \`<article class="owned-character-card\${selected.has(item.id) ? " selected" : ""}"><label class="owned-team-toggle"><input class="team-choice" type="checkbox" value="\${Number(item.id)}"\${selected.has(item.id) ? " checked" : ""}><span>Incluir na equipe</span></label>\${characterCard(item.character, item.save)}<button class="button secondary" type="button" data-ascend="\${Number(item.id)}" aria-label="Ascender \${escapeHtml(item.character.nome)} por 1 ponto" \${ascensionPoints < 1 ? "disabled" : ""}>✦ Ascender · 1 ponto</button></article>\`).join("")}</div>\${owned.length ? "" : '<div class="empty-state">Você ainda não possui personagens.</div>'}\`;
+    panel.innerHTML = \`<div class="team-build-banner"><div><span id="teamSelectionCount" class="eyebrow">FORMAÇÃO · \${selected.size}/3</span><h2>Organize sua equipe</h2><p>Marque até três personagens. Salve para aplicar; use a caixa no card para selecionar.</p></div><div class="team-build-actions"><div class="ascension-balance" aria-label="\${ascensionPoints} pontos de Ascensão disponíveis"><strong>✦ \${ascensionPoints}</strong><small>Pontos de Ascensão</small></div><button id="clearTeam" class="button danger" type="button"\${selected.size ? "" : " disabled"}>Apagar equipe</button><button id="saveTeam" class="button primary" type="button">Salvar equipe</button></div></div><div class="catalog-grid owned-list">\${owned.map(item => characterCard(item.character, { selectable: true, selected: selected.has(Number(item.id)) })).join("")}</div>\${owned.length ? "" : '<div class="empty-state">Você ainda não possui personagens.</div>'}\`;
     panel.querySelectorAll(".team-choice").forEach(input => input.addEventListener("change", () => {
-      input.closest(".owned-character-card")?.classList.toggle("selected", input.checked);
       const checked = [...panel.querySelectorAll(".team-choice:checked")];
       if (checked.length > 3) {
         input.checked = false;
-        setNotice("Sua equipe pode ter até três personagens.", true);
+        input.closest(".team-catalog-entry")?.classList.remove("selected");
+        openTeamReplacementDialog(Number(input.value), checked.filter(selectedInput => selectedInput !== input));
+        return;
       }
-      input.closest(".owned-character-card")?.classList.toggle("selected", input.checked);
+      input.closest(".team-catalog-entry")?.classList.toggle("selected", input.checked);
+      updateTeamSelectionCount(panel);
     }));
-    panel.querySelectorAll("[data-ascend]").forEach(button => button.addEventListener("click", async event => {
-      const actionButton = event.currentTarget;
-      actionButton.disabled = true;
+    panel.querySelector("#clearTeam")?.addEventListener("click", async event => {
+      const button = event.currentTarget;
+      button.disabled = true;
       try {
-        const result = await request("ascend", { characterId: Number(actionButton.dataset.ascend) });
+        await request("team.clear");
         await loadState();
         if (!state) return;
-        const learned = (result.learnedMoves || []).join(", ");
-        const pending = (result.newlyPendingMoves || []).join(", ");
-        const details = [
-          \`\${result.character.name} avançou para o nível \${result.character.level}.\`,
-          learned ? \`Novos golpes: \${learned}.\` : "",
-          pending ? \`Golpes aguardando espaço: \${pending}.\` : ""
-        ].filter(Boolean).join(" ");
-        setNotice(details);
-      } catch (error) { showError(error); actionButton.disabled = false; }
-    }));
+        setNotice("Equipe apagada. Selecione os personagens que deseja usar e salve a equipe.");
+      } catch (error) {
+        showError(error);
+        button.disabled = false;
+      }
+    });
     panel.querySelector("#saveTeam")?.addEventListener("click", async event => {
       const ids = [...panel.querySelectorAll(".team-choice:checked")].map(input => Number(input.value));
       if (ids.length < 1 || ids.length > 3) {
@@ -651,16 +965,31 @@ ${content}
       } catch (error) { showError(error); button.disabled = false; }
     });
   }
-  function fighterMarkup(fighter, isActive) {
+  function fighterMarkup(fighter, isActive, {
+    targetIndex = null,
+    targetable = false,
+    selected = false,
+    allyTarget = false
+  } = {}) {
     const hpPercent = Math.max(0, Math.min(100, 100 * fighter.hp / Math.max(1, fighter.maxHp)));
     const hpClass = hpPercent < 30 ? "bar hp low" : "bar hp";
     const manaPercent = Math.max(0, Math.min(100, 100 * fighter.mana / Math.max(1, fighter.maxMana)));
     const staminaPercent = Math.max(0, Math.min(100, 100 * fighter.stamina / Math.max(1, fighter.maxStamina)));
     const effects = (fighter.effects || []).map(effect => effect.name || effect.nome).filter(Boolean).join(" · ");
+    const definition = state?.catalog?.personagens?.find(item =>
+      Number(item.id) === Number(fighter.characterId)
+    );
     const portrait = Number.isSafeInteger(Number(fighter.characterId))
       ? \`<img class="fighter-portrait" src="/api/rpg/characters/\${Number(fighter.characterId)}/image" alt="Arte de \${escapeHtml(fighter.name)}" loading="lazy" onerror="this.remove()">\`
       : "";
-    return \`<article class="fighter\${isActive ? " is-active" : ""}\${fighter.hp <= 0 ? " is-defeated" : ""}">\${portrait}<div class="fighter-copy"><div class="fighter-top"><strong>\${escapeHtml(fighter.name)}</strong><small>Nv. \${Number(fighter.level)}</small></div>\${isActive ? '<span class="fighter-turn-tag">Turno ativo</span>' : ""}<small class="fighter-hp-label">\${Number(fighter.hp)}/\${Number(fighter.maxHp)} HP</small><div class="\${hpClass}"><i style="width:\${hpPercent}%"></i></div><div class="resource-row"><span class="resource-meter"><small>MP \${Number(fighter.mana)}/\${Number(fighter.maxMana)}</small><i><b style="width:\${manaPercent}%"></b></i></span><span class="resource-meter stamina"><small>ST \${Number(fighter.stamina)}/\${Number(fighter.maxStamina)}</small><i><b style="width:\${staminaPercent}%"></b></i></span></div>\${effects ? \`<div class="status-effects">\${escapeHtml(effects)}</div>\` : ""}</div></article>\`;
+    const classes = \`fighter\${isActive ? " is-active" : ""}\${fighter.hp <= 0 ? " is-defeated" : ""}\${targetable ? " targetable" : ""}\${allyTarget ? " ally-target" : ""}\`;
+    const content = \`\${portrait}<div class="fighter-copy"><div class="fighter-top"><strong>\${escapeHtml(fighter.name)}</strong><small>Nv. \${Number(fighter.level)}</small></div><small class="fighter-origin">\${escapeHtml(definition?.base || "Personagem")} · \${escapeHtml(rarityNames[definition?.raridade] || definition?.raridade || "—")}</small>\${isActive ? '<span class="fighter-turn-tag">Turno ativo</span>' : ""}<small class="fighter-hp-label">\${Number(fighter.hp)}/\${Number(fighter.maxHp)} HP</small><div class="\${hpClass}"><i style="width:\${hpPercent}%"></i></div><div class="resource-row"><span class="resource-meter"><small>MP \${Number(fighter.mana)}/\${Number(fighter.maxMana)}</small><i><b style="width:\${manaPercent}%"></b></i></span><span class="resource-meter stamina"><small>ST \${Number(fighter.stamina)}/\${Number(fighter.maxStamina)}</small><i><b style="width:\${staminaPercent}%"></b></i></span></div>\${effects ? \`<div class="status-effects">\${escapeHtml(effects)}</div>\` : ""}</div>\`;
+    if (!targetable) return \`<article class="\${classes}">\${content}</article>\`;
+    return \`<button class="\${classes}" type="button" data-target="\${Number(targetIndex)}" aria-pressed="\${selected}" aria-label="Selecionar \${escapeHtml(fighter.name)} como alvo">\${content}</button>\`;
+  }
+  function battleLogMarkup(events) {
+    const recentFirst = [...events].reverse();
+    return \`<section class="battle-log"><h3>Histórico completo · mais recentes primeiro</h3><div class="battle-events" aria-live="polite">\${recentFirst.length ? recentFirst.map(line => \`<p>\${escapeHtml(line)}</p>\`).join("") : "<p>Os acontecimentos da batalha aparecerão aqui.</p>"}</div></section>\`;
   }
   function renderBattle() {
     const panel = document.getElementById("activeBattle");
@@ -685,8 +1014,9 @@ ${content}
         surrender: "Desistência"
       };
       const reason = reasons[battle.reason] || "Resultado final";
-      const resultEvents = (battle.events?.length ? battle.events : battleEvents).slice(-5);
-      panel.innerHTML = \`<div class="battle-head"><div><span class="eyebrow">RESULTADO FINAL</span><h2>\${victory ? "Vitória!" : "Derrota"}</h2></div><span class="battle-meta">\${escapeHtml(reason)}</span></div><div class="turn-banner \${victory ? "your-turn" : ""}">\${escapeHtml(winner)} venceu a batalha.</div><div class="battle-events">\${resultEvents.map(line => \`<p>\${escapeHtml(line)}</p>\`).join("")}</div>\`;
+      const allResultEvents = battle.events?.length ? battle.events : battleEvents;
+      const resultEvents = allResultEvents.slice(-5).reverse();
+      panel.innerHTML = \`<div class="battle-head"><div><span class="eyebrow">RESULTADO FINAL</span><h2>\${victory ? "Vitória!" : "Derrota"}</h2></div><span class="battle-meta">\${escapeHtml(reason)}</span></div><div class="turn-banner \${victory ? "your-turn" : ""}">\${escapeHtml(winner)} venceu a batalha.</div>\${battleLogMarkup(allResultEvents)}\`;
       const resultKey = \`\${battle.id}:\${battle.winnerSide}\`;
       if (lastResultDialogKey !== resultKey) {
         lastResultDialogKey = resultKey;
@@ -746,14 +1076,30 @@ ${content}
         selectedTargetIndex = null;
       }
     }
+    const currentTargets = selectedMove
+      ? selectedMove.tipoAcao === "cura" ? turn.healingTargets : turn.availableTargets
+      : [];
+    const targetSide = selectedMove?.tipoAcao === "cura"
+      ? Number(turn?.actorSide)
+      : 1 - Number(turn?.actorSide);
+    const targetsByFighter = new Map(currentTargets.map(target => [
+      \`\${targetSide}:\${Number(target.characterIndex)}\`,
+      target
+    ]));
     const displayOrder = [battle.mySide, 1 - battle.mySide];
-    const teams = displayOrder.map((side, position) => {
+    const teams = displayOrder.map(side => {
       const player = battle.players[side];
       const isMine = side === battle.mySide;
       const cards = player.team.map((fighter, fighterIndex) => {
         const isActor = Number(turn?.actorSide) === side &&
           (turn?.actorIndex == null ? turn?.actorName === fighter.name : Number(turn.actorIndex) === fighterIndex);
-        return fighterMarkup(fighter, isActor);
+        const target = targetsByFighter.get(\`\${side}:\${fighterIndex}\`);
+        return fighterMarkup(fighter, isActor, {
+          targetable: Boolean(yourTurn && target),
+          targetIndex: target?.targetIndex,
+          selected: target ? Number(target.targetIndex) === selectedTargetIndex : false,
+          allyTarget: Boolean(selectedMove?.tipoAcao === "cura")
+        });
       }).join("");
       return \`<section class="fighter-side \${isMine ? "my-side" : "opponent-side"}"><h3>\${isMine ? "Sua equipe" : "Adversário"} · \${escapeHtml(player.name)}</h3>\${cards}</section>\`;
     }).join("");
@@ -766,48 +1112,35 @@ ${content}
           const healing = move.tipoAcao === "cura";
           return \`<button class="move-option\${healing ? " heal" : ""}" type="button" data-move="\${Number(move.id)}" aria-pressed="\${Number(move.id) === selectedMoveId}"><span class="move-type">\${healing ? "✚ Cura" : "✦ Ataque"}</span><strong>\${escapeHtml(move.nome)}</strong><small>\${healing ? \`Cura \${Number(move.damageAtLevel)} HP\` : \`Dano \${Number(move.damageAtLevel)}\`} · MP \${Number(move.custo?.mana) || 0} · ST \${Number(move.custo?.stamina) || 0}\${move.personagemSecundarioNome ? \` · combinado com \${escapeHtml(move.personagemSecundarioNome)}\` : ""}</small></button>\`;
         }).join("");
-        controls = \`<div class="turn-banner your-turn">Sua vez: \${escapeHtml(turn.actorName)}. Escolha um golpe e depois selecione o alvo.</div><section class="battle-controls" aria-label="Comandos do turno"><span class="control-label">① Escolha uma ação</span><div class="move-grid">\${moves}</div><div id="targetArea" hidden><span class="control-label">② Escolha o alvo</span><div id="targetGrid" class="target-grid"></div></div><div class="attack-row"><span id="actionHint" class="battle-meta">Selecione um golpe para continuar.</span><button id="attackButton" class="button primary" type="button" disabled>Executar ação <span aria-hidden="true">→</span></button></div></section>\`;
+        const selectedTarget = currentTargets.find(target =>
+          Number(target.targetIndex) === selectedTargetIndex
+        );
+        const targetPrompt = selectedMove
+          ? selectedTarget
+            ? \`\${selectedTarget.name} selecionado.\`
+            : currentTargets.length
+              ? \`Toque em um card \${selectedMove.tipoAcao === "cura" ? "da sua equipe" : "do adversário"} para escolher o alvo.\`
+              : "Esta ação será executada automaticamente."
+          : "Selecione um golpe; depois escolha o alvo diretamente em um card.";
+        const attackDisabled = !selectedMove ||
+          (currentTargets.length > 0 && selectedTargetIndex === null);
+        controls = \`<div class="turn-banner your-turn">Sua vez: \${escapeHtml(turn.actorName)}. Escolha um golpe e toque no card do alvo.</div><section class="battle-controls" aria-label="Comandos do turno"><span class="control-label">Golpes disponíveis</span><div class="move-grid">\${moves}</div><div class="attack-row"><span id="actionHint" class="battle-meta">\${escapeHtml(targetPrompt)}</span><button id="attackButton" class="button primary" type="button"\${attackDisabled ? " disabled" : ""}>Executar ação <span aria-hidden="true">→</span></button></div></section>\`;
       }
     }
-    panel.innerHTML = \`<div class="battle-head"><div><span class="eyebrow">ARENA WEB · RODADA \${Number(battle.round)}</span><h2>Batalha em andamento</h2></div><span class="battle-meta">\${escapeHtml(battle.turnDeadlineAt ? \`Turno até \${new Date(battle.turnDeadlineAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}\` : "Ação em andamento")}</span></div><div class="battle-stage">\${teams}</div>\${controls}<div class="section-title battle-action-heading"><span class="eyebrow">HISTÓRICO DA PARTIDA</span><button id="surrenderButton" class="button danger" type="button">Desistir</button></div><div class="battle-events" aria-live="polite">\${battleEvents.length ? battleEvents.map(line => \`<p>\${escapeHtml(line)}</p>\`).join("") : "<p>Os acontecimentos da batalha aparecerão aqui.</p>"}</div>\`;
-    const targetArea = panel.querySelector("#targetArea");
-    const targetGrid = panel.querySelector("#targetGrid");
+    const battleEventsToShow = battle.events?.length ? battle.events : battleEvents;
+    panel.innerHTML = \`<div class="battle-head"><div><span class="eyebrow">ARENA WEB · RODADA \${Number(battle.round)}</span><h2>Batalha em andamento</h2></div><div class="battle-head-actions"><span class="battle-meta">\${escapeHtml(battle.turnDeadlineAt ? \`Turno até \${new Date(battle.turnDeadlineAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}\` : "Ação em andamento")}</span><button id="surrenderButton" class="button danger" type="button">Desistir da batalha</button></div></div><div class="battle-stage">\${teams}</div>\${controls}\${battleLogMarkup(battleEventsToShow)}\`;
     const attackButton = panel.querySelector("#attackButton");
-    const actionHint = panel.querySelector("#actionHint");
-    function renderTargets(move) {
-      if (!targetArea || !targetGrid || !attackButton || !actionHint) return;
-      const isHealing = move.tipoAcao === "cura";
-      const targets = isHealing ? turn.healingTargets : turn.availableTargets;
-      targetArea.hidden = false;
-      targetGrid.innerHTML = targets.map(target => {
-        const percentage = Math.max(0, Math.min(100, 100 * target.hp / Math.max(1, target.maxHp)));
-        return \`<button type="button" class="target-option\${isHealing ? " ally" : ""}" data-target="\${Number(target.targetIndex)}" aria-pressed="\${Number(target.targetIndex) === selectedTargetIndex}"><strong>\${escapeHtml(target.name)}\${isHealing ? " · Aliado" : " · Adversário"}</strong><small>HP \${Number(target.hp)}/\${Number(target.maxHp)}<\/small><span class="bar hp"><i style="width:\${percentage}%"><\/i></span></button>\`;
-      }).join("") || '<div class="empty-state">Esta ação não precisa de um alvo específico.</div>';
-      const selectedTarget = targets.find(target => Number(target.targetIndex) === selectedTargetIndex);
-      actionHint.textContent = selectedTarget
-        ? \`\${selectedTarget.name} selecionado.\`
-        : targets.length ? "Selecione um alvo para confirmar a ação." : "A ação será executada automaticamente.";
-      attackButton.disabled = targets.length > 0 && selectedTargetIndex === null;
-      targetGrid.querySelectorAll("[data-target]").forEach(button => button.addEventListener("click", event => {
-        selectedTargetIndex = Number(event.currentTarget.dataset.target);
-        targetGrid.querySelectorAll("[data-target]").forEach(option => {
-          option.setAttribute("aria-pressed", String(option === event.currentTarget));
-        });
-        attackButton.disabled = false;
-        actionHint.textContent = \`\${event.currentTarget.querySelector("strong").textContent} selecionado.\`;
-      }));
-    }
+    panel.querySelectorAll("[data-target]").forEach(button => button.addEventListener("click", event => {
+      selectedTargetIndex = Number(event.currentTarget.dataset.target);
+      renderBattle();
+    }));
     panel.querySelectorAll("[data-move]").forEach(button => button.addEventListener("click", event => {
       const moveId = Number(event.currentTarget.dataset.move);
       selectedMove = turn.availableMoves.find(move => move.id === moveId) || null;
       if (selectedMoveId !== moveId) selectedTargetIndex = null;
       selectedMoveId = selectedMove?.id ?? null;
-      panel.querySelectorAll("[data-move]").forEach(option => {
-        option.setAttribute("aria-pressed", String(option === event.currentTarget));
-      });
-      if (selectedMove) renderTargets(selectedMove);
+      renderBattle();
     }));
-    if (selectedMove) renderTargets(selectedMove);
     panel.querySelector("#attackButton")?.addEventListener("click", async event => {
       if (!selectedMove || event.currentTarget.disabled) return;
       const button = event.currentTarget;
@@ -862,7 +1195,10 @@ ${content}
       const action = isOwner
         ? \`<button class="button danger" type="button" data-cancel="\${escapeHtml(room.id)}">Cancelar sala</button>\`
         : \`<button class="button primary" type="button" data-join="\${escapeHtml(room.id)}"\${battleIsActive ? " disabled" : ""}>Entrar</button>\`;
-      return \`<article class="room-card"><div><strong>\${escapeHtml(room.ownerName)} · Sala aberta</strong><small>Expira em cerca de \${remainingMinutes} min.</small><div class="room-team">Equipe: \${escapeHtml(room.team.map(member => member.name).join(" · "))}</div></div>\${action}</article>\`;
+      const team = room.team.map(member =>
+        \`<div class="room-team-member"><img src="/api/rpg/characters/\${Number(member.characterId)}/image" alt="" loading="lazy" onerror="this.remove()"><span><strong>\${escapeHtml(member.name)}</strong><small>Nv. \${Number(member.level)}</small></span></div>\`
+      ).join("");
+      return \`<article class="room-card"><div><strong>\${escapeHtml(room.ownerName)} · Sala aberta</strong><small>Expira em cerca de \${remainingMinutes} min.</small><div class="room-team-cards" aria-label="Equipe adversária">\${team}</div></div>\${action}</article>\`;
     }).join("") : '<div class="empty-state">Nenhuma sala aberta neste grupo. Crie uma e convide alguém para entrar.</div>';
     list.querySelectorAll("[data-join]").forEach(button => button.addEventListener("click", async event => {
       const actionButton = event.currentTarget;
@@ -899,7 +1235,94 @@ ${content}
   }
   function setup() {
     if (page === "catalogo") loadPublicCatalog();
-    document.getElementById("catalogBaseFilter")?.addEventListener("change", renderCatalog);
+    const catalogGrid = document.getElementById("catalogGrid");
+    catalogGrid?.addEventListener("click", event => {
+      const tile = event.target.closest("[data-character-view]");
+      if (tile) openCharacterCard(Number(tile.dataset.characterView));
+    });
+    document.getElementById("teamPanel")?.addEventListener("click", event => {
+      const tile = event.target.closest("[data-character-view]");
+      if (tile) openCharacterCard(Number(tile.dataset.characterView));
+    });
+    const catalogLoadMore = document.getElementById("catalogLoadMore");
+    catalogLoadMore?.addEventListener("click", loadMoreCatalog);
+    const resetCatalog = () => {
+      catalogVisibleCount = 10;
+      renderCatalog();
+    };
+    document.getElementById("catalogBaseFilter")?.addEventListener("change", resetCatalog);
+    document.getElementById("catalogRarityFilter")?.addEventListener("change", resetCatalog);
+    const characterDialog = document.getElementById("characterCardDialog");
+    const flipCard = document.getElementById("rpgFlipCard");
+    characterDialog?.querySelector(".character-dialog-close")?.addEventListener("click", () => characterDialog.close());
+    characterDialog?.addEventListener("click", event => {
+      if (event.target === characterDialog) characterDialog.close();
+    });
+    flipCard?.addEventListener("click", flipCharacterCard);
+    flipCard?.addEventListener("keydown", event => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      flipCharacterCard();
+    });
+    document.getElementById("characterDialogActions")?.addEventListener("click", async event => {
+      const ascendButton = event.target.closest("[data-ascend-choice]");
+      if (ascendButton) {
+        await performAscension(Number(ascendButton.dataset.ascendChoice), ascendButton);
+        return;
+      }
+      const button = event.target.closest("[data-initial-choice]");
+      if (!button) return;
+      button.disabled = true;
+      try {
+        await request("initial", { characterId: Number(button.dataset.initialChoice) });
+        characterDialog?.close();
+        await loadState();
+        if (!state) return;
+        setNotice("Personagem inicial escolhido.");
+      } catch (error) {
+        showError(error);
+        button.disabled = false;
+      }
+    });
+    const teamReplacementDialog = document.getElementById("teamReplacementDialog");
+    teamReplacementDialog?.addEventListener("click", event => {
+      const cancelButton = event.target.closest("[data-cancel-team-replacement]");
+      if (cancelButton || event.target === teamReplacementDialog) {
+        teamReplacementDialog.close();
+        return;
+      }
+      const replacementButton = event.target.closest("[data-replace-team-id]");
+      if (!replacementButton) return;
+      const panel = document.getElementById("teamPanel");
+      const inputs = [...(panel?.querySelectorAll(".team-choice") || [])];
+      const replacementInput = inputs.find(input =>
+        Number(input.value) === Number(replacementButton.dataset.replaceTeamId)
+      );
+      const additionInput = inputs.find(input =>
+        Number(input.value) === pendingTeamAdditionId
+      );
+      if (!replacementInput || !additionInput) {
+        setNotice("Não foi possível aplicar a substituição. Atualize a tela e tente novamente.", true);
+        teamReplacementDialog.close();
+        return;
+      }
+      replacementInput.checked = false;
+      replacementInput.closest(".team-catalog-entry")?.classList.remove("selected");
+      additionInput.checked = true;
+      additionInput.closest(".team-catalog-entry")?.classList.add("selected");
+      const replacedName = state?.ownedCharacters?.find(item =>
+        Number(item.id) === Number(replacementInput.value)
+      )?.character.nome;
+      const addedName = state?.ownedCharacters?.find(item =>
+        Number(item.id) === pendingTeamAdditionId
+      )?.character.nome;
+      updateTeamSelectionCount(panel);
+      teamReplacementDialog.close();
+      setNotice(\`\${addedName} substituiu \${replacedName}. Salve a equipe para aplicar a alteração.\`);
+    });
+    teamReplacementDialog?.addEventListener("close", () => {
+      pendingTeamAdditionId = null;
+    });
     document.getElementById("createRoom")?.addEventListener("click", async event => {
       const button = event.currentTarget;
       button.disabled = true;

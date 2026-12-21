@@ -323,6 +323,11 @@ function createBattleStore({
         return (record.mode || "platform") === mode;
     }
 
+    function appendBattleEvents(battle, events) {
+        const history = [...(battle.events || []), ...events];
+        battle.events = recordMatchesMode(battle, "web") ? history : history.slice(-50);
+    }
+
     function activeBattleForPlayer(centralId, platform, scopeId, mode = "platform") {
         return data.battles.find(battle =>
             battle.status === "active" &&
@@ -689,6 +694,16 @@ function createBattleStore({
             }
             getTeamSnapshot(current, catalog, ids);
             current.teamCharacterIds = ids;
+            return current;
+        });
+        return profile.teamCharacterIds;
+    }
+
+    async function clearTeam(centralId, profileScopeId) {
+        ensureInitialized();
+        const profiles = profilesForScope(profileScopeId);
+        const profile = await profiles.updateRpgProfile(centralId, current => {
+            current.teamCharacterIds = [];
             return current;
         });
         return profile.teamCharacterIds;
@@ -1250,7 +1265,7 @@ function createBattleStore({
         }
 
         const result = await advanceAfterAction(battle, events);
-        battle.events = [...(battle.events || []), ...events].slice(-50);
+        appendBattleEvents(battle, events);
         save();
         return { battle: clone(battle), ...result };
     }
@@ -1261,7 +1276,7 @@ function createBattleStore({
         if (!battle || battle.status !== "active") throw new Error("Batalha não encontrada ou já encerrada.");
         const side = battle.players.findIndex(player => player.centralId === centralId);
         if (side < 0) throw new Error("Você não participa desta batalha.");
-        battle.events = [...(battle.events || []), `${battle.players[side].name} desistiu da batalha.`].slice(-50);
+        appendBattleEvents(battle, [`${battle.players[side].name} desistiu da batalha.`]);
         await finishBattle(battle, 1 - side, "surrender");
         return clone(battle);
     }
@@ -1276,7 +1291,7 @@ function createBattleStore({
         }
         const actor = getCurrentActor(battle);
         if (!actor) throw new Error("Não há turno ativo para expirar.");
-        battle.events = [...(battle.events || []), `${actor.player.name} não agiu no tempo limite.`].slice(-50);
+        appendBattleEvents(battle, [`${actor.player.name} não agiu no tempo limite.`]);
         await finishBattle(battle, 1 - actor.side, "timeout");
         const send = require("./send");
         const winner = battle.players[battle.winnerSide];
@@ -1344,6 +1359,7 @@ function createBattleStore({
     return {
         init,
         setTeam,
+        clearTeam,
         createChallenge,
         createWebRoom,
         getWebRooms,

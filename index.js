@@ -2,12 +2,7 @@ const fs = require("fs");
 const path = require("path");
 
 const rootDir = __dirname;
-const ignoredDirs = ["node_modules", ".git"];
-
-function isIgnoredFile(filename) {
-  const normalized = filename.replace(/\\/g, "/");
-  return ignoredDirs.some(dir => normalized.includes(`${dir}/`));
-}
+const sourceDirs = ["commands", "functions", "middlewares", "platforms"];
 
 let restartTimer = null;
 
@@ -23,7 +18,7 @@ function scheduleRestart(file) {
   }, 200);
 }
 
-const watcher = fs.watch(rootDir, { recursive: true }, (eventType, filename) => {
+function handleFileChange(eventType, filename) {
   if (global.__manualUpdateInProgress) {
     return;
   }
@@ -31,20 +26,21 @@ const watcher = fs.watch(rootDir, { recursive: true }, (eventType, filename) => 
     return;
   }
 
-  if (isIgnoredFile(filename)) {
-    return;
-  }
-
   scheduleRestart(filename);
-});
+}
+
+const watchers = [
+  fs.watch(rootDir, handleFileChange),
+  ...sourceDirs.map(dir => fs.watch(path.join(rootDir, dir), { recursive: true }, handleFileChange))
+];
 
 process.on("SIGINT", () => {
-  watcher.close();
+  watchers.forEach(watcher => watcher.close());
   process.exit(0);
 });
 
 process.on("SIGTERM", () => {
-  watcher.close();
+  watchers.forEach(watcher => watcher.close());
   process.exit(0);
 });
 

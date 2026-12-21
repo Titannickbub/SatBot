@@ -323,7 +323,7 @@ function serializeRpgWebBattle(battle, centralId) {
     mySide,
     winnerSide: battle.winnerSide,
     xpRewards: (battle.xpRewards || []).map(reward => Number(reward.amount) || 0),
-    events: (battle.events || []).slice(-8),
+    events: battle.events || [],
     reason: battle.reason,
     turn
   };
@@ -10986,7 +10986,34 @@ function start(options = {}) {
             const profile = rpgGroupStore.getRpgProfile(scope.groupKey, central.id);
             const ownedCharacters = profile.characters.flatMap(save => {
               const character = catalog.personagens.find(entry => entry.id === save.characterId);
-              return character ? [{ id: character.id, character, save }] : [];
+              if (!character) return [];
+              const learnedMoveIds = new Set(save.learnedMoveIds || []);
+              const progressionMoveIds = character.podeClonarGolpes
+                ? [character.golpeClonagemId]
+                : character.golpesPermanentes || [];
+              const learnedMoves = [...learnedMoveIds]
+                .map(id => catalog.golpes.find(move => move.id === id))
+                .filter(Boolean);
+              const upcomingMoves = progressionMoveIds
+                .filter(id => !learnedMoveIds.has(id))
+                .map(id => catalog.golpes.find(move => move.id === id))
+                .filter(Boolean)
+                .map(move => ({
+                  ...move,
+                  forgotten: (save.forgottenMoveIds || []).includes(move.id),
+                  pending: move.nivelDesbloqueio <= save.level &&
+                    character.limiteGolpesAprendidos !== null &&
+                    Number.isInteger(character.limiteGolpesAprendidos) &&
+                    learnedMoveIds.size >= character.limiteGolpesAprendidos
+                }));
+              return [{
+                id: character.id,
+                character,
+                save,
+                stats: rpgPlayer.getCharacterStats(character, save),
+                learnedMoves,
+                upcomingMoves
+              }];
             });
             let battle = rpgBattle.getWebBattleForPlayer(central.id);
             if (battle && Date.parse(battle.turnDeadlineAt) <= Date.now()) {
@@ -11001,6 +11028,7 @@ function start(options = {}) {
               isOwner: room.challenger.centralId === central.id,
               ownerName: room.challenger.name,
               team: room.challenger.team.map(fighter => ({
+                characterId: fighter.characterId,
                 name: fighter.name,
                 level: fighter.level
               }))
@@ -11028,6 +11056,9 @@ function start(options = {}) {
               payload?.characterId
             );
             result = { success: true, character: result.character };
+          } else if (action === "team.clear") {
+            const team = await rpgBattle.clearTeam(central.id, scope.groupKey);
+            result = { success: true, team };
           } else if (action === "team.set") {
             const team = await rpgBattle.setTeam(
               central.id,
