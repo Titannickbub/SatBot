@@ -1,7 +1,7 @@
 {
   "name": "SatBot",
-  "version": "1.4.6",
-  "description": "fix web",
+  "version": "1.4.8",
+  "description": "vip updade",
   "main": "index.js",
   "scripts": {
     "test": "node --test",

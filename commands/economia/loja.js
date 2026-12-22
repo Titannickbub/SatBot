@@ -47,8 +47,14 @@ O bot lista resets de atividades e batalhas RPG, além de itens de proteção co
         const items = economy.getStoreItems();
         const itemLines = items.flatMap((item, index) => [
             `${ITEM_EMOJIS[item.key] || "🔹"} ${item.position}. ${item.name}`,
-            `Preço: ${economy.formatMoney(item.price)}`,
+            `Preço: ${formatStorePrice(item, message, "markdown")}`,
             `Raridade: ${RARITY_LABELS[item.rarity] || "Item"}`,
+            ...(index < items.length - 1 ? [""] : [])
+        ]);
+        const telegramItemLines = items.flatMap((item, index) => [
+            `${ITEM_EMOJIS[item.key] || "🔹"} ${item.position}. ${escapeHtml(item.name)}`,
+            `Preço: ${formatStorePrice(item, message, "telegram")}`,
+            `Raridade: ${escapeHtml(RARITY_LABELS[item.rarity] || "Item")}`,
             ...(index < items.length - 1 ? [""] : [])
         ]);
         const prefix = message.prefix || "!";
@@ -87,7 +93,7 @@ O bot lista resets de atividades e batalhas RPG, além de itens de proteção co
                     ],
                     footer: { text: "Preços e saldo são locais deste servidor" }
                 },
-                components: createDiscordStoreComponents(items)
+                components: createDiscordStoreComponents(items, message)
             });
         }
 
@@ -96,8 +102,8 @@ O bot lista resets de atividades e batalhas RPG, além de itens de proteção co
             "━━━━━━━━━━━━━━━━━━━━━━",
             "",
             message.platform === "telegram" ? "✨ <b>Itens disponíveis</b>" : "*✨ Itens disponíveis*",
-            ...itemLines.map(line => line
-                ? message.platform === "telegram" ? escapeHtml(line) : `*${escapeMarkdown(line)}*`
+            ...(message.platform === "telegram" ? telegramItemLines : itemLines).map(line => line
+                ? message.platform === "telegram" ? line : `*${escapeMarkdown(line)}*`
                 : ""),
             "",
             message.platform === "telegram" ? "🧾 <b>COMO COMPRAR</b>" : "*🧾 COMO COMPRAR*",
@@ -122,7 +128,7 @@ O bot lista resets de atividades e batalhas RPG, além de itens de proteção co
             ...(message.platform === "telegram"
                 ? {
                     parse_mode: "HTML",
-                    reply_markup: createTelegramStoreKeyboard(items)
+                    reply_markup: createTelegramStoreKeyboard(items, message)
                 }
                 : {})
         });
@@ -148,26 +154,47 @@ O bot lista resets de atividades e batalhas RPG, além de itens de proteção co
     }
 };
 
-function createDiscordStoreComponents(items) {
+function createDiscordStoreComponents(items, message) {
     const menu = new StringSelectMenuBuilder()
         .setCustomId("loja:select")
         .setPlaceholder("Selecione um item para comprar")
         .addOptions(items.map(item => ({
             label: item.name,
-            description: `Preço: ${economy.formatMoney(item.price)}`,
+            description: `Preço: ${plainStorePrice(item, message)}`,
             value: item.key
         })));
 
     return [new ActionRowBuilder().addComponents(menu)];
 }
 
-function createTelegramStoreKeyboard(items) {
+function createTelegramStoreKeyboard(items, message) {
     return {
         inline_keyboard: items.map(item => [{
-            text: `${ITEM_EMOJIS[item.key] || "🔹"} ${item.name} — ${economy.formatMoney(item.price)}`,
+            text: `${ITEM_EMOJIS[item.key] || "🔹"} ${item.name} — ${plainStorePrice(item, message)}`,
             callback_data: `loja:choose:${item.key}`
         }])
     };
+}
+
+function getStorePrice(item, message) {
+    const storeType = item.date || ["all", "rpg_battle"].includes(item.key) ? "resets" : "bot_store";
+    return economy.getCommunityVipPurchasePrice(message, storeType, item.price);
+}
+
+function plainStorePrice(item, message) {
+    const price = getStorePrice(item, message);
+    return price.discountBasisPoints
+        ? `${economy.formatMoney(price.price)} (-${(price.discountBasisPoints / 100).toLocaleString("pt-BR")}%; normal ${economy.formatMoney(price.regularPrice)})`
+        : economy.formatMoney(item.price);
+}
+
+function formatStorePrice(item, message, platform) {
+    const price = getStorePrice(item, message);
+    if (!price.discountBasisPoints) return economy.formatMoney(item.price);
+    const discount = `${(price.discountBasisPoints / 100).toLocaleString("pt-BR")}%`;
+    return platform === "telegram"
+        ? `<s>${escapeHtml(economy.formatMoney(price.regularPrice))}</s> <b>${escapeHtml(economy.formatMoney(price.price))}</b> 🏷️ -${discount}`
+        : `~~${economy.formatMoney(price.regularPrice)}~~ **${economy.formatMoney(price.price)}** 🏷️ -${discount}`;
 }
 
 function escapeHtml(value) {

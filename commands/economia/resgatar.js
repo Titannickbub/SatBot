@@ -31,8 +31,11 @@ O bot credita o valor do bônus diário diretamente na sua carteira.
             ? `💰 Saldo ganho: ${gained}`
             : `⏳ Nenhum satcoin resgatado`;
         const monochromeLabel = result.monochromeGranted
-            ? "🎟️ Monocromo diário recebido: +1"
+            ? `🎟️ Monocromos recebidos: +${result.monochromesGranted}`
             : `🎟️ Monocromos: ${result.monochromes}`;
+        const vipBonusLabel = result.claimed && (result.vipBonusSatcoins || result.vipBonusMonochromes)
+            ? `👑 Bônus VIP extra: +${economy.formatMoney(result.vipBonusSatcoins)} e +${result.vipBonusMonochromes} Monocromo(s). Policromos não fazem parte do resgate diário.`
+            : null;
         const status = result.claimed
             ? "✅ Recompensa diária resgatada!"
             : "⏳ Você já resgatou sua recompensa diária neste grupo/servidor.";
@@ -50,8 +53,9 @@ O bot credita o valor do bônus diário diretamente na sua carteira.
                 amountFormatted: result.claimed ? gained : null,
                 balanceFormatted: balance,
                 monochromeText: result.monochromeGranted
-                    ? "🎟️ +1 Monocromo diário"
-                    : `🎟️ ${result.monochromes} Monocromos`
+                    ? `🎟️ +${result.monochromesGranted} Monocromo(s) diário(s)`
+                    : `🎟️ ${result.monochromes} Monocromos`,
+                vipBonusText: vipBonusLabel
             });
         }
 
@@ -63,6 +67,7 @@ O bot credita o valor do bônus diário diretamente na sua carteira.
                     description: [
                         `**Nome:** ${name}`,
                         rewardLabel,
+                        vipBonusLabel,
                         monochromeLabel,
                         `**Saldo atual:** ${balance}`,
                         `\n${status}`,
@@ -86,6 +91,7 @@ O bot credita o valor do bônus diário diretamente na sua carteira.
                     "━━━━━━━━━━━━━━━━━━━━━━",
                     `<b>Nome:</b> ${escapeHtml(name)}`,
                     rewardLabel,
+                    vipBonusLabel ? escapeHtml(vipBonusLabel) : null,
                     monochromeLabel,
                     `<b>Saldo atual:</b> ${balance}`,
                     `\n${escapeHtml(status)}`,
@@ -102,6 +108,7 @@ O bot credita o valor do bônus diário diretamente na sua carteira.
                 "━━━━━━━━━━━━━━━━━━━━━━",
                 `*Nome:* ${escapeMarkdown(name)}`,
                 rewardLabel,
+                vipBonusLabel ? escapeMarkdown(vipBonusLabel) : null,
                 monochromeLabel,
                 `*Saldo atual:* ${balance}`,
                 `\n_${escapeMarkdown(status)}_`,

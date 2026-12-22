@@ -163,17 +163,19 @@ function makeTargetSelectionPayload(message, battle, store, moveId) {
     const move = turn.availableMoves.find(entry => entry.id === Number(moveId));
     if (!move) throw new Error("Esse golpe não está disponível neste turno.");
     const isHealing = move.tipoAcao === "cura";
-    const targets = isHealing ? turn.availableHealingTargets : turn.availableTargets;
+    const isShield = move.tipoAcao === "escudo";
+    const isAllyTarget = isHealing || isShield;
+    const targets = isAllyTarget ? turn.availableHealingTargets : turn.availableTargets;
     if (!targets?.length) {
-        throw new Error(isHealing
-            ? "Não há personagem da própria equipe disponível para cura."
+        throw new Error(isAllyTarget
+            ? "Não há personagem da própria equipe disponível para essa ação."
             : "Não há personagem adversário disponível.");
     }
 
     const choices = [
         {
             id: `equipe:target:${battle.id}:${move.id}:0`,
-            label: isHealing ? "💚 Mais ferido" : "🎲 Alvo aleatório"
+            label: isHealing ? "💚 Mais ferido" : isShield ? "🛡️ Proteger a si mesmo" : "🎲 Alvo aleatório"
         },
         ...targets.map(target => ({
             id: `equipe:target:${battle.id}:${move.id}:${target.targetIndex}`,
@@ -182,6 +184,8 @@ function makeTargetSelectionPayload(message, battle, store, moveId) {
     ];
     const description = `Golpe escolhido: ${move.nome} (ID ${move.id}).\n${isHealing
         ? "Escolha um membro da própria equipe ou use o membro que precisa de mais cura."
+        : isShield
+            ? "Escolha quem receberá o escudo ou proteja o próprio personagem."
         : "Escolha um alvo da equipe adversária ou use o alvo aleatório."}`;
 
     if (message.platform === "discord") {
@@ -190,9 +194,11 @@ function makeTargetSelectionPayload(message, battle, store, moveId) {
             .setPlaceholder("Selecione o alvo do golpe")
             .addOptions([
                 {
-                    label: isHealing ? "Mais ferido" : "Alvo aleatório",
+                    label: isHealing ? "Mais ferido" : isShield ? "Proteger a si mesmo" : "Alvo aleatório",
                     description: isHealing
                         ? "Escolher o personagem vivo que precisa de mais cura"
+                        : isShield
+                            ? "Proteger o personagem que está usando o golpe"
                         : "Escolher um personagem vivo aleatoriamente",
                     value: "0"
                 },
@@ -425,7 +431,8 @@ async function makeBattlePayload(message, battle, store, extraEvents = [], catal
                         : `🔹 ${target.targetIndex} · ${target.name} (ID ${target.characterId}) — ${target.hp}/${target.maxHp} HP`
                 );
             }
-            if (turn.availableHealingTargets?.length && turn.availableMoves.some(move => move.tipoAcao === "cura")) {
+            if (turn.availableHealingTargets?.length &&
+                turn.availableMoves.some(move => ["cura", "escudo"].includes(move.tipoAcao))) {
                 addBlank();
                 addLine("💚 Alvos de cura disponíveis", "heading");
                 for (const target of turn.availableHealingTargets) {
@@ -1186,6 +1193,18 @@ async function handleInteraction(interaction) {
             const moveId = Number(value);
             if (!Number.isSafeInteger(moveId) || !turn.availableMoves.some(move => move.id === moveId)) {
                 throw new Error("Esse golpe não está disponível neste turno.");
+            }
+            const selectedMove = turn.availableMoves.find(move => move.id === moveId);
+            if (selectedMove.tipoAcao === "concentrar") {
+                const outcome = await store.attack({
+                    battleId,
+                    centralId: central.id,
+                    moveId
+                });
+                if (outcome.expired) throw new Error("Seu turno expirou e a batalha foi encerrada.");
+                await acknowledge();
+                await sendPublicUpdate(message, outcome.battle, store, outcome.events, catalog);
+                return true;
             }
             const payload = makeTargetSelectionPayload(message, battle, store, moveId);
             if (interaction.callbackQuery) {

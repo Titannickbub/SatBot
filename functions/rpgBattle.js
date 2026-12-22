@@ -41,7 +41,7 @@ function getTeamSnapshot(profile, catalog, characterIds = profile.teamCharacterI
         throw new Error("A equipe não pode conter o mesmo personagem mais de uma vez.");
     }
 
-    return characterIds.map(characterId => {
+    const team = characterIds.map(characterId => {
         const save = rpgPlayer.getCharacterSave(profile, characterId);
         const definition = catalog.personagens.find(entry => entry.id === characterId);
         if (!save || !definition) {
@@ -74,6 +74,12 @@ function getTeamSnapshot(profile, catalog, characterIds = profile.teamCharacterI
             agility: stats.agilidade,
             weaknesses: [...definition.fraquezas],
             affinities: [...(definition.afinidades || [])],
+            passivas: clone(definition.passivas || []),
+            usedPassives: [],
+            furiaAteRodada: 0,
+            chargedMultiplier: 1,
+            shieldHp: 0,
+            shieldAteRodada: 0,
             presenceEffects: (definition.efeitosPresenca || [])
                 .map(effectId => catalog.efeitos.find(effect => effect.id === effectId))
                 .filter(Boolean)
@@ -83,6 +89,14 @@ function getTeamSnapshot(profile, catalog, characterIds = profile.teamCharacterI
             moves
         };
     });
+    for (const fighter of team) {
+        const synergyBonus = (fighter.passivas || [])
+            .filter(passive => passive.tipo === "team_synergy" &&
+                team.some(ally => ally.characterId === passive.aliadoId && ally.hp > 0))
+            .reduce((total, passive) => total + (passive.bonusAgilidadePercent || 0), 0);
+        fighter.agility = Math.floor(fighter.agility * (100 + synergyBonus) / 100);
+    }
+    return team;
 }
 
 function prepareBattleTeamSnapshot(profile, catalog, characterIds = null) {
@@ -175,16 +189,53 @@ function combinedMoveSupport(move, fighter, team) {
     };
 }
 
-function availableMoves(fighter, team) {
+function activeSynergies(fighter, team) {
+    return (fighter.passivas || []).filter(passive =>
+        passive.tipo === "team_synergy" &&
+        team.some(ally => ally.characterId === passive.aliadoId && ally.hp > 0)
+    );
+}
+
+function getEffectiveMoveCost(move, fighter, team, round = 1) {
+    let manaReduction = 0;
+    let staminaReduction = 0;
+    let hpReduction = 0;
+    for (const passive of activeSynergies(fighter, team)) {
+        manaReduction += move.categoria === "invocacao"
+            ? passive.reducaoInvocacaoPercent || 0
+            : passive.reducaoManaPercent || 0;
+    }
+    if (move.categoria === "invocacao") {
+        for (const passive of fighter.passivas || []) {
+            if (passive.tipo === "invocation_mastery") {
+                manaReduction += passive.reducaoManaPercent || 0;
+                staminaReduction += passive.reducaoStaminaPercent || 0;
+            }
+        }
+    }
+    if (fighter.furiaAteRodada >= round) {
+        const fury = (fighter.passivas || []).find(passive => passive.tipo === "furia");
+        manaReduction += fury?.reducaoManaPercent ?? fury?.reducaoCustoPercent ?? 0;
+        staminaReduction += fury?.reducaoStaminaPercent ?? fury?.reducaoCustoPercent ?? 0;
+        hpReduction += fury?.reducaoHpPercent ?? fury?.reducaoCustoPercent ?? 0;
+    }
+    return {
+        hp: Math.max(0, move.custo.hp * (100 - Math.min(100, hpReduction)) / 100),
+        mana: Math.max(0, move.custo.mana * (100 - Math.min(100, manaReduction)) / 100),
+        stamina: Math.max(0, move.custo.stamina * (100 - Math.min(100, staminaReduction)) / 100)
+    };
+}
+
+function availableMoves(fighter, team, round = 1) {
     return fighter.moves.filter(move =>
-        fighter.hp >= move.custo.hp &&
-        fighter.mana >= move.custo.mana &&
-        fighter.stamina >= move.custo.stamina &&
+        fighter.hp >= getEffectiveMoveCost(move, fighter, team, round).hp &&
+        fighter.mana >= getEffectiveMoveCost(move, fighter, team, round).mana &&
+        fighter.stamina >= getEffectiveMoveCost(move, fighter, team, round).stamina &&
         combinedMoveSupport(move, fighter, team).available
     );
 }
 
-function getActorWithAvailableMoves(actor) {
+function getActorWithAvailableMoves(actor, round = 1) {
     const team = actor.player.team;
     let firstLivingActor = null;
     for (let offset = 0; offset < team.length; offset += 1) {
@@ -194,7 +245,7 @@ function getActorWithAvailableMoves(actor) {
 
         const candidate = { ...actor, characterIndex, fighter };
         if (!firstLivingActor) firstLivingActor = candidate;
-        const moves = availableMoves(fighter, team);
+        const moves = availableMoves(fighter, team, round);
         if (moves.length) return { actor: candidate, moves };
     }
 
@@ -271,7 +322,8 @@ function createBattleStore({
     scheduleTimers = true,
     challengeTimeoutMs = CHALLENGE_TIMEOUT_MS,
     webRoomTimeoutMs = WEB_ROOM_TIMEOUT_MS,
-    now = () => Date.now()
+    now = () => Date.now(),
+    random = Math.random
 } = {}) {
     let data = emptyData();
     let initialized = false;
@@ -485,11 +537,35 @@ function createBattleStore({
         save();
     }
 
-    function applyEffect(target, effect) {
+    function hasInvocationImmunity(target) {
+        return (target.passivas || []).some(passive =>
+            passive.tipo === "invocation_guard" && passive.imuneProprio
+        );
+    }
+
+    function invocationReductionPercent(team) {
+        return Math.max(0, ...team
+            .filter(fighter => fighter.hp > 0)
+            .flatMap(fighter => (fighter.passivas || [])
+                .filter(passive => passive.tipo === "invocation_guard")
+                .map(passive => passive.reducaoAliadosPercent || 0)));
+    }
+
+    function applyEffect(target, effect, targetTeam) {
         if (target.hp <= 0) return { applied: false, reason: "defeated" };
         const affinityId = effect.afinidadeId;
         if (affinityId !== null && target.affinities.includes(affinityId)) {
             return { applied: false, reason: "immune" };
+        }
+        if (effect.categoria === "invocacao" &&
+            (hasInvocationImmunity(target) || invocationReductionPercent(targetTeam) >= 100)) {
+            return { applied: false, reason: "invocation_immune" };
+        }
+        for (let index = 0; index < (target.passivas || []).length; index += 1) {
+            if (target.passivas[index].tipo === "first_effect_immunity" &&
+                markPassiveUsed(target, "first_effect_immunity", index)) {
+                return { applied: false, reason: "passive_immune" };
+            }
         }
         if (target.effects.some(entry => entry.id === effect.id)) {
             return { applied: false, reason: "already_active" };
@@ -498,18 +574,96 @@ function createBattleStore({
             id: effect.id,
             name: effect.nome,
             afinidadeId: affinityId,
-            danoPassivoPorRodada: effect.danoPassivoPorRodada
+            danoPassivoPorRodada: effect.danoPassivoPorRodada,
+            categoria: effect.categoria || "normal"
         });
         return { applied: true };
     }
 
-    function calculateEffectDamage(target, effect) {
+    function calculateEffectDamage(target, effect, targetTeam) {
         if (effect.afinidadeId !== null && target.affinities.includes(effect.afinidadeId)) return 0;
+        if (effect.categoria === "invocacao" && hasInvocationImmunity(target)) return 0;
         let damage = effect.danoPassivoPorRodada;
         if (effect.afinidadeId !== null && target.weaknesses.includes(effect.afinidadeId)) {
             damage *= 2;
         }
-        return Math.min(target.hp, damage);
+        if (effect.categoria === "invocacao") {
+            damage *= (100 - invocationReductionPercent(targetTeam)) / 100;
+        }
+        return Math.min(target.hp, Math.floor(damage));
+    }
+
+    function markPassiveUsed(fighter, type, index) {
+        if (!Array.isArray(fighter.usedPassives)) fighter.usedPassives = [];
+        const key = `${type}:${index}`;
+        if (fighter.usedPassives.includes(key)) return false;
+        fighter.usedPassives.push(key);
+        return true;
+    }
+
+    function activateFury(fighter, round, events, trigger = "hp_below_percent", move = null) {
+        if (fighter.hp <= 0) return;
+        for (let index = 0; index < (fighter.passivas || []).length; index += 1) {
+            const passive = fighter.passivas[index];
+            if (passive.tipo !== "furia" || passive.gatilho !== trigger) continue;
+            if (trigger === "hp_below_percent" &&
+                fighter.hp / fighter.maxHp * 100 > passive.limiteHpPercent) continue;
+            if (trigger === "golpe_usado" && move?.id !== passive.golpeId) continue;
+            if (trigger === "invocacao_usada" && move?.categoria !== "invocacao") continue;
+            if (!markPassiveUsed(fighter, "furia", index)) continue;
+            fighter.furiaAteRodada = round + passive.duracaoRodadas - 1;
+            events.push(`${fighter.name} entrou em Fúria por ${passive.duracaoRodadas} rodada(s)!`);
+        }
+    }
+
+    function resolveDirectDamage(amount, move, attacker, target, targetTeam, round) {
+        let damage = amount;
+        if (attacker.chargedMultiplier > 1) {
+            damage = Math.floor(damage * attacker.chargedMultiplier);
+            attacker.chargedMultiplier = 1;
+        }
+        if (attacker.furiaAteRodada >= round) {
+            const fury = (attacker.passivas || []).find(passive => passive.tipo === "furia");
+            damage = Math.floor(damage * (100 + (fury?.bonusDanoPercent || 0)) / 100);
+        }
+        let critical = false;
+        for (const passive of attacker.passivas || []) {
+            if (passive.tipo === "critical" && random() * 100 < passive.chancePercent) {
+                damage = Math.floor(damage * passive.multiplicador);
+                critical = true;
+                break;
+            }
+        }
+        damage = damageForType(damage, move.tipoFraquezaId, target);
+        if (target.furiaAteRodada >= round) {
+            const fury = (target.passivas || []).find(passive => passive.tipo === "furia");
+            damage = Math.floor(damage * (100 - (fury?.reducaoDanoPercent || 0)) / 100);
+        }
+        for (let index = 0; index < (target.passivas || []).length; index += 1) {
+            const passive = target.passivas[index];
+            const matchesFirstType = passive.tipo === "first_type_resistance" &&
+                passive.atributoId === move.tipoFraquezaId;
+            const matchesFirstHit = passive.tipo === "first_hit_resistance";
+            if ((matchesFirstType || matchesFirstHit) &&
+                !target.usedPassives?.includes(`${passive.tipo}:${index}`) && damage > 0) {
+                damage = Math.floor(damage * (100 - passive.reducaoPercent) / 100);
+                markPassiveUsed(target, passive.tipo, index);
+            }
+        }
+        const guards = invocationReductionPercent(targetTeam);
+        const invocationBlocked = move.categoria === "invocacao" &&
+            (hasInvocationImmunity(target) || guards >= 100);
+        if (invocationBlocked) {
+            damage = 0;
+        } else if (move.categoria === "invocacao" && guards > 0) {
+            damage = Math.floor(damage * (100 - guards) / 100);
+        }
+        damage = Math.max(0, damage);
+        const shieldAbsorbed = Math.min(target.shieldHp || 0, damage);
+        target.shieldHp = Math.max(0, (target.shieldHp || 0) - shieldAbsorbed);
+        const hpDamage = Math.min(target.hp, damage - shieldAbsorbed);
+        target.hp -= hpDamage;
+        return { damage: hpDamage, shieldAbsorbed, critical, invocationBlocked };
     }
 
     function tickPresenceEffects(battle) {
@@ -525,11 +679,14 @@ function createBattleStore({
             for (const { effect, fighter: source } of sources.values()) {
                 for (const target of battle.players[1 - side].team) {
                     if (target.hp <= 0) continue;
-                    const damage = calculateEffectDamage(target, effect);
+                    const damage = calculateEffectDamage(target, effect, battle.players[1 - side].team);
                     if (damage <= 0) continue;
-                    target.hp -= damage;
+                    const shieldAbsorbed = Math.min(target.shieldHp || 0, damage);
+                    target.shieldHp = Math.max(0, (target.shieldHp || 0) - shieldAbsorbed);
+                    const hpDamage = Math.min(target.hp, damage - shieldAbsorbed);
+                    target.hp -= hpDamage;
                     events.push(
-                        `${target.name} sofre ${damage} de dano de ${effect.nome} pela presença de ${source.name} (HP ${target.hp}/${target.maxHp}).`
+                        `${target.name} sofre ${hpDamage} de dano de ${effect.nome} pela presença de ${source.name}${shieldAbsorbed ? ` (${shieldAbsorbed} absorvido pelo escudo)` : ""} (HP ${target.hp}/${target.maxHp}).`
                     );
                 }
             }
@@ -543,13 +700,25 @@ function createBattleStore({
             for (const fighter of player.team) {
                 if (fighter.hp <= 0) continue;
                 for (const effect of fighter.effects) {
-                    const damage = calculateEffectDamage(fighter, effect);
-                    fighter.hp -= damage;
+                    const damage = calculateEffectDamage(fighter, effect, player.team);
+                    const shieldAbsorbed = Math.min(fighter.shieldHp || 0, damage);
+                    fighter.shieldHp = Math.max(0, (fighter.shieldHp || 0) - shieldAbsorbed);
+                    const hpDamage = Math.min(fighter.hp, damage - shieldAbsorbed);
+                    fighter.hp -= hpDamage;
                     events.push(
                         damage > 0
-                            ? `${fighter.name} sofre ${damage} de dano de ${effect.name} (HP ${fighter.hp}/${fighter.maxHp}).`
+                            ? `${fighter.name} sofre ${hpDamage} de dano de ${effect.name}${shieldAbsorbed ? ` (${shieldAbsorbed} absorvido pelo escudo)` : ""} (HP ${fighter.hp}/${fighter.maxHp}).`
                             : `${effect.name} continua afetando ${fighter.name}.`
                     );
+                }
+                if (fighter.furiaAteRodada > 0 && fighter.furiaAteRodada <= battle.round) {
+                    fighter.furiaAteRodada = 0;
+                    events.push(`A Fúria de ${fighter.name} terminou.`);
+                }
+                if (fighter.shieldHp > 0 && fighter.shieldAteRodada <= battle.round) {
+                    fighter.shieldHp = 0;
+                    fighter.shieldAteRodada = 0;
+                    events.push(`O escudo de ${fighter.name} expirou.`);
                 }
             }
         }
@@ -574,6 +743,10 @@ function createBattleStore({
                 fighter.mana = fighter.maxMana;
                 fighter.stamina = fighter.maxStamina;
                 fighter.effects = [];
+                fighter.chargedMultiplier = 1;
+                fighter.shieldHp = 0;
+                fighter.shieldAteRodada = 0;
+                fighter.furiaAteRodada = 0;
                 events.push(`${fighter.name} respawnou com HP, mana e stamina máximos.`);
             }
         }
@@ -1113,7 +1286,7 @@ function createBattleStore({
     function getTurnState(battle) {
         const currentActor = getCurrentActor(battle);
         if (!currentActor) throw new Error("A batalha não tem um turno válido.");
-        const { actor, moves } = getActorWithAvailableMoves(currentActor);
+        const { actor, moves } = getActorWithAvailableMoves(currentActor, battle.round);
         const availableTargets = battle.players[1 - actor.side].team
             .map((fighter, characterIndex) => ({ fighter, characterIndex }))
             .filter(entry => entry.fighter.hp > 0)
@@ -1145,6 +1318,7 @@ function createBattleStore({
             availableHealingTargets,
             availableMoves: moves.map(move => ({
                 ...move,
+                custo: getEffectiveMoveCost(move, actor.fighter, actor.player.team, battle.round),
                 damageAtLevel: getMoveDamageAtLevel(move.dano, actor.fighter.level),
                 personagemSecundarioNome: combinedMoveSupport(move, actor.fighter, actor.player.team).secondary?.name || null
             }))
@@ -1203,61 +1377,98 @@ function createBattleStore({
         const secondarySupport = combinedMoveSupport(move, attacker, state.actor.player.team);
         const secondary = secondarySupport.secondary;
         const isHealing = move.tipoAcao === "cura";
-        const targetPool = isHealing ? state.availableHealingTargets : state.availableTargets;
-        const selectedTarget = targetIndex === null
+        const isShield = move.tipoAcao === "escudo";
+        const isConcentrating = move.tipoAcao === "concentrar";
+        const targetPool = isHealing || isShield ? state.availableHealingTargets : state.availableTargets;
+        const selectedTarget = isConcentrating ? null : targetIndex === null
             ? isHealing
                 ? targetPool.reduce((current, candidate) =>
                     candidate.maxHp - candidate.hp > current.maxHp - current.hp ? candidate : current
                 )
-                : targetPool[crypto.randomInt(targetPool.length)]
+                : isShield
+                    ? targetPool.find(candidate => candidate.characterIndex === state.actor.characterIndex)
+                        || targetPool[0]
+                    : targetPool[crypto.randomInt(targetPool.length)]
             : targetPool[targetIndex - 1];
-        if (!selectedTarget) {
+        if (!isConcentrating && !selectedTarget) {
             throw new Error(`Alvo inválido. Escolha um número de 1 a ${targetPool.length}.`);
         }
         battle.roundOrder[battle.roundOrderIndex] = {
             side: state.actor.side,
             characterIndex: state.actor.characterIndex
         };
-        const target = isHealing
-            ? state.actor.player.team[selectedTarget.characterIndex]
-            : battle.players[1 - state.actor.side].team[selectedTarget.characterIndex];
-        attacker.hp = Math.max(0, attacker.hp - move.custo.hp);
-        attacker.mana -= move.custo.mana;
-        attacker.stamina -= move.custo.stamina;
+        const targetTeam = isHealing || isShield
+            ? state.actor.player.team
+            : battle.players[1 - state.actor.side].team;
+        const target = selectedTarget ? targetTeam[selectedTarget.characterIndex] : null;
+        const effectiveCost = getEffectiveMoveCost(move, attacker, state.actor.player.team, battle.round);
+        attacker.hp = Math.max(0, attacker.hp - effectiveCost.hp);
+        attacker.mana -= effectiveCost.mana;
+        attacker.stamina -= effectiveCost.stamina;
         if (secondary) {
             secondary.hp = Math.max(0, secondary.hp - (move.custoSecundario?.hp || 0));
             secondary.mana -= move.custoSecundario?.mana || 0;
             secondary.stamina -= move.custoSecundario?.stamina || 0;
         }
-        const amount = getMoveDamageAtLevel(move.dano, attacker.level);
-        const damage = isHealing
-            ? Math.min(target.maxHp - target.hp, amount)
-            : Math.min(
-                target.hp,
-                damageForType(amount, move.tipoFraquezaId, target)
-            );
-        if (isHealing) target.hp += damage;
-        else target.hp -= damage;
-        const phrase = move.frases[Math.floor(Math.random() * move.frases.length)]
-            .replace(/\{personagem\}/g, attacker.name)
-            .replace(/\{alvo\}/g, target.name);
-        const events = [
-            isHealing
-                ? `${phrase} Cura: ${damage}. ${target.name}: ${target.hp}/${target.maxHp} HP.`
-                : `${phrase} Dano: ${damage}. ${target.name}: ${target.hp}/${target.maxHp} HP.`
-        ];
+        const events = [];
+        activateFury(attacker, battle.round, events);
+        let damage = 0;
+        if (isConcentrating) {
+            attacker.chargedMultiplier = move.multiplicadorCarga;
+            events.push(`${attacker.name} concentrou energia. O próximo golpe causará ${Math.round((move.multiplicadorCarga - 1) * 100)}% a mais de dano.`);
+        } else if (isShield) {
+            target.shieldHp = (target.shieldHp || 0) + move.escudoHp;
+            target.shieldAteRodada = Math.max(target.shieldAteRodada || 0, battle.round + move.escudoRodadas - 1);
+            events.push(`${attacker.name} protegeu ${target.name} com um escudo de ${move.escudoHp} HP por ${move.escudoRodadas} rodada(s).`);
+        } else {
+            const amount = getMoveDamageAtLevel(move.dano, attacker.level);
+            if (isHealing) {
+                damage = Math.min(target.maxHp - target.hp, amount);
+                target.hp += damage;
+            } else {
+                const hit = resolveDirectDamage(
+                    amount,
+                    move,
+                    attacker,
+                    target,
+                    targetTeam,
+                    battle.round
+                );
+                damage = hit.damage;
+                const phrase = move.frases[Math.floor(random() * move.frases.length)]
+                    .replace(/\{personagem\}/g, attacker.name)
+                    .replace(/\{alvo\}/g, target.name);
+                events.push(`${phrase} Dano: ${damage}${hit.critical ? " (CRÍTICO)" : ""}${hit.shieldAbsorbed ? ` · Escudo absorveu ${hit.shieldAbsorbed}` : ""}${hit.invocationBlocked ? " · Invocação anulada pela especialidade" : ""}. ${target.name}: ${target.hp}/${target.maxHp} HP.`);
+            }
+            if (isHealing) {
+                const phrase = move.frases[Math.floor(random() * move.frases.length)]
+                    .replace(/\{personagem\}/g, attacker.name)
+                    .replace(/\{alvo\}/g, target.name);
+                events.push(`${phrase} Cura: ${damage}. ${target.name}: ${target.hp}/${target.maxHp} HP.`);
+            }
+        }
+        activateFury(attacker, battle.round, events);
+        activateFury(attacker, battle.round, events, "golpe_usado", move);
+        if (move.categoria === "invocacao") {
+            activateFury(attacker, battle.round, events, "invocacao_usada", move);
+        }
+        if (target && target.hp > 0) activateFury(target, battle.round, events);
         if (attacker.hp === 0) events.push(`${attacker.name} foi derrotado pelo custo de HP do golpe.`);
         if (secondary?.hp === 0) {
             events.push(`${secondary.name} foi derrotado pelo custo de HP do golpe.`);
         }
 
-        if (target.hp > 0) {
+        if (target && target.hp > 0 && !isHealing && !isShield) {
             for (const effect of move.efeitos) {
-                const outcome = applyEffect(target, effect);
+                const outcome = applyEffect(target, effect, targetTeam);
                 if (outcome.applied) {
                     events.push(`${target.name} foi afetado por ${effect.nome}.`);
                 } else if (outcome.reason === "immune") {
                     events.push(`${target.name} é imune ao efeito ${effect.nome} por sua afinidade.`);
+                } else if (outcome.reason === "invocation_immune") {
+                    events.push(`${target.name} é imune ao efeito de invocação ${effect.nome}.`);
+                } else if (outcome.reason === "passive_immune") {
+                    events.push(`${target.name} bloqueou o primeiro efeito recebido.`);
                 } else if (outcome.reason === "already_active") {
                     events.push(`${target.name} já está afetado por ${effect.nome}; o efeito não acumula.`);
                 }
@@ -1384,7 +1595,12 @@ function createBattleStore({
         _internals: {
             getTeamSnapshot,
             availableMoves,
+            getEffectiveMoveCost,
             damageForType,
+            resolveDirectDamage,
+            calculateEffectDamage,
+            applyEffect,
+            activateFury,
             createRoundOrder,
             tickEffects,
             findBattle

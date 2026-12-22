@@ -15,7 +15,6 @@ function recordAuditLog(message, category, detail) {
         console.error(`[AUDIT_LOG] Falha ao registrar ${category}:`, error.message || error);
     });
 }
-
 function formatAuditValue(value) {
     if (value === null) return "infinito/nenhum";
     if (typeof value === "number") return value;
@@ -127,7 +126,9 @@ function createCommunityStore() {
         nextOrderId: 1,
         items: [],
         orders: [],
-        localSignalSearch: createLocalSignalSearch()
+        localSignalSearch: createLocalSignalSearch(),
+        polychromeMarket: { unitPrice: 0, quantityDiscounts: [] },
+        polychromeConverterEnabled: false
     };
 }
 
@@ -142,9 +143,28 @@ function createCommunityVip() {
         followGlobalVip: false,
         stickerDescription: null,
         customStickerTagVipOnly: false,
+        vaultTaxDiscountType: "percent",
+        vaultTaxDiscountBasisPoints: 0,
+        vaultTaxDiscountAmount: 0,
+        purchaseDiscountBasisPoints: 0,
+        purchaseDiscountStores: [],
+        dailyBonusSatcoins: 0,
+        dailyBonusMonochromes: 0,
         nextOfferId: 1,
         nextOrderId: 1
     };
+}
+
+function normalizeQuantityDiscounts(value) {
+    if (!Array.isArray(value)) return [];
+    const discounts = value
+        .filter(tier => tier && Number.isSafeInteger(tier.quantity) && tier.quantity >= 2 &&
+            Number.isSafeInteger(tier.percent) && tier.percent >= 1 && tier.percent <= 90)
+        .map(tier => ({ quantity: tier.quantity, percent: tier.percent }))
+        .sort((left, right) => left.quantity - right.quantity);
+    return discounts.filter((tier, index) =>
+        index === 0 || tier.quantity !== discounts[index - 1].quantity
+    );
 }
 
 function normalizeVipOffers(value, currency) {
@@ -222,6 +242,24 @@ function normalizeCommunityVip(value) {
             ? value.stickerDescription.trim() || null
             : null,
         customStickerTagVipOnly: value.customStickerTagVipOnly === true,
+        vaultTaxDiscountType: value.vaultTaxDiscountType === "fixed" ? "fixed" : "percent",
+        vaultTaxDiscountBasisPoints: Number.isSafeInteger(value.vaultTaxDiscountBasisPoints) &&
+            value.vaultTaxDiscountBasisPoints >= 0 && value.vaultTaxDiscountBasisPoints <= 10000
+            ? value.vaultTaxDiscountBasisPoints : 0,
+        vaultTaxDiscountAmount: Number.isSafeInteger(value.vaultTaxDiscountAmount) &&
+            value.vaultTaxDiscountAmount >= 0 ? value.vaultTaxDiscountAmount : 0,
+        purchaseDiscountBasisPoints: Number.isSafeInteger(value.purchaseDiscountBasisPoints) &&
+            value.purchaseDiscountBasisPoints >= 0 && value.purchaseDiscountBasisPoints <= 9000
+            ? value.purchaseDiscountBasisPoints : 0,
+        purchaseDiscountStores: Array.isArray(value.purchaseDiscountStores)
+            ? [...new Set(value.purchaseDiscountStores.filter(store =>
+                ["bot_store", "resets", "community_market", "cosmetics"].includes(store)
+            ))]
+            : [],
+        dailyBonusSatcoins: Number.isSafeInteger(value.dailyBonusSatcoins) &&
+            value.dailyBonusSatcoins >= 0 ? value.dailyBonusSatcoins : 0,
+        dailyBonusMonochromes: Number.isSafeInteger(value.dailyBonusMonochromes) &&
+            value.dailyBonusMonochromes >= 0 ? value.dailyBonusMonochromes : 0,
         nextOfferId: Math.max(maxOfferId + 1, Number(value.nextOfferId) || 1),
         nextOrderId: Math.max(1, Number(value.nextOrderId) || 1, ...orders.map(order => order.id + 1))
     };
@@ -391,7 +429,15 @@ function normalizeCommunityStore(value) {
             : Math.max(1, ...orders.map(order => Number(order.id) + 1)),
         items,
         orders,
-        localSignalSearch: normalizeLocalSignalSearch(value.localSignalSearch)
+        localSignalSearch: normalizeLocalSignalSearch(value.localSignalSearch),
+        polychromeMarket: {
+            unitPrice: Number.isSafeInteger(value.polychromeMarket?.unitPrice) &&
+                value.polychromeMarket.unitPrice >= 0
+                ? value.polychromeMarket.unitPrice
+                : 0,
+            quantityDiscounts: normalizeQuantityDiscounts(value.polychromeMarket?.quantityDiscounts)
+        },
+        polychromeConverterEnabled: value.polychromeConverterEnabled === true
     };
 }
 
@@ -589,7 +635,8 @@ function getVaultTaxPreview(message) {
             Date.now()
         )
         : { amount: 0, periods: 0 };
-    return { ...tax, mode: config.mode };
+    const discounted = applyVipVaultTaxDiscount(message, tax.amount);
+    return { ...tax, amount: discounted.amount, taxBeforeVipDiscount: tax.amount, vipDiscount: discounted.discount, mode: config.mode };
 }
 
 function updateVaultConfig(message, updates) {
@@ -658,6 +705,7 @@ function getAccount(message) {
             balance: 0,
             vaultBalance: 0,
             monochromes: 0,
+            polychromes: 0,
             lastClaimDate: null,
             workDate: null,
             workCount: 0,
@@ -765,6 +813,14 @@ function getAccount(message) {
         throw new Error("O saldo de monocromos desta conta está inválido.");
     }
 
+    if (!Object.prototype.hasOwnProperty.call(store.accounts[accountKey], "polychromes")) {
+        store.accounts[accountKey].polychromes = 0;
+        saveScope(scope, store);
+    } else if (!Number.isSafeInteger(store.accounts[accountKey].polychromes) ||
+        store.accounts[accountKey].polychromes < 0) {
+        throw new Error("O saldo de policromos desta conta está inválido.");
+    }
+
     if (!Object.prototype.hasOwnProperty.call(store.accounts[accountKey], "vaultBalance")) {
         store.accounts[accountKey].vaultBalance = 0;
         saveScope(scope, store);
@@ -841,9 +897,13 @@ function moveToVault(message, amount, operation) {
     }
 
     const now = Date.now();
-    const tax = config.mode === "tax"
+    const calculatedTax = config.mode === "tax"
         ? calculateVaultTax(vaultBalance, account.vaultLastOperationAt, config, now)
         : { amount: 0, periods: 0 };
+    const vipTax = applyVipVaultTaxDiscount(message, calculatedTax.amount);
+    const tax = { ...calculatedTax, amount: vipTax.amount };
+    result.taxBeforeVipDiscount = calculatedTax.amount;
+    result.vipTaxDiscount = vipTax.discount;
     const availableVault = vaultBalance - tax.amount;
 
     if (operation === "deposit") {
@@ -988,17 +1048,20 @@ function setProfileBackground(message, background) {
         ? cosmetics.backgrounds.map(profileCosmetics.normalizeProfileBackground).filter(Boolean)
         : [];
     const alreadyOwned = ownedBackgrounds.includes(backgroundKey);
-    const price = profileCosmetics.getProfileBackgroundPrice(backgroundKey);
-    if (!alreadyOwned && account.balance < price) {
+    const regularPrice = profileCosmetics.getProfileBackgroundPrice(backgroundKey);
+    const price = getDiscountedPurchasePrice(message, "cosmetics", regularPrice);
+    if (!alreadyOwned && account.balance < price.price) {
         return {
             purchased: false,
             reason: "insufficient-balance",
-            price,
+            price: price.price,
+            regularPrice,
+            discountBasisPoints: price.discountBasisPoints,
             balance: account.balance
         };
     }
     if (!alreadyOwned) {
-        account.balance -= price;
+        account.balance -= price.price;
         ownedBackgrounds.push(backgroundKey);
     }
     account.cosmetics = {
@@ -1011,7 +1074,9 @@ function setProfileBackground(message, background) {
         purchased: true,
         boughtNow: !alreadyOwned,
         background: backgroundKey,
-        price,
+        price: price.price,
+        regularPrice,
+        discountBasisPoints: price.discountBasisPoints,
         balance: account.balance
     };
 }
@@ -1027,17 +1092,20 @@ function setProfileOutline(message, outline) {
         ? cosmetics.outlines.map(profileCosmetics.normalizeProfileOutline).filter(Boolean)
         : [];
     const alreadyOwned = ownedOutlines.includes(outlineKey);
-    const price = profileCosmetics.getProfileOutlinePrice(outlineKey);
-    if (!alreadyOwned && account.balance < price) {
+    const regularPrice = profileCosmetics.getProfileOutlinePrice(outlineKey);
+    const price = getDiscountedPurchasePrice(message, "cosmetics", regularPrice);
+    if (!alreadyOwned && account.balance < price.price) {
         return {
             purchased: false,
             reason: "insufficient-balance",
-            price,
+            price: price.price,
+            regularPrice,
+            discountBasisPoints: price.discountBasisPoints,
             balance: account.balance
         };
     }
     if (!alreadyOwned) {
-        account.balance -= price;
+        account.balance -= price.price;
         ownedOutlines.push(outlineKey);
     }
     account.cosmetics = {
@@ -1050,7 +1118,9 @@ function setProfileOutline(message, outline) {
         purchased: true,
         boughtNow: !alreadyOwned,
         outline: outlineKey,
-        price,
+        price: price.price,
+        regularPrice,
+        discountBasisPoints: price.discountBasisPoints,
         balance: account.balance
     };
 }
@@ -1064,12 +1134,13 @@ function setProfileCircle(message, circle) {
         ? cosmetics.circles.map(profileCosmetics.normalizeProfileCircle).filter(Boolean)
         : [];
     const alreadyOwned = ownedCircles.includes(circleKey);
-    const price = profileCosmetics.getProfileCirclePrice(circleKey);
-    if (!alreadyOwned && account.balance < price) {
-        return { purchased: false, reason: "insufficient-balance", price, balance: account.balance };
+    const regularPrice = profileCosmetics.getProfileCirclePrice(circleKey);
+    const price = getDiscountedPurchasePrice(message, "cosmetics", regularPrice);
+    if (!alreadyOwned && account.balance < price.price) {
+        return { purchased: false, reason: "insufficient-balance", price: price.price, regularPrice, discountBasisPoints: price.discountBasisPoints, balance: account.balance };
     }
     if (!alreadyOwned) {
-        account.balance -= price;
+        account.balance -= price.price;
         ownedCircles.push(circleKey);
     }
     account.cosmetics = {
@@ -1078,7 +1149,7 @@ function setProfileCircle(message, circle) {
         circle: circleKey
     };
     saveScope(scope, loadScope(scope));
-    return { purchased: true, boughtNow: !alreadyOwned, circle: circleKey, price, balance: account.balance };
+    return { purchased: true, boughtNow: !alreadyOwned, circle: circleKey, price: price.price, regularPrice, discountBasisPoints: price.discountBasisPoints, balance: account.balance };
 }
 
 function setProfileEffect(message, effect) {
@@ -1090,12 +1161,13 @@ function setProfileEffect(message, effect) {
         ? cosmetics.effects.map(profileCosmetics.normalizeProfileEffect).filter(Boolean)
         : [];
     const alreadyOwned = ownedEffects.includes(effectKey);
-    const price = profileCosmetics.getProfileEffectPrice(effectKey);
-    if (!alreadyOwned && account.balance < price) {
-        return { purchased: false, reason: "insufficient-balance", price, balance: account.balance };
+    const regularPrice = profileCosmetics.getProfileEffectPrice(effectKey);
+    const price = getDiscountedPurchasePrice(message, "cosmetics", regularPrice);
+    if (!alreadyOwned && account.balance < price.price) {
+        return { purchased: false, reason: "insufficient-balance", price: price.price, regularPrice, discountBasisPoints: price.discountBasisPoints, balance: account.balance };
     }
     if (!alreadyOwned) {
-        account.balance -= price;
+        account.balance -= price.price;
         ownedEffects.push(effectKey);
     }
     account.cosmetics = {
@@ -1104,7 +1176,7 @@ function setProfileEffect(message, effect) {
         effect: effectKey
     };
     saveScope(scope, loadScope(scope));
-    return { purchased: true, boughtNow: !alreadyOwned, effect: effectKey, price, balance: account.balance };
+    return { purchased: true, boughtNow: !alreadyOwned, effect: effectKey, price: price.price, regularPrice, discountBasisPoints: price.discountBasisPoints, balance: account.balance };
 }
 
 function grantProfileCosmetic(message, target, cosmeticId) {
@@ -1206,25 +1278,14 @@ function buyProfileCosmetic(message, selection) {
         return { matched: true, type, purchased: false, reason: "invalid-cosmetic" };
     }
 
-    return {
-        matched: true,
-        type,
-        ...(type === "effect"
-            ? setProfileEffect(message, item.key)
-            : type === "circle"
-                ? setProfileCircle(message, item.key)
-                : type === "outline"
-                    ? setProfileOutline(message, item.key)
-                    : setProfileBackground(message, item.key)),
-        item,
-        price: type === "effect"
-            ? profileCosmetics.getProfileEffectPrice(item.key)
-            : type === "circle"
-                ? profileCosmetics.getProfileCirclePrice(item.key)
-                : type === "outline"
-                    ? profileCosmetics.getProfileOutlinePrice(item.key)
-                    : profileCosmetics.getProfileBackgroundPrice(item.key)
-    };
+    const purchase = type === "effect"
+        ? setProfileEffect(message, item.key)
+        : type === "circle"
+            ? setProfileCircle(message, item.key)
+            : type === "outline"
+                ? setProfileOutline(message, item.key)
+                : setProfileBackground(message, item.key);
+    return { matched: true, type, ...purchase, item };
 }
 
 function buyProfileBackground(message, selection) {
@@ -1241,6 +1302,55 @@ function resetProfileBackground(message) {
     cosmetics.background = null;
     saveScope(scope, loadScope(scope));
     return { changed };
+}
+
+function sellProfileCosmetic(message, cosmeticId) {
+    const idText = String(cosmeticId || "").trim();
+    if (!/^\d+$/.test(idText)) return { sold: false, reason: "invalid-id" };
+    const id = Number(idText);
+    if (!Number.isSafeInteger(id)) return { sold: false, reason: "invalid-id" };
+    const categories = [
+        { type: "background", field: "backgrounds", selectedField: "background", items: profileCosmetics.PROFILE_BACKGROUNDS, normalize: profileCosmetics.normalizeProfileBackground, getPrice: profileCosmetics.getProfileBackgroundPrice },
+        { type: "outline", field: "outlines", selectedField: "outline", items: profileCosmetics.PROFILE_OUTLINES, normalize: profileCosmetics.normalizeProfileOutline, getPrice: profileCosmetics.getProfileOutlinePrice },
+        { type: "circle", field: "circles", selectedField: "circle", items: profileCosmetics.PROFILE_CIRCLES, normalize: profileCosmetics.normalizeProfileCircle, getPrice: profileCosmetics.getProfileCirclePrice },
+        { type: "effect", field: "effects", selectedField: "effect", items: profileCosmetics.PROFILE_EFFECTS, normalize: profileCosmetics.normalizeProfileEffect, getPrice: profileCosmetics.getProfileEffectPrice }
+    ];
+    const category = categories.find(entry =>
+        Object.values(entry.items).some(item => item.id === id)
+    );
+    if (!category) return { sold: false, reason: "invalid-cosmetic" };
+    const item = Object.values(category.items).find(candidate => candidate.id === id);
+    const key = Object.keys(category.items).find(candidate => category.items[candidate] === item);
+    const { account, scope } = getAccount(message);
+    const cosmetics = account.cosmetics && typeof account.cosmetics === "object"
+        ? account.cosmetics
+        : {};
+    const owned = Array.isArray(cosmetics[category.field])
+        ? cosmetics[category.field].map(category.normalize).filter(Boolean)
+        : [];
+    if (!owned.includes(key)) {
+        return { sold: false, reason: "not-owned", item, type: category.type };
+    }
+    const price = Math.floor(category.getPrice(key) / 2);
+    if (!Number.isSafeInteger(account.balance + price)) {
+        throw new Error("O saldo ultrapassaria o limite permitido.");
+    }
+    account.balance += price;
+    account.cosmetics = {
+        ...cosmetics,
+        [category.field]: owned.filter(ownedKey => ownedKey !== key),
+        [category.selectedField]: cosmetics[category.selectedField] === key
+            ? null
+            : cosmetics[category.selectedField]
+    };
+    saveScope(scope, loadScope(scope));
+    return {
+        sold: true,
+        type: category.type,
+        item,
+        price,
+        balance: account.balance
+    };
 }
 
 function resetProfileOutline(message) {
@@ -1746,24 +1856,38 @@ function claimDaily(message) {
             amount: 0,
             balance: account.balance,
             monochromeGranted: false,
+            monochromesGranted: 0,
             monochromes: account.monochromes,
+            vipBonusSatcoins: 0,
+            vipBonusMonochromes: 0,
             scope
         };
     }
 
-    account.balance += DAILY_REWARD;
-    recordDailyProfit(account, "resgate", DAILY_REWARD);
+    const vipBonus = getCommunityVipDailyBonus(message);
+    const amount = DAILY_REWARD + vipBonus.satcoins;
+    if (!Number.isSafeInteger(amount) || !Number.isSafeInteger(account.balance + amount) ||
+        !Number.isSafeInteger(account.monochromes + vipBonus.monochromes)) {
+        throw new Error("O bônus diário excede o limite seguro da economia.");
+    }
+    account.balance += amount;
+    recordDailyProfit(account, "resgate", amount);
     account.lastClaimDate = today;
-    const monochromeGranted = isSpecializedSignalSearchEnabled(message) &&
+    const baseMonochromeGranted = isSpecializedSignalSearchEnabled(message) &&
         account.monochromes === 0;
-    if (monochromeGranted) account.monochromes += 1;
+    const monochromesGranted = (baseMonochromeGranted ? 1 : 0) + vipBonus.monochromes;
+    account.monochromes += monochromesGranted;
     saveScope(scope, loadScope(scope));
 
     return {
         claimed: true,
-        amount: DAILY_REWARD,
+        amount,
+        baseAmount: DAILY_REWARD,
+        vipBonusSatcoins: vipBonus.satcoins,
+        vipBonusMonochromes: vipBonus.monochromes,
         balance: account.balance,
-        monochromeGranted,
+        monochromeGranted: monochromesGranted > 0,
+        monochromesGranted,
         monochromes: account.monochromes,
         scope
     };
@@ -2284,6 +2408,74 @@ function getCommunityVip(message) {
     };
 }
 
+function getCommunityVipPurchasePrice(message, storeType, regularPrice, userId = message?.userId) {
+    const price = Number(regularPrice);
+    if (!Number.isSafeInteger(price) || price < 0) {
+        throw new Error("O preço para calcular o desconto VIP é inválido.");
+    }
+    const scope = getScope(message);
+    if (!scope || !isCommunityVipActive(message, userId)) {
+        return { regularPrice: price, price, discountBasisPoints: 0 };
+    }
+    const vip = normalizeCommunityVip(loadScope(scope).communityVip);
+    const discountBasisPoints = vip.purchaseDiscountStores.includes(storeType)
+        ? vip.purchaseDiscountBasisPoints
+        : 0;
+    const discountedPrice = discountBasisPoints
+        ? Math.max(price > 0 ? 1 : 0, Math.round(price * (10000 - discountBasisPoints) / 10000))
+        : price;
+    return {
+        regularPrice: price,
+        price: discountedPrice,
+        discountBasisPoints: discountBasisPoints && price > 0
+            ? Math.round((price - discountedPrice) * 10000 / price)
+            : 0
+    };
+}
+
+function getDiscountedPurchasePrice(message, storeType, regularPrice, volumeDiscountPercent = 0, userId = message?.userId) {
+    const vipPrice = getCommunityVipPurchasePrice(message, storeType, regularPrice, userId);
+    const discountBasisPoints = Math.max(
+        vipPrice.discountBasisPoints,
+        Number.isSafeInteger(volumeDiscountPercent) ? volumeDiscountPercent * 100 : 0
+    );
+    const price = discountBasisPoints
+        ? Math.max(regularPrice > 0 ? 1 : 0, Math.round(regularPrice * (10000 - discountBasisPoints) / 10000))
+        : regularPrice;
+    return {
+        regularPrice,
+        price,
+        discountBasisPoints: regularPrice > 0
+            ? Math.round((regularPrice - price) * 10000 / regularPrice)
+            : 0
+    };
+}
+
+function applyVipVaultTaxDiscount(message, taxAmount) {
+    const tax = Number.isSafeInteger(taxAmount) && taxAmount > 0 ? taxAmount : 0;
+    const scope = getScope(message);
+    if (!scope || tax === 0 || !isCommunityVipActive(message, message?.userId)) {
+        return { amount: tax, discount: 0 };
+    }
+    const vip = normalizeCommunityVip(loadScope(scope).communityVip);
+    const discount = vip.vaultTaxDiscountType === "fixed"
+        ? Math.min(tax, vip.vaultTaxDiscountAmount)
+        : Math.floor(tax * vip.vaultTaxDiscountBasisPoints / 10000);
+    return { amount: tax - discount, discount };
+}
+
+function getCommunityVipDailyBonus(message, userId = message?.userId) {
+    const scope = getScope(message);
+    if (!scope || !isCommunityVipActive(message, userId)) {
+        return { satcoins: 0, monochromes: 0 };
+    }
+    const vip = normalizeCommunityVip(loadScope(scope).communityVip);
+    return {
+        satcoins: vip.dailyBonusSatcoins,
+        monochromes: vip.dailyBonusMonochromes
+    };
+}
+
 function getCommunityVipMarketItems(message) {
     const vip = getCommunityVip(message);
     if (!vip) return [];
@@ -2413,6 +2605,31 @@ function updateCommunityVipSettings(message, updates) {
             next[key] = updates[key];
         }
     }
+    if (updates.vaultTaxDiscountType !== undefined) {
+        if (!["percent", "fixed"].includes(updates.vaultTaxDiscountType)) return null;
+        next.vaultTaxDiscountType = updates.vaultTaxDiscountType;
+    }
+    for (const key of [
+        "vaultTaxDiscountBasisPoints",
+        "vaultTaxDiscountAmount",
+        "purchaseDiscountBasisPoints",
+        "dailyBonusSatcoins",
+        "dailyBonusMonochromes"
+    ]) {
+        if (updates[key] === undefined) continue;
+        const value = updates[key];
+        const maximum = key === "vaultTaxDiscountBasisPoints" ? 10000
+            : key === "purchaseDiscountBasisPoints" ? 9000
+                : Number.MAX_SAFE_INTEGER;
+        if (!Number.isSafeInteger(value) || value < 0 || value > maximum) return null;
+        next[key] = value;
+    }
+    if (updates.purchaseDiscountStores !== undefined) {
+        const validStores = ["bot_store", "resets", "community_market", "cosmetics"];
+        if (!Array.isArray(updates.purchaseDiscountStores) ||
+            updates.purchaseDiscountStores.some(store => !validStores.includes(store))) return null;
+        next.purchaseDiscountStores = [...new Set(updates.purchaseDiscountStores)];
+    }
     if (updates.stickerDescription !== undefined) {
         if (updates.stickerDescription !== null && typeof updates.stickerDescription !== "string") return null;
         const description = String(updates.stickerDescription || "").trim();
@@ -2485,15 +2702,38 @@ function buyCommunityVipOffer(message, userId, offerId) {
         return { purchased: false, reason: "already_permanent" };
     }
     const account = getAccount({ ...message, userId: String(userId) }).account;
-    if (account.balance < offer.price) {
-        return { purchased: false, reason: "insufficient_balance", balance: account.balance, offer: { ...offer } };
+    const pricing = getDiscountedPurchasePrice(
+        message,
+        "community_market",
+        offer.price,
+        0,
+        String(userId)
+    );
+    if (account.balance < pricing.price) {
+        return {
+            purchased: false,
+            reason: "insufficient_balance",
+            balance: account.balance,
+            offer: { ...offer },
+            regularPrice: pricing.regularPrice,
+            price: pricing.price,
+            discountBasisPoints: pricing.discountBasisPoints
+        };
     }
-    account.balance -= offer.price;
-    recordDailyProfit(account, "loja", -offer.price);
+    account.balance -= pricing.price;
+    recordDailyProfit(account, "loja", -pricing.price);
     const member = grantCommunityVip(data.communityVip, userId, offer.durationMs);
     saveScope(scope, data);
-    recordAuditLog(message, "store", `${auditLogs.describeActor(message)} comprou VIP local por ${offer.price} SatCoins.`);
-    return { purchased: true, offer: { ...offer }, member: { ...member }, balance: account.balance };
+    recordAuditLog(message, "store", `${auditLogs.describeActor(message)} comprou VIP local por ${pricing.price} SatCoins.`);
+    return {
+        purchased: true,
+        offer: { ...offer },
+        member: { ...member },
+        regularPrice: pricing.regularPrice,
+        price: pricing.price,
+        discountBasisPoints: pricing.discountBasisPoints,
+        balance: account.balance
+    };
 }
 
 function createCommunityVipOrder(message, userId, offerId) {
@@ -2553,7 +2793,143 @@ function getCommunityStore(message) {
         title: store.title,
         notice: store.notice,
         items: store.items.map(item => ({ ...item })),
-        localSignalSearch: normalizeLocalSignalSearch(store.localSignalSearch)
+        localSignalSearch: normalizeLocalSignalSearch(store.localSignalSearch),
+        polychromeMarket: {
+            unitPrice: store.polychromeMarket.unitPrice,
+            quantityDiscounts: store.polychromeMarket.quantityDiscounts.map(tier => ({ ...tier }))
+        },
+        polychromeConverterEnabled: store.polychromeConverterEnabled
+    };
+}
+
+function getPolychromeMarket(message) {
+    const scope = getScope(message);
+    if (!scope) return null;
+    const data = loadScope(scope);
+    const account = data.accounts[String(message.userId)];
+    const market = data.communityStore.polychromeMarket;
+    return {
+        unitPrice: market.unitPrice,
+        quantityDiscounts: market.quantityDiscounts.map(tier => ({ ...tier })),
+        converterEnabled: data.communityStore.polychromeConverterEnabled,
+        localSearchEnabled: normalizeLocalSignalSearch(data.communityStore.localSignalSearch).enabled,
+        balance: Number(account?.balance) || 0,
+        monochromes: Number(account?.monochromes) || 0,
+        polychromes: Number(account?.polychromes) || 0
+    };
+}
+
+function updatePolychromeConfig(message, updates) {
+    const scope = getScope(message);
+    if (!scope || !updates || typeof updates !== "object" || Array.isArray(updates)) return null;
+    const data = loadScope(scope);
+    const current = data.communityStore.polychromeMarket;
+    const next = {
+        unitPrice: updates.unitPrice === undefined ? current.unitPrice : updates.unitPrice,
+        quantityDiscounts: updates.quantityDiscounts === undefined
+            ? current.quantityDiscounts
+            : normalizeQuantityDiscounts(updates.quantityDiscounts)
+    };
+    if (!Number.isSafeInteger(next.unitPrice) || next.unitPrice < 0 ||
+        (updates.quantityDiscounts !== undefined &&
+            (!Array.isArray(updates.quantityDiscounts) ||
+                next.quantityDiscounts.length !== updates.quantityDiscounts.length))) return null;
+    const converterEnabled = updates.converterEnabled === undefined
+        ? data.communityStore.polychromeConverterEnabled
+        : updates.converterEnabled;
+    if (typeof converterEnabled !== "boolean") return null;
+
+    data.communityStore.polychromeMarket = next;
+    data.communityStore.polychromeConverterEnabled = converterEnabled;
+    saveScope(scope, data);
+    return getPolychromeMarket(message);
+}
+
+function buyPolychromes(message, quantity) {
+    const { account, scope } = getAccount(message);
+    const data = loadScope(scope);
+    const market = data.communityStore.polychromeMarket;
+    if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > 10000) {
+        return { purchased: false, reason: "invalid_quantity", scope };
+    }
+    if (!Number.isSafeInteger(market.unitPrice) || market.unitPrice <= 0) {
+        return { purchased: false, reason: "unavailable", scope };
+    }
+    if (!Number.isSafeInteger(account.polychromes + quantity)) {
+        return { purchased: false, reason: "invalid_quantity", scope };
+    }
+    const regularPrice = market.unitPrice * quantity;
+    if (!Number.isSafeInteger(regularPrice)) {
+        return { purchased: false, reason: "invalid_quantity", scope };
+    }
+    const volumeTier = market.quantityDiscounts
+        .filter(tier => quantity >= tier.quantity)
+        .reduce((highest, tier) => Math.max(highest, tier.percent * 100), 0);
+    const vipPrice = getCommunityVipPurchasePrice(message, "community_market", regularPrice);
+    const discountBasisPoints = Math.max(volumeTier, vipPrice.discountBasisPoints);
+    const price = discountBasisPoints
+        ? Math.max(regularPrice > 0 ? 1 : 0, Math.round(regularPrice * (10000 - discountBasisPoints) / 10000))
+        : regularPrice;
+    if (account.balance < price) {
+        return {
+            purchased: false,
+            reason: "insufficient_balance",
+            regularPrice,
+            price,
+            discountBasisPoints,
+            balance: account.balance,
+            scope
+        };
+    }
+    account.balance -= price;
+    account.polychromes += quantity;
+    recordDailyProfit(account, "loja", -price);
+    saveScope(scope, data);
+    return {
+        purchased: true,
+        quantity,
+        regularPrice,
+        price,
+        discountBasisPoints: regularPrice > 0
+            ? Math.round((regularPrice - price) * 10000 / regularPrice)
+            : 0,
+        balance: account.balance,
+        polychromes: account.polychromes,
+        scope
+    };
+}
+
+function convertMonochromesToPolychromes(message, quantity) {
+    const { account, scope } = getAccount(message);
+    const data = loadScope(scope);
+    if (!data.communityStore.polychromeConverterEnabled) {
+        return { converted: false, reason: "disabled", monochromes: account.monochromes, polychromes: account.polychromes };
+    }
+    if (!Number.isSafeInteger(quantity) || quantity < 1) {
+        return { converted: false, reason: "invalid_quantity", monochromes: account.monochromes, polychromes: account.polychromes };
+    }
+    if (account.monochromes < quantity) {
+        return {
+            converted: false,
+            reason: "insufficient_monochromes",
+            quantity,
+            monochromes: account.monochromes,
+            polychromes: account.polychromes
+        };
+    }
+    if (!Number.isSafeInteger(account.polychromes + quantity)) {
+        return { converted: false, reason: "invalid_quantity", monochromes: account.monochromes, polychromes: account.polychromes };
+    }
+    account.monochromes -= quantity;
+    account.polychromes += quantity;
+    saveScope(scope, data);
+    return {
+        converted: true,
+        monochromesConverted: quantity,
+        polychromesGained: quantity,
+        monochromes: account.monochromes,
+        polychromes: account.polychromes,
+        scope
     };
 }
 
@@ -2589,6 +2965,12 @@ function getLocalSignalSearch(message) {
         ...config,
         rpgEnabled,
         marketItems,
+        polychromeMarket: {
+            unitPrice: store.polychromeMarket.unitPrice,
+            quantityDiscounts: store.polychromeMarket.quantityDiscounts.map(tier => ({ ...tier }))
+        },
+        polychromeConverterEnabled: store.polychromeConverterEnabled,
+        polychromes: Number(account?.polychromes) || 0,
         botItems: getStoreItems().map(item => ({
             key: item.key,
             name: item.name,
@@ -2962,19 +3344,30 @@ function buyCommunityStoreItem(message, selection) {
     if (item.quantity === 0) return { purchased: false, reason: "out_of_stock", item: { ...item } };
 
     const { account } = getAccount(message);
-    if (account.balance < item.price) {
-        return { purchased: false, reason: "insufficient_balance", item: { ...item }, balance: account.balance };
+    const price = getDiscountedPurchasePrice(message, "community_market", item.price);
+    if (account.balance < price.price) {
+        return {
+            purchased: false,
+            reason: "insufficient_balance",
+            item: { ...item },
+            regularPrice: price.regularPrice,
+            price: price.price,
+            discountBasisPoints: price.discountBasisPoints,
+            balance: account.balance
+        };
     }
 
-    account.balance -= item.price;
-    recordDailyProfit(account, "loja", -item.price);
+    account.balance -= price.price;
+    recordDailyProfit(account, "loja", -price.price);
     if (item.quantity !== null) item.quantity -= 1;
     const order = {
         id: store.communityStore.nextOrderId++,
         itemId: item.id,
         itemName: item.name,
         category: item.category,
-        price: item.price,
+        price: price.price,
+        regularPrice: price.regularPrice,
+        discountBasisPoints: price.discountBasisPoints,
         userId: String(message.userId),
         displayName: message.displayName || message.username || String(message.userId),
         status: "pending",
@@ -2986,6 +3379,9 @@ function buyCommunityStoreItem(message, selection) {
         purchased: true,
         item: { ...item },
         order: { ...order },
+        regularPrice: price.regularPrice,
+        price: price.price,
+        discountBasisPoints: price.discountBasisPoints,
         balance: account.balance,
         scope
     };
@@ -3037,6 +3433,9 @@ function getMonochromePurchaseTotal(quantity, unitPrice) {
 function buyStoreItem(message, selection, quantity = 1) {
     const { account, scope } = getAccount(message);
     const item = resolveStoreItem(selection);
+    const discountStore = item && (item.date || ["all", "rpg_battle"].includes(item.key))
+        ? "resets"
+        : "bot_store";
     const result = {
         purchased: false,
         reason: null,
@@ -3058,26 +3457,34 @@ function buyStoreItem(message, selection, quantity = 1) {
             result.reason = "invalid_quantity";
             return result;
         }
-        const totalPrice = getMonochromePurchaseTotal(quantity, item.price);
-        result.totalPrice = totalPrice;
-        if (!Number.isSafeInteger(totalPrice)) {
+        const regularPrice = quantity * item.price;
+        const price = getDiscountedPurchasePrice(
+            message,
+            discountStore,
+            regularPrice,
+            quantity >= 10 ? 10 : 0
+        );
+        result.totalPrice = price.price;
+        result.regularPrice = price.regularPrice;
+        result.discountBasisPoints = price.discountBasisPoints;
+        if (!Number.isSafeInteger(price.price)) {
             result.reason = "invalid_quantity";
             return result;
         }
-        if (account.balance < totalPrice) {
+        if (account.balance < price.price) {
             result.reason = "insufficient_balance";
             return result;
         }
-        account.balance -= totalPrice;
+        account.balance -= price.price;
         account.monochromes += quantity;
-        recordDailyProfit(account, "loja", -totalPrice);
+        recordDailyProfit(account, "loja", -price.price);
         saveScope(scope, loadScope(scope));
         return {
             ...result,
             purchased: true,
             activatesReset: false,
-            totalPrice,
-            discount: quantity >= 10 ? 10 : 0,
+            totalPrice: price.price,
+            discount: price.discountBasisPoints / 100,
             balance: account.balance,
             monochromes: account.monochromes
         };
@@ -3097,18 +3504,22 @@ function buyStoreItem(message, selection, quantity = 1) {
             result.reason = "shield_min_balance";
             return result;
         }
-        if (account.balance < item.price) {
+        const price = getDiscountedPurchasePrice(message, discountStore, item.price);
+        if (account.balance < price.price) {
             result.reason = "insufficient_balance";
             return result;
         }
-        account.balance -= item.price;
-        recordDailyProfit(account, "loja", -item.price);
+        account.balance -= price.price;
+        recordDailyProfit(account, "loja", -price.price);
         account.shieldCharges = SHIELD_DURABILITY;
         saveScope(scope, loadScope(scope));
         return {
             ...result,
             purchased: true,
             activatesReset: false,
+            regularPrice: price.regularPrice,
+            totalPrice: price.price,
+            discountBasisPoints: price.discountBasisPoints,
             balance: account.balance,
             shieldCharges: account.shieldCharges
         };
@@ -3120,18 +3531,22 @@ function buyStoreItem(message, selection, quantity = 1) {
             result.reason = "not_ready";
             return result;
         }
-        if (account.balance < item.price) {
+        const price = getDiscountedPurchasePrice(message, discountStore, item.price);
+        if (account.balance < price.price) {
             result.reason = "insufficient_balance";
             return result;
         }
 
-        account.balance -= item.price;
+        account.balance -= price.price;
         account.rpgBattleRewardRemaining += RPG_BATTLE_REWARD_STOCK;
-        recordDailyProfit(account, "rpgBattle", -item.price);
+        recordDailyProfit(account, "rpgBattle", -price.price);
         saveScope(scope, loadScope(scope));
         return {
             ...result,
             purchased: true,
+            regularPrice: price.regularPrice,
+            totalPrice: price.price,
+            discountBasisPoints: price.discountBasisPoints,
             balance: account.balance,
             remaining: account.rpgBattleRewardRemaining,
             battleRewardStock: RPG_BATTLE_REWARD_STOCK
@@ -3153,7 +3568,8 @@ function buyStoreItem(message, selection, quantity = 1) {
         return result;
     }
 
-    if (account.balance < item.price) {
+    const price = getDiscountedPurchasePrice(message, discountStore, item.price);
+    if (account.balance < price.price) {
         result.reason = "insufficient_balance";
         return result;
     }
@@ -3166,13 +3582,16 @@ function buyStoreItem(message, selection, quantity = 1) {
         account[storeItem.date] = today;
         account[storeItem.count] = 0;
     }
-    account.balance -= item.price;
-    recordDailyProfit(account, "loja", -item.price);
+    account.balance -= price.price;
+    recordDailyProfit(account, "loja", -price.price);
     saveScope(scope, loadScope(scope));
 
     return {
         ...result,
         purchased: true,
+        regularPrice: price.regularPrice,
+        totalPrice: price.price,
+        discountBasisPoints: price.discountBasisPoints,
         balance: account.balance
     };
 }
@@ -3231,7 +3650,8 @@ function getSignalSearchState(message, userId = message?.userId) {
     return {
         levels,
         balance: Number(account?.balance) || 0,
-        monochromes: Number(account?.monochromes) || 0
+        monochromes: Number(account?.monochromes) || 0,
+        polychromes: Number(account?.polychromes) || 0
     };
 }
 
@@ -3814,16 +4234,21 @@ async function searchLocalSignals(message, quantity = 1) {
     const config = normalizeLocalSignalSearch(store.communityStore.localSignalSearch);
     const rpgEnabled = isRpgEnabled(message);
     if (!config.enabled) return { searched: false, reason: "disabled" };
-    const totalPrice = config.price * quantity;
     const accountId = String(message.userId);
     const currentAccount = store.accounts[accountId];
     if (!currentAccount) return { searched: false, reason: "missing-account" };
+    const polychromesUsed = Math.min(Number(currentAccount.polychromes) || 0, quantity);
+    const satcoinSearches = quantity - polychromesUsed;
+    const totalPrice = config.price * satcoinSearches;
     if (!Number.isSafeInteger(totalPrice) || currentAccount.balance < totalPrice) {
         return {
             searched: false,
             reason: "insufficient-balance",
             price: totalPrice,
+            polychromesUsed,
+            satcoinSearches,
             balance: currentAccount.balance,
+            polychromes: Number(currentAccount.polychromes) || 0,
             scope
         };
     }
@@ -3835,6 +4260,7 @@ async function searchLocalSignals(message, quantity = 1) {
     const workingStore = JSON.parse(JSON.stringify(store));
     const account = workingStore.accounts[accountId];
     account.balance -= totalPrice;
+    account.polychromes -= polychromesUsed;
     recordDailyProfit(account, "busca", -totalPrice);
     const today = getLocalDate();
     const rewards = [];
@@ -3866,6 +4292,10 @@ async function searchLocalSignals(message, quantity = 1) {
         level: "local",
         quantity,
         price: totalPrice,
+        regularPrice: config.price * quantity,
+        polychromesUsed,
+        polychromes: account.polychromes,
+        satcoinSearches,
         rewards,
         balance: account.balance,
         state: getLocalSignalSearch(message),
@@ -3994,6 +4424,7 @@ module.exports = {
     setProfileCircle,
     setProfileEffect,
     grantProfileCosmetic,
+    sellProfileCosmetic,
     resetProfileOutline,
     resetProfileCircle,
     resetProfileEffect,
@@ -4069,6 +4500,10 @@ module.exports = {
     updateLocalSignalSearchDraft,
     getCommunityStore,
     getCommunityMarket,
+    getPolychromeMarket,
+    updatePolychromeConfig,
+    buyPolychromes,
+    convertMonochromesToPolychromes,
     getCommunityVip,
     getCommunityVipMarketItems,
     isCommunityVipActive,
@@ -4077,6 +4512,9 @@ module.exports = {
     removeCommunityVipDuration,
     setCommunityVipRole,
     updateCommunityVipSettings,
+    getCommunityVipPurchasePrice,
+    getDiscountedPurchasePrice,
+    getCommunityVipDailyBonus,
     updateCommunityVipCommand,
     upsertCommunityVipOffer,
     removeCommunityVipOffer,

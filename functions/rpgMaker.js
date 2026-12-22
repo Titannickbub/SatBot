@@ -26,6 +26,16 @@ const SEX_LABELS = Object.freeze({
     desconhecido: "Desconhecido"
 });
 const CHARACTER_SEXES = Object.freeze(Object.keys(SEX_LABELS));
+const PASSIVE_TYPES = Object.freeze([
+    "furia",
+    "team_synergy",
+    "invocation_mastery",
+    "first_type_resistance",
+    "invocation_guard",
+    "critical",
+    "first_hit_resistance",
+    "first_effect_immunity"
+]);
 const IMAGE_FORMATS = [
     { ext: "png", mimeType: "image/png", signature: buffer => buffer.length >= 8 && buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) },
     { ext: "jpg", mimeType: "image/jpeg", signature: buffer => buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff },
@@ -75,6 +85,10 @@ function readCatalog() {
             character.respawnName = "Respawn";
             migrated = true;
         }
+        if (character && character.passivas === undefined) {
+            character.passivas = [];
+            migrated = true;
+        }
     }
     for (const effect of Array.isArray(catalog?.efeitos) ? catalog.efeitos : []) {
         if (effect && typeof effect === "object" && effect.afinidadeId === undefined) {
@@ -83,6 +97,16 @@ function readCatalog() {
         }
         if (effect && typeof effect === "object" && effect.danoPassivoPorRodada === undefined) {
             effect.danoPassivoPorRodada = 0;
+            migrated = true;
+        }
+        if (effect && typeof effect === "object" && effect.categoria === undefined) {
+            effect.categoria = "normal";
+            migrated = true;
+        }
+    }
+    for (const move of Array.isArray(catalog?.golpes) ? catalog.golpes : []) {
+        if (move && typeof move === "object" && move.categoria === undefined) {
+            move.categoria = "normal";
             migrated = true;
         }
     }
@@ -117,6 +141,9 @@ function validateCatalog(catalog) {
     const moveIds = new Set(catalog.golpes.map(item => item.id));
 
     for (const effect of catalog.efeitos) {
+        if (!["normal", "invocacao"].includes(effect.categoria)) {
+            throw new Error(`O efeito ${effect.id} precisa ter uma categoria válida.`);
+        }
         if (effect.afinidadeId !== null && !weaknessIds.has(effect.afinidadeId)) {
             throw new Error(`O efeito ${effect.id} referencia uma afinidade inexistente.`);
         }
@@ -127,6 +154,10 @@ function validateCatalog(catalog) {
     }
 
     const characterIds = new Set(catalog.personagens.map(character => character.id));
+    const validatePercent = (value, label) => {
+        requireNonNegativeNumber(value, label);
+        if (value > 100) throw new Error(`${label} deve estar entre 0 e 100.`);
+    };
     for (const move of catalog.golpes) {
         requireText(move.nome, `Nome do golpe ${move.id}`);
         if (!Array.isArray(move.frases) || !move.frases.length ||
@@ -147,8 +178,19 @@ function validateCatalog(catalog) {
         if (!Array.isArray(move.efeitos) || move.efeitos.some(id => !effectIds.has(id))) {
             throw new Error(`O golpe ${move.id} referencia efeitos inválidos.`);
         }
-        if (move.tipoAcao !== undefined && !["ataque", "cura"].includes(move.tipoAcao)) {
+        if (move.tipoAcao !== undefined && !["ataque", "cura", "concentrar", "escudo"].includes(move.tipoAcao)) {
             throw new Error(`O golpe ${move.id} precisa ter uma ação válida.`);
+        }
+        if (move.categoria !== undefined && !["normal", "invocacao"].includes(move.categoria)) {
+            throw new Error(`O golpe ${move.id} precisa ter uma categoria válida.`);
+        }
+        if (move.tipoAcao === "escudo") {
+            requirePositiveNumber(move.escudoHp, `Escudo do golpe ${move.id}`);
+            requirePositiveNumber(move.escudoRodadas, `Duração do escudo do golpe ${move.id}`);
+        }
+        if (move.tipoAcao === "concentrar" &&
+            (!Number.isFinite(move.multiplicadorCarga) || move.multiplicadorCarga <= 1 || move.multiplicadorCarga > 5)) {
+            throw new Error(`O multiplicador de concentração do golpe ${move.id} deve estar entre 1 e 5.`);
         }
         if (move.personagemSecundarioId !== undefined &&
             move.personagemSecundarioId !== null &&
@@ -216,6 +258,67 @@ function validateCatalog(catalog) {
                 character.efeitosPresenca.some(id => !effectIds.has(id)))) {
             throw new Error(`O personagem ${character.id} referencia efeitos de presença inválidos.`);
         }
+        if (!Array.isArray(character.passivas)) {
+            throw new Error(`As passivas do personagem ${character.id} precisam ser uma lista.`);
+        }
+        for (const passive of character.passivas) {
+            if (!passive || typeof passive !== "object" || !PASSIVE_TYPES.includes(passive.tipo)) {
+                throw new Error(`O personagem ${character.id} tem uma passiva inválida.`);
+            }
+            if (passive.tipo === "furia") {
+                if (!["hp_below_percent", "golpe_usado", "invocacao_usada"].includes(passive.gatilho)) {
+                    throw new Error(`A Fúria do personagem ${character.id} tem um gatilho inválido.`);
+                }
+                if (passive.gatilho === "hp_below_percent") {
+                    validatePercent(passive.limiteHpPercent, `Limite de HP da Fúria do personagem ${character.id}`);
+                    if (passive.limiteHpPercent <= 0 || passive.limiteHpPercent >= 100) {
+                        throw new Error(`O limite de HP da Fúria do personagem ${character.id} deve estar entre 1 e 99.`);
+                    }
+                } else if (passive.gatilho === "golpe_usado" && !moveIds.has(passive.golpeId)) {
+                    throw new Error(`A Fúria do personagem ${character.id} referencia um golpe inexistente.`);
+                }
+                requirePositiveNumber(passive.duracaoRodadas, `Duração da Fúria do personagem ${character.id}`);
+                for (const key of [
+                    "bonusDanoPercent",
+                    "reducaoDanoPercent",
+                    "reducaoCustoPercent",
+                    "reducaoHpPercent",
+                    "reducaoManaPercent",
+                    "reducaoStaminaPercent"
+                ]) {
+                    validatePercent(passive[key] ?? 0, `${key} da Fúria do personagem ${character.id}`);
+                }
+            } else if (passive.tipo === "team_synergy") {
+                if (!Number.isSafeInteger(passive.aliadoId) || passive.aliadoId === character.id ||
+                    !characterIds.has(passive.aliadoId)) {
+                    throw new Error(`A sinergia do personagem ${character.id} referencia um aliado inválido.`);
+                }
+                for (const key of ["reducaoManaPercent", "reducaoInvocacaoPercent", "bonusAgilidadePercent"]) {
+                    validatePercent(passive[key] ?? 0, `${key} da sinergia do personagem ${character.id}`);
+                }
+            } else if (passive.tipo === "invocation_mastery") {
+                for (const key of ["reducaoManaPercent", "reducaoStaminaPercent"]) {
+                    validatePercent(passive[key], `${key} de invocação do personagem ${character.id}`);
+                }
+            } else if (passive.tipo === "first_type_resistance") {
+                if (!weaknessIds.has(passive.atributoId)) {
+                    throw new Error(`A resistência do personagem ${character.id} referencia um atributo inexistente.`);
+                }
+                validatePercent(passive.reducaoPercent, `Resistência do personagem ${character.id}`);
+            } else if (passive.tipo === "invocation_guard") {
+                if (typeof passive.imuneProprio !== "boolean") {
+                    throw new Error(`A defesa de invocação do personagem ${character.id} precisa definir imuneProprio.`);
+                }
+                validatePercent(passive.reducaoAliadosPercent ?? 0, `Redução de invocação do personagem ${character.id}`);
+            } else if (passive.tipo === "critical") {
+                validatePercent(passive.chancePercent, `Chance crítica do personagem ${character.id}`);
+                if (!Number.isFinite(passive.multiplicador) || passive.multiplicador < 1 || passive.multiplicador > 5) {
+                    throw new Error(`O multiplicador crítico do personagem ${character.id} deve estar entre 1 e 5.`);
+                }
+            } else if (passive.tipo === "first_hit_resistance") {
+                validatePercent(passive.reducaoPercent, `Resistência do primeiro golpe do personagem ${character.id}`);
+            }
+        }
         validateCharacterImageReference(character.media, character.id);
         const cloneEnabled = character.podeClonarGolpes === true;
         if (cloneEnabled) {
@@ -258,9 +361,10 @@ function validateDefinitions(entries, label) {
 }
 
 function validateCharacterImageReference(media, characterId) {
-    if (!Array.isArray(media) || media.length !== 1) {
-        throw new Error(`O personagem ${characterId} precisa ter exatamente uma imagem.`);
+    if (!Array.isArray(media) || media.length > 1) {
+        throw new Error(`O personagem ${characterId} pode ter no máximo uma imagem.`);
     }
+    if (media.length === 0) return;
     const image = media[0];
     if (image?.type !== "photo" || typeof image.file !== "string" ||
         !image.file || path.basename(image.file) !== image.file) {
@@ -328,7 +432,8 @@ function buildEffect(id, name, input = {}) {
         afinidadeId: affinityValue === null || affinityValue === undefined || affinityValue === ""
             ? null
             : Number(affinityValue),
-        danoPassivoPorRodada: Number(input.danoPassivoPorRodada ?? 0)
+        danoPassivoPorRodada: Number(input.danoPassivoPorRodada ?? 0),
+        categoria: input.categoria === "invocacao" ? "invocacao" : "normal"
     };
     return effect;
 }
@@ -401,9 +506,17 @@ function buildMove(id, input) {
             hp: Number(input.custoSecundario?.hp ?? 0)
         },
         tipoFraquezaId: input.tipoFraquezaId === null ? null : Number(input.tipoFraquezaId),
-        tipoAcao: input.tipoAcao === "cura" ? "cura" : "ataque",
+        categoria: input.categoria === "invocacao" ? "invocacao" : "normal",
+        tipoAcao: ["cura", "concentrar", "escudo"].includes(input.tipoAcao) ? input.tipoAcao : "ataque",
         nivelDesbloqueio: Number(input.nivelDesbloqueio),
-        efeitos: Array.isArray(input.efeitos) ? [...new Set(input.efeitos.map(Number))] : []
+        efeitos: Array.isArray(input.efeitos) ? [...new Set(input.efeitos.map(Number))] : [],
+        ...(input.tipoAcao === "escudo" ? {
+            escudoHp: Number(input.escudoHp),
+            escudoRodadas: Number(input.escudoRodadas)
+        } : {}),
+        ...(input.tipoAcao === "concentrar" ? {
+            multiplicadorCarga: Number(input.multiplicadorCarga)
+        } : {})
     };
 }
 
@@ -500,6 +613,7 @@ function buildCharacter(catalog, id, input, media) {
         sexo: String(input.sexo || "").trim().toLocaleLowerCase(),
         raridade: String(input.raridade || ""),
         media,
+        passivas: Array.isArray(input.passivas) ? input.passivas.map(passive => ({ ...passive })) : [],
         hp: Number(input.hp),
         mana: Number(input.mana),
         stamina: Number(input.stamina),
@@ -525,6 +639,9 @@ function buildCharacter(catalog, id, input, media) {
         throw new Error("Selecione uma raridade válida para o personagem.");
     }
     if (input.afinidades?.length) character.afinidades = [...new Set(input.afinidades.map(Number))];
+    if (input.passivas !== undefined && !Array.isArray(input.passivas)) {
+        throw new Error("As passivas do personagem precisam ser uma lista.");
+    }
     if (character.podeClonarGolpes) {
         character.golpeClonagemId = ensureCloneMove(catalog).id;
     } else {
@@ -533,20 +650,20 @@ function buildCharacter(catalog, id, input, media) {
     return character;
 }
 
-function saveCharacter(catalog, input, imageBuffer) {
+function saveCharacter(catalog, input, imageBuffer = null) {
     const id = nextId(catalog.personagens);
     const previousMoveCount = catalog.golpes.length;
     let imagePath;
     try {
-        const character = buildCharacter(catalog, id, input, [{ type: "photo", file: `${id}.png` }]);
+        const character = buildCharacter(catalog, id, input, []);
         catalog.personagens.push(character);
         validateCatalog(catalog);
-        const format = detectImageFormat(imageBuffer);
-        const image = { type: "photo", file: `${id}.${format.ext}` };
-        character.media = [image];
-        validateCatalog(catalog);
-        imagePath = path.join(MEDIA_DIR, image.file);
-        storeCharacterImage(id, imageBuffer);
+        if (imageBuffer) {
+            const image = storeCharacterImage(id, imageBuffer);
+            character.media = [image];
+            imagePath = path.join(MEDIA_DIR, image.file);
+            validateCatalog(catalog);
+        }
         writeCatalog(catalog);
         return character;
     } catch (error) {
@@ -569,7 +686,12 @@ function updateCharacter(catalog, id, input, imageBuffer = null) {
     let newImagePath = null;
     let candidate;
     try {
-        candidate = buildCharacter(catalog, numericId, input, original.media);
+        candidate = buildCharacter(
+            catalog,
+            numericId,
+            { ...input, passivas: input.passivas ?? original.passivas ?? [] },
+            original.media || []
+        );
         if (imageBuffer) {
             const format = detectImageFormat(imageBuffer);
             const file = `${numericId}-${Date.now()}-${crypto.randomBytes(4).toString("hex")}.${format.ext}`;
@@ -589,8 +711,9 @@ function updateCharacter(catalog, id, input, imageBuffer = null) {
         throw error;
     }
 
-    const oldImage = original.media[0].file;
-    if (oldImage !== candidate.media[0].file &&
+    const oldImage = original.media?.[0]?.file;
+    const newImage = candidate.media?.[0]?.file;
+    if (oldImage && oldImage !== newImage &&
         !catalog.personagens.some(character =>
             character.id !== numericId && character.media.some(image => image.file === oldImage)
         )) {
@@ -615,6 +738,7 @@ module.exports = {
     CHARACTER_RARITIES,
     SEX_LABELS,
     CHARACTER_SEXES,
+    PASSIVE_TYPES,
     emptyCatalog,
     readCatalog,
     writeCatalog,

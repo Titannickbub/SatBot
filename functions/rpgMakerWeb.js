@@ -13,12 +13,13 @@ function renderPage(platform) {
         ${edit ? '<label>Personagem<select name="id" data-window-target="characters" required><option value="">Selecione um personagem</option></select></label>' : ""}
         <div class="grid"><label>Nome<input name="nome" maxlength="80" required></label><label>Base/obra de origem<input name="base" maxlength="80" placeholder="Ex.: Naruto, REZERO" required></label></div>
         <label>Sexo<select name="sexo" required><option value="">Selecione</option>${sexOptions}</select></label>
-        <label>Imagem (opcional na edição; PNG, JPEG, GIF ou WebP, até 8 MB)<input name="imagem" type="file" accept="image/png,image/jpeg,image/gif,image/webp" ${edit ? "" : "required"}></label>
+        <label>Imagem (opcional; PNG, JPEG, GIF ou WebP, até 8 MB)<input name="imagem" type="file" accept="image/png,image/jpeg,image/gif,image/webp"></label>
         <label>Raridade<select name="raridade" required>${rarityOptions}</select><span class="hint">Personagens comuns podem ser escolhidos como personagem inicial gratuito.</span></label>
         <div class="grid"><label>HP inicial<input name="hp" type="number" min="1" step="1" required></label><label>Mana inicial<input name="mana" type="number" min="0" step="1" required></label></div>
         <div class="grid"><label>Stamina inicial<input name="stamina" type="number" min="0" step="1" required></label><label>Agilidade inicial<input name="agilidade" type="number" min="0" step="1" required></label></div>
         <div class="grid"><label>Fraquezas<select name="fraquezas" multiple required></select></label><label>Afinidades (opcional)<select name="afinidades" multiple></select></label></div>
         <label>Efeitos de presença<select name="efeitosPresenca" multiple></select><span class="hint">Afetam os adversários no fim da rodada enquanto este personagem estiver vivo; o mesmo efeito não acumula. Use Ctrl/Cmd para selecionar.</span></label>
+        <label>Passivas e especialidades (JSON)<textarea name="passivas" rows="7" spellcheck="false">[]</textarea><span class="hint">Tipos: furia, team_synergy, invocation_mastery, first_type_resistance, invocation_guard, critical, first_hit_resistance e first_effect_immunity. A Fúria aceita hp_below_percent, golpe_usado (com golpeId) ou invocacao_usada; seus custos podem ser reduzidos por recurso. A sinergia usa aliadoId; confira o ID no catálogo. Exemplo: [{"tipo":"furia","gatilho":"hp_below_percent","limiteHpPercent":50,"duracaoRodadas":2,"bonusDanoPercent":25,"reducaoDanoPercent":0,"reducaoStaminaPercent":30}]</span></label>
         <label class="check"><input name="clonador" type="checkbox"> Pode clonar golpes (ganha Clone Travado, que não pode ser esquecido)</label>
         <div class="grid"><label class="check"><input name="respawn" type="checkbox"> Respawn habilitado</label><label>Nível mínimo para respawn<input name="respawnNivel" type="number" min="1" step="1"></label></div>
         <label>Nome do respawn no catálogo<input name="respawnNome" maxlength="40" value="Respawn"><span class="hint">Será exibido entre os golpes no nível configurado.</span></label>
@@ -78,13 +79,13 @@ function renderPage(platform) {
     <div class="action-pane" data-action-pane="attributes:create">
       <div class="columns">
         <form id="attributeCreateForm"><h2>Novo atributo</h2><label>Nome<input name="nome" maxlength="40" required placeholder="Ex.: Fogo"></label><button class="primary" type="submit">Criar atributo</button></form>
-        <form id="effectCreateForm"><h2>Novo efeito</h2><label>Nome<input name="nome" maxlength="40" required placeholder="Ex.: Congelado"></label><label>Tipo de afinidade<select name="afinidadeId"></select></label><label>Dano passivo por rodada<input name="danoPassivoPorRodada" type="number" min="0" step="1" value="0" required></label><button type="submit">Criar efeito</button></form>
+        <form id="effectCreateForm"><h2>Novo efeito</h2><label>Nome<input name="nome" maxlength="40" required placeholder="Ex.: Congelado"></label><label>Tipo de afinidade<select name="afinidadeId"></select></label><label>Categoria<select name="categoria"><option value="normal">Normal</option><option value="invocacao">Invocação</option></select></label><label>Dano passivo por rodada<input name="danoPassivoPorRodada" type="number" min="0" step="1" value="0" required></label><button type="submit">Criar efeito</button></form>
       </div>
     </div>
     <div class="action-pane" data-action-pane="attributes:edit" hidden>
       <div class="columns">
         <form id="attributeEditForm"><h2>Editar atributo</h2><label>Atributo<select name="id" data-window-target="attributes" required><option value="">Selecione um atributo</option></select></label><label>Novo nome<input name="nome" maxlength="40" required></label><button class="primary" type="submit">Salvar atributo</button></form>
-        <form id="effectEditForm"><h2>Editar efeito</h2><label>Efeito<select name="id" data-window-target="attributes" required><option value="">Selecione um efeito</option></select></label><label>Novo nome<input name="nome" maxlength="40" required></label><label>Tipo de afinidade<select name="afinidadeId"></select></label><label>Dano passivo por rodada<input name="danoPassivoPorRodada" type="number" min="0" step="1" required></label><button type="submit">Salvar efeito</button></form>
+        <form id="effectEditForm"><h2>Editar efeito</h2><label>Efeito<select name="id" data-window-target="attributes" required><option value="">Selecione um efeito</option></select></label><label>Novo nome<input name="nome" maxlength="40" required></label><label>Tipo de afinidade<select name="afinidadeId"></select></label><label>Categoria<select name="categoria"><option value="normal">Normal</option><option value="invocacao">Invocação</option></select></label><label>Dano passivo por rodada<input name="danoPassivoPorRodada" type="number" min="0" step="1" required></label><button type="submit">Salvar efeito</button></form>
       </div>
     </div>
     <div class="action-pane" data-action-pane="attributes:list" hidden>
@@ -107,7 +108,10 @@ function renderPage(platform) {
       <div class="grid"><label>Custo de mana do secundário<input name="secundarioMana" type="number" min="0" step="1" value="0" required></label><label>Custo de stamina do secundário<input name="secundarioStamina" type="number" min="0" step="1" value="0" required></label></div>
       <label>Custo de HP do secundário<input name="secundarioHp" type="number" min="0" step="1" value="0" required></label>
       <label>Tipo do golpe<select name="tipo"></select></label>
-      <label>Ação do golpe<select name="tipoAcao"><option value="ataque">Ataque</option><option value="cura">Cura</option></select></label>
+      <label>Categoria<select name="categoria"><option value="normal">Normal</option><option value="invocacao">Invocação</option></select></label>
+      <label>Ação do golpe<select name="tipoAcao"><option value="ataque">Ataque</option><option value="cura">Cura</option><option value="concentrar">Concentrar</option><option value="escudo">Escudo</option></select></label>
+      <div class="grid"><label>HP do escudo<input name="escudoHp" type="number" min="1" step="1" value="1"></label><label>Duração do escudo (rodadas)<input name="escudoRodadas" type="number" min="1" step="1" value="1"></label></div>
+      <label>Multiplicador da concentração<input name="multiplicadorCarga" type="number" min="1.1" max="5" step="0.1" value="1.5"></label>
       <label>Frases (uma por linha; placeholders: {personagem}, {alvo})<textarea name="frases" required></textarea></label>
       <label>Efeitos<select name="efeitos" multiple></select><span class="hint">Use Ctrl/Cmd para selecionar mais de um. Pode deixar vazio.</span></label>
       <button class="primary" type="submit">Criar golpe</button>
@@ -121,7 +125,10 @@ function renderPage(platform) {
       <div class="grid"><label>Custo de mana do secundário<input name="secundarioMana" type="number" min="0" step="1" required></label><label>Custo de stamina do secundário<input name="secundarioStamina" type="number" min="0" step="1" required></label></div>
       <label>Custo de HP do secundário<input name="secundarioHp" type="number" min="0" step="1" required></label>
       <label>Tipo do golpe<select name="tipo"></select></label>
-      <label>Ação do golpe<select name="tipoAcao"><option value="ataque">Ataque</option><option value="cura">Cura</option></select></label>
+      <label>Categoria<select name="categoria"><option value="normal">Normal</option><option value="invocacao">Invocação</option></select></label>
+      <label>Ação do golpe<select name="tipoAcao"><option value="ataque">Ataque</option><option value="cura">Cura</option><option value="concentrar">Concentrar</option><option value="escudo">Escudo</option></select></label>
+      <div class="grid"><label>HP do escudo<input name="escudoHp" type="number" min="1" step="1" value="1" required></label><label>Duração do escudo (rodadas)<input name="escudoRodadas" type="number" min="1" step="1" value="1" required></label></div>
+      <label>Multiplicador da concentração<input name="multiplicadorCarga" type="number" min="1.1" max="5" step="0.1" value="1.5" required></label>
       <label>Frases (uma por linha; placeholders: {personagem}, {alvo})<textarea name="frases" required></textarea></label>
       <label>Efeitos<select name="efeitos" multiple></select><span class="hint">Use Ctrl/Cmd para selecionar mais de um.</span></label>
       <button class="primary" type="submit">Salvar alterações</button>
@@ -220,19 +227,25 @@ function fillMoveForm(form,item){
   form.elements.secundarioStamina.value=item.custoSecundario?.stamina||0;
   form.elements.secundarioHp.value=item.custoSecundario?.hp||0;
   form.elements.tipo.value=item.tipoFraquezaId===null?"":String(item.tipoFraquezaId);
-  form.elements.tipoAcao.value=item.tipoAcao==="cura"?"cura":"ataque";
+  form.elements.categoria.value=item.categoria==="invocacao"?"invocacao":"normal";
+  form.elements.tipoAcao.value=["cura","concentrar","escudo"].includes(item.tipoAcao)?item.tipoAcao:"ataque";
+  form.elements.escudoHp.value=item.escudoHp||1;
+  form.elements.escudoRodadas.value=item.escudoRodadas||1;
+  form.elements.multiplicadorCarga.value=item.multiplicadorCarga||1.5;
   form.elements.frases.value=item.frases.join("\\n");
   setSelected(form.elements.efeitos,item.efeitos);
 }
 function fillEffectForm(form,item){
   form.elements.nome.value=item.nome;
   form.elements.afinidadeId.value=item.afinidadeId===null?"":String(item.afinidadeId);
+  form.elements.categoria.value=item.categoria==="invocacao"?"invocacao":"normal";
   form.elements.danoPassivoPorRodada.value=item.danoPassivoPorRodada;
 }
 function effectPayload(form){
   return {
     nome:form.elements.nome.value,
     afinidadeId:form.elements.afinidadeId.value===""?null:Number(form.elements.afinidadeId.value),
+    categoria:form.elements.categoria.value,
     danoPassivoPorRodada:Number(form.elements.danoPassivoPorRodada.value)
   };
 }
@@ -243,7 +256,11 @@ function movePayload(form){
     personagemSecundarioId:form.elements.personagemSecundario.value=== ""?null:Number(form.elements.personagemSecundario.value),
     custoSecundario:{mana:Number(form.elements.secundarioMana.value),stamina:Number(form.elements.secundarioStamina.value),hp:Number(form.elements.secundarioHp.value)},
     tipoFraquezaId:form.elements.tipo.value===""?null:Number(form.elements.tipo.value),
+    categoria:form.elements.categoria.value,
     tipoAcao:form.elements.tipoAcao.value,
+    escudoHp:Number(form.elements.escudoHp.value),
+    escudoRodadas:Number(form.elements.escudoRodadas.value),
+    multiplicadorCarga:Number(form.elements.multiplicadorCarga.value),
     nivelDesbloqueio:Number(form.elements.nivel.value),
     frases:String(form.elements.frases.value).split(/\\r?\\n/).map(line=>line.trim()).filter(Boolean),
     efeitos:selectedValues(form.elements.efeitos)
@@ -258,6 +275,7 @@ function fillCharacterForm(form,item){
   form.elements.mana.value=item.mana;
   form.elements.stamina.value=item.stamina;
   form.elements.agilidade.value=item.agilidade;
+  form.elements.passivas.value=JSON.stringify(item.passivas||[],null,2);
   setSelected(form.elements.fraquezas,item.fraquezas);
   setSelected(form.elements.afinidades,item.afinidades||[]);
   setSelected(form.elements.efeitosPresenca,item.efeitosPresenca||[]);
@@ -313,7 +331,8 @@ async function load(){
       :" · Secundário "+(catalog.personagens.find(character=>character.id===item.personagemSecundarioId)?.nome||item.personagemSecundarioId)+
         " · Mana secundária "+(item.custoSecundario?.mana||0)+" · Stamina secundária "+(item.custoSecundario?.stamina||0)+" · HP secundário "+(item.custoSecundario?.hp||0))+
     " · Tipo "+(item.tipoFraquezaId===null?"sem tipo":weaknessName(item.tipoFraquezaId))+
-    " · Ação "+(item.tipoAcao==="cura"?"cura":"ataque")+
+    " · Categoria "+(item.categoria==="invocacao"?"invocação":"normal")+
+    " · Ação "+(item.tipoAcao||"ataque")+
     " · Nível "+item.nivelDesbloqueio+" · Efeitos "+(item.efeitos.map(effectName).join(", ")||"nenhum"),
     item=>{
       const form=document.getElementById("moveEditForm");selectForEdit(form.elements.id,item,()=>fillMoveForm(form,item));
@@ -367,6 +386,10 @@ async function readImage(file){
   });
 }
 function characterPayload(form){
+  let passivas;
+  try{passivas=JSON.parse(form.elements.passivas.value||"[]")}
+  catch{throw new Error("O JSON das passivas está inválido.")}
+  if(!Array.isArray(passivas))throw new Error("As passivas devem ser uma lista JSON.");
   return {
     nome:form.elements.nome.value,base:form.elements.base.value,sexo:form.elements.sexo.value,hp:Number(form.elements.hp.value),mana:Number(form.elements.mana.value),
     raridade:form.elements.raridade.value,
@@ -374,6 +397,7 @@ function characterPayload(form){
     respawnName:form.elements.respawnNome.value.trim()||"Respawn",
     stamina:Number(form.elements.stamina.value),agilidade:Number(form.elements.agilidade.value),
     fraquezas:selectedValues(form.elements.fraquezas),afinidades:selectedValues(form.elements.afinidades),
+    passivas,
     efeitosPresenca:selectedValues(form.elements.efeitosPresenca),
     podeClonarGolpes:form.elements.clonador.checked,golpesPermanentes:selectedValues(form.elements.golpes),
     limiteGolpesAprendidos:form.elements.ilimitado.checked?null:Number(form.elements.limite.value)

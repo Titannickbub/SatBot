@@ -1071,15 +1071,19 @@ ${content}
       selectedMoveId = null;
       selectedTargetIndex = null;
     } else {
-      const currentTargets = selectedMove.tipoAcao === "cura" ? turn.healingTargets : turn.availableTargets;
+      const currentTargets = ["cura","escudo"].includes(selectedMove.tipoAcao)
+        ? turn.healingTargets
+        : selectedMove.tipoAcao === "concentrar" ? [] : turn.availableTargets;
       if (!currentTargets.some(target => Number(target.targetIndex) === selectedTargetIndex)) {
         selectedTargetIndex = null;
       }
     }
     const currentTargets = selectedMove
-      ? selectedMove.tipoAcao === "cura" ? turn.healingTargets : turn.availableTargets
+      ? ["cura","escudo"].includes(selectedMove.tipoAcao)
+        ? turn.healingTargets
+        : selectedMove.tipoAcao === "concentrar" ? [] : turn.availableTargets
       : [];
-    const targetSide = selectedMove?.tipoAcao === "cura"
+    const targetSide = ["cura","escudo"].includes(selectedMove?.tipoAcao)
       ? Number(turn?.actorSide)
       : 1 - Number(turn?.actorSide);
     const targetsByFighter = new Map(currentTargets.map(target => [
@@ -1098,7 +1102,7 @@ ${content}
           targetable: Boolean(yourTurn && target),
           targetIndex: target?.targetIndex,
           selected: target ? Number(target.targetIndex) === selectedTargetIndex : false,
-          allyTarget: Boolean(selectedMove?.tipoAcao === "cura")
+          allyTarget: Boolean(["cura","escudo"].includes(selectedMove?.tipoAcao))
         });
       }).join("");
       return \`<section class="fighter-side \${isMine ? "my-side" : "opponent-side"}"><h3>\${isMine ? "Sua equipe" : "Adversário"} · \${escapeHtml(player.name)}</h3>\${cards}</section>\`;
@@ -1110,7 +1114,14 @@ ${content}
       } else {
         const moves = turn.availableMoves.map(move => {
           const healing = move.tipoAcao === "cura";
-          return \`<button class="move-option\${healing ? " heal" : ""}" type="button" data-move="\${Number(move.id)}" aria-pressed="\${Number(move.id) === selectedMoveId}"><span class="move-type">\${healing ? "✚ Cura" : "✦ Ataque"}</span><strong>\${escapeHtml(move.nome)}</strong><small>\${healing ? \`Cura \${Number(move.damageAtLevel)} HP\` : \`Dano \${Number(move.damageAtLevel)}\`} · MP \${Number(move.custo?.mana) || 0} · ST \${Number(move.custo?.stamina) || 0}\${move.personagemSecundarioNome ? \` · combinado com \${escapeHtml(move.personagemSecundarioNome)}\` : ""}</small></button>\`;
+          const shield = move.tipoAcao === "escudo";
+          const charging = move.tipoAcao === "concentrar";
+          const label = healing ? "✚ Cura" : shield ? "▣ Escudo" : charging ? "◉ Concentrar" : "✦ Ataque";
+          const detail = healing ? \`Cura \${Number(move.damageAtLevel)} HP\`
+            : shield ? \`Escudo \${Number(move.escudoHp)} HP\`
+              : charging ? \`Próximo golpe ×\${Number(move.multiplicadorCarga)}\`
+                : \`Dano \${Number(move.damageAtLevel)}\`;
+          return \`<button class="move-option\${healing || shield ? " heal" : ""}" type="button" data-move="\${Number(move.id)}" aria-pressed="\${Number(move.id) === selectedMoveId}"><span class="move-type">\${label}</span><strong>\${escapeHtml(move.nome)}</strong><small>\${detail} · MP \${Number(move.custo?.mana) || 0} · ST \${Number(move.custo?.stamina) || 0}\${move.personagemSecundarioNome ? \` · combinado com \${escapeHtml(move.personagemSecundarioNome)}\` : ""}</small></button>\`;
         }).join("");
         const selectedTarget = currentTargets.find(target =>
           Number(target.targetIndex) === selectedTargetIndex
@@ -1118,12 +1129,14 @@ ${content}
         const targetPrompt = selectedMove
           ? selectedTarget
             ? \`\${selectedTarget.name} selecionado.\`
-            : currentTargets.length
-              ? \`Toque em um card \${selectedMove.tipoAcao === "cura" ? "da sua equipe" : "do adversário"} para escolher o alvo.\`
-              : "Esta ação será executada automaticamente."
+            : selectedMove.tipoAcao === "concentrar"
+              ? "Esta ação não exige alvo."
+              : currentTargets.length
+                ? \`Toque em um card \${["cura","escudo"].includes(selectedMove.tipoAcao) ? "da sua equipe" : "do adversário"} para escolher o alvo.\`
+                : "Esta ação será executada automaticamente."
           : "Selecione um golpe; depois escolha o alvo diretamente em um card.";
         const attackDisabled = !selectedMove ||
-          (currentTargets.length > 0 && selectedTargetIndex === null);
+          (selectedMove.tipoAcao !== "concentrar" && currentTargets.length > 0 && selectedTargetIndex === null);
         controls = \`<div class="turn-banner your-turn">Sua vez: \${escapeHtml(turn.actorName)}. Escolha um golpe e toque no card do alvo.</div><section class="battle-controls" aria-label="Comandos do turno"><span class="control-label">Golpes disponíveis</span><div class="move-grid">\${moves}</div><div class="attack-row"><span id="actionHint" class="battle-meta">\${escapeHtml(targetPrompt)}</span><button id="attackButton" class="button primary" type="button"\${attackDisabled ? " disabled" : ""}>Executar ação <span aria-hidden="true">→</span></button></div></section>\`;
       }
     }

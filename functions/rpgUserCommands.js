@@ -107,6 +107,7 @@ function getDisplayedCatalogEntries(character, catalog, limit = 4) {
 }
 
 function getCharacterImagePath(character) {
+    if (!Array.isArray(character.media) || character.media.length === 0) return null;
     const file = character.media?.[0]?.file;
     if (typeof file !== "string" || path.basename(file) !== file) {
         throw new Error(`A imagem do personagem ${character.id} tem uma referência inválida.`);
@@ -143,7 +144,10 @@ ${hasGrowth ? `<text x="${left + 254}" y="${top + 77}" fill="#a9c5d8" font-famil
 }
 
 async function renderCharacterCard(character, catalog, imageBuffer = null, stats = character, ownedCharacter = null) {
-    const portraitSource = imageBuffer || await fs.promises.readFile(getCharacterImagePath(character));
+    const imagePath = getCharacterImagePath(character);
+    const portraitSource = imageBuffer || (imagePath
+        ? await fs.promises.readFile(imagePath)
+        : Buffer.from(`<svg width="${PORTRAIT_WIDTH}" height="${PORTRAIT_HEIGHT}" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="placeholder" x2="1" y2="1"><stop stop-color="#674b88"/><stop offset="1" stop-color="#17121f"/></linearGradient></defs><rect width="100%" height="100%" fill="url(#placeholder)"/><text x="50%" y="54%" fill="#f3f8ff" font-family="Arial,sans-serif" font-size="96" font-weight="800" text-anchor="middle">${escapeXml(character.nome.slice(0, 1).toLocaleUpperCase())}</text></svg>`));
     const rarityColor = RARITY_COLORS[character.raridade] || RARITY_COLORS.comum;
     const rarity = catalogStore.RARITY_LABELS[character.raridade] || character.raridade;
     const weaknesses = character.fraquezas

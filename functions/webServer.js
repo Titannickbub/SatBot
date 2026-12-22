@@ -2959,6 +2959,7 @@ async function getLocalAccountData(central, platform, groupId, { allowOffline = 
       balance: Number(account.balance) || 0,
       vaultBalance: Number(account.vaultBalance) || 0,
       monochromes: Number(account.monochromes) || 0,
+      polychromes: Number(account.polychromes) || 0,
       dailyClaimed: account.lastClaimDate === today,
       workCount: account.workDate === today ? Number(account.workCount) || 0 : 0,
       lastJob: account.workDate === today ? account.lastJob || null : null,
@@ -2973,6 +2974,7 @@ async function getLocalAccountData(central, platform, groupId, { allowOffline = 
       balance: 0,
       vaultBalance: 0,
       monochromes: 0,
+      polychromes: 0,
       dailyClaimed: false,
       workCount: 0,
       lastJob: null,
@@ -4532,7 +4534,7 @@ function renderLocalBank(data) {
       button.disabled=true;bankFeedback("bankVaultFeedback","",false);
       try{
         const result=await submitBankAction("/api/account/local/vault",{action,amount});updateBankBalances(result.balance,result.vaultBalance,result.totalBalance);
-        const notices=[];if(result.taxPaid)notices.push("Imposto descontado: "+result.taxPaid);if(result.shortfall)notices.push("Após o imposto, foi possível sacar somente "+result.amount+".");
+        const notices=[];if(result.taxPaid)notices.push("Imposto descontado: "+result.taxPaid);if(result.vipTaxDiscount)notices.push("Benefício VIP: "+result.vipTaxDiscount+" economizados no imposto.");if(result.shortfall)notices.push("Após o imposto, foi possível sacar somente "+result.amount+".");
         const taxPaid=document.getElementById("bankVaultTaxPaid");
         if(result.taxPaid){taxPaid.hidden=false;taxPaid.querySelector("strong").textContent=result.taxPaid;}
         else taxPaid.hidden=true;
@@ -4623,7 +4625,9 @@ function renderSignalSearch(data) {
       details: `Personagem RPG · repetido concede 1 ponto de Ascensão`,
       rarity: character.raridade,
       characterId: character.id,
-      imageUrl: `/api/rpg/characters/${character.id}/image?v=${encodeURIComponent(character.media[0].file)}`,
+      imageUrl: character.media?.[0]?.file
+        ? `/api/rpg/characters/${character.id}/image?v=${encodeURIComponent(character.media[0].file)}`
+        : null,
       characterData: {
         base: character.base,
         hp: character.hp,
@@ -4638,7 +4642,9 @@ function renderSignalSearch(data) {
   }) : [];
   const rewardArt = reward => {
     if (reward.type === "character") {
-      return `<span class="signal-reward-art character-art" aria-hidden="true"><img src="${escapeHtml(reward.imageUrl)}" alt="" loading="lazy"></span>`;
+      return `<span class="signal-reward-art character-art" aria-hidden="true">${reward.imageUrl
+        ? `<img src="${escapeHtml(reward.imageUrl)}" alt="" loading="lazy">`
+        : escapeHtml(reward.name.slice(0, 1))}</span>`;
     }
     if (reward.type === "background") {
       const style = reward.rainbow
@@ -4828,6 +4834,7 @@ function renderSignalSearch(data) {
   const context = {
     platform: data.platform,
     groupId: data.groupId,
+    polychromes: Number(data.account?.polychromes) || 0,
     levels: {
       ...Object.fromEntries(Object.entries(economy.SIGNAL_SEARCH_LEVELS).map(([key, level]) => [key, level.price])),
       local: localSignalSearch.price
@@ -4990,9 +4997,10 @@ function renderSignalSearch(data) {
     <div class="signal-walletbar" aria-label="Saldo da carteira"><span class="wallet">▣ Carteira <strong id="signalTopBalance"><span id="signalWalletBalance">${currency(data.account.balance)}</span></strong></span></div>
     <nav class="signal-store-nav" aria-label="Navegação das lojas"><a href="/mercado-local?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">▦ Mercado</a><a href="/tarefas-economia?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">⌁ Loja &amp; tarefas</a><a href="/loja-cosmeticos?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">◉ Cosméticos</a><a class="active" href="/busca-sinais?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">✦ Sinais</a></nav>
     <header class="signal-hero"><span class="signal-eyebrow">TRANSMISSÃO DE SINAIS</span><h1>Busca de Sinais</h1><p>Prêmios e vantagens disponíveis para o seu usuário. Escolha um tipo de busca para conferir os prêmios e começar.</p></header>
-    <section class="signal-monochrome-card" aria-label="Saldo de Monocromos">
+    <section class="signal-monochrome-card" aria-label="Saldo de moedas de busca">
       <span class="signal-monochrome-icon" aria-hidden="true">✦</span>
       <span class="signal-monochrome-copy">Monocromos: <strong id="signalMonochromes">${signalMonochromes}</strong><small>1 Monocromo = 1 Busca Especializada. Usados primeiro nas buscas x10.</small></span>
+      <span class="signal-monochrome-copy">Policromos: <strong id="signalPolychromes">${Number(data.account?.polychromes) || 0}</strong><small>Usados primeiro na Busca Local. Compre ou converta no <a href="/mercado-local?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">Mercado Local</a>.</small></span>
       <span class="signal-monochrome-unit"><strong>${currency(economy.SIGNAL_SEARCH_LEVELS.especializada.price)}</strong>por busca</span>
     </section>
     <header class="signal-section-title"><h2>Escolha sua busca</h2><p>Alterne entre os prêmios configurados pela comunidade e as recompensas exclusivas.</p></header>
@@ -5181,10 +5189,11 @@ function renderSignalSearch(data) {
     const formatSignalMoney=amount=>(Number(amount)/100).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g," ")+"💷";
     function updateSignalCosts(){
       const monochromes=Number(document.getElementById("signalMonochromes").textContent)||0;
+      const polychromes=Number(document.getElementById("signalPolychromes").textContent)||0;
       document.querySelectorAll("[data-signal-cost]").forEach(node=>{
         const [level,rawQuantity]=node.dataset.signalCost.split(":");
         const quantity=Number(rawQuantity),price=Number(localContext.levels[level])||0;
-        const covered=level==="especializada"?Math.min(monochromes,quantity):0;
+        const covered=level==="especializada"?Math.min(monochromes,quantity):level==="local"?Math.min(polychromes,quantity):0;
         node.textContent=formatSignalMoney(price*(quantity-covered));
       });
     }
@@ -5193,6 +5202,7 @@ function renderSignalSearch(data) {
       const result=await response.json();
       if(!response.ok)throw new Error(result.error||"Não foi possível fazer esta busca.");
       if(result.monochromes!==undefined)document.getElementById("signalMonochromes").textContent=String(result.monochromes);
+      if(result.polychromes!==undefined)document.getElementById("signalPolychromes").textContent=String(result.polychromes);
       updateSignalCosts();
       if(result.balance!==undefined)document.getElementById("signalWalletBalance").textContent=result.balance;
       return result;
@@ -5528,6 +5538,16 @@ function renderSignalSearch(data) {
 
 function renderCosmeticsStore(data) {
   const backgrounds = economy.PROFILE_BACKGROUNDS;
+  const cosmeticPrice = (type, key) => {
+    const regularPrice = type === "background" ? economy.getProfileBackgroundPrice(key)
+      : type === "outline" ? economy.getProfileOutlinePrice(key)
+        : type === "circle" ? economy.getProfileCirclePrice(key)
+          : economy.getProfileEffectPrice(key);
+    return economy.getCommunityVipPurchasePrice(data.message, "cosmetics", regularPrice);
+  };
+  const cosmeticPriceMarkup = pricing => pricing.discountBasisPoints
+    ? `<del>${escapeHtml(economy.formatMoney(pricing.regularPrice))}</del> <strong>${escapeHtml(economy.formatMoney(pricing.price))}</strong> <span class="catalog-discount-tag">🏷️ -${(pricing.discountBasisPoints / 100).toLocaleString("pt-BR")}%</span>`
+    : escapeHtml(economy.formatMoney(pricing.price));
   const rarityLabels = {
     [economy.ITEM_RARITY.COMMON]: "Comum",
     [economy.ITEM_RARITY.UNCOMMON]: "Incomum",
@@ -5568,7 +5588,7 @@ function renderCosmeticsStore(data) {
         const active = data.cosmetics.background === background.key;
         return `<article class="color-card${active ? " active" : ""}" data-color-card="${escapeHtml(background.key)}">
           <div class="color-swatch${background.rainbow ? " rainbow-background" : ""}" aria-hidden="true" style="${background.rainbow ? "background-image:linear-gradient(110deg,#ff1744,#ff9100,#ffea00,#00e676,#00b0ff,#651fff,#ff1744);background-size:300% 300%" : `background:linear-gradient(145deg,${background.stops[0]},${background.stops[1]} 55%,${background.stops[2]})`}"></div>
-          <div class="color-card-info"><div><h3>${escapeHtml(background.label)}</h3><p>${active ? "Em uso" : owned ? "Comprado" : `Raro · ${economy.formatMoney(economy.getProfileBackgroundPrice(background.key))}`}</p></div><button class="color-action" type="button" data-preview-color="${escapeHtml(background.key)}" ${active ? "disabled" : ""}>${active ? "Em uso" : owned ? "Equipar" : "Comprar"}</button></div>
+          <div class="color-card-info"><div><h3>${escapeHtml(background.label)}</h3><p>${active ? "Em uso" : owned ? "Comprado" : `Raro · ${cosmeticPriceMarkup(cosmeticPrice("background", background.key))}`}</p></div><button class="color-action" type="button" data-preview-color="${escapeHtml(background.key)}" ${active ? "disabled" : ""}>${active ? "Em uso" : owned ? "Equipar" : "Comprar"}</button></div>
         </article>`;
       }).join("")}</div>
     </section>`).join("");
@@ -5584,14 +5604,14 @@ function renderCosmeticsStore(data) {
       <div class="store-items">${items.map(outline => {
         const owned = ownedOutlines.includes(outline.key);
         const active = data.cosmetics.outline === outline.key;
-        const price = economy.getProfileOutlinePrice(outline.key);
+        const price = cosmeticPrice("outline", outline.key);
         const frostMarks = outline.frozen
           ? ["top-left", "top-center", "top-right", "right-mid", "bottom-right", "bottom-center", "bottom-left", "left-mid"]
             .map(position => `<span class="frost-mark frost-mark-${position}">❄</span>`).join("")
           : "";
         return `<article class="color-card${active ? " active" : ""}" data-outline-card="${escapeHtml(outline.key)}">
           <div class="color-swatch outline-swatch${outline.frozen ? " frozen-outline-swatch" : ""}" aria-hidden="true" style="height:86px;padding:16px;background:#111827;--frost-color:${outline.color}"><div class="outline-sample${outline.rainbow ? " rainbow-outline-sample" : ""}" style="height:54px;border:${outline.rainbow ? "6px solid transparent" : "4px solid " + outline.color};border-radius:14px${outline.rainbow ? ";background:linear-gradient(#111827,#111827) padding-box,linear-gradient(90deg,#ff1744,#ff9100,#ffea00,#00e676,#00b0ff,#651fff,#ff1744) border-box;background-size:100% 100%,300% 100%" : ""}"></div>${frostMarks}</div>
-          <div class="color-card-info"><div><h3>${escapeHtml(outline.label)}</h3><p>${active ? "Em uso" : owned ? "Comprado" : `${escapeHtml(rarityLabels[outline.rarity] || outline.rarity)} · ${economy.formatMoney(price)}`}</p></div><button class="color-action" type="button" data-preview-outline="${escapeHtml(outline.key)}" ${active ? "disabled" : ""}>${active ? "Em uso" : owned ? "Equipar" : "Comprar"}</button></div>
+          <div class="color-card-info"><div><h3>${escapeHtml(outline.label)}</h3><p>${active ? "Em uso" : owned ? "Comprado" : `${escapeHtml(rarityLabels[outline.rarity] || outline.rarity)} · ${cosmeticPriceMarkup(price)}`}</p></div><button class="color-action" type="button" data-preview-outline="${escapeHtml(outline.key)}" ${active ? "disabled" : ""}>${active ? "Em uso" : owned ? "Equipar" : "Comprar"}</button></div>
         </article>`;
       }).join("")}</div>
     </section>`).join("");
@@ -5606,14 +5626,14 @@ function renderCosmeticsStore(data) {
       <div class="store-items">${items.map(circle => {
         const owned = ownedCircles.includes(circle.key);
         const active = data.cosmetics.circle === circle.key;
-        const price = economy.getProfileCirclePrice(circle.key);
+        const price = cosmeticPrice("circle", circle.key);
         const frostMarks = circle.frozen
           ? ["top", "upper-right", "right", "lower-right", "bottom", "lower-left", "left", "upper-left"]
             .map(position => `<span class="circle-frost-mark circle-frost-${position}">❄</span>`).join("")
           : "";
         return `<article class="color-card${active ? " active" : ""}" data-circle-card="${escapeHtml(circle.key)}">
           <div class="color-swatch circle-swatch${circle.frozen ? " frozen-circle-swatch" : ""}" aria-hidden="true" style="height:86px;padding:12px;background:#111827;display:grid;place-items:center;position:relative;--frost-color:${circle.color}"><div class="circle-sample${circle.rainbow ? " rainbow-outline-sample" : ""}${circle.saturn ? " saturn-circle-sample" : ""}" style="width:58px;height:58px;border:${circle.rainbow ? "5px solid transparent" : "4px solid " + circle.color};border-radius:50%${circle.rainbow ? ";background:linear-gradient(#111827,#111827) padding-box,linear-gradient(90deg,#ff1744,#ff9100,#ffea00,#00e676,#00b0ff,#651fff,#ff1744) border-box;background-size:100% 100%,300% 100%" : ""}"></div>${frostMarks}</div>
-          <div class="color-card-info"><div><h3>${escapeHtml(circle.label)}</h3><p>${active ? "Em uso" : owned ? "Comprado" : `${escapeHtml(rarityLabels[circle.rarity] || circle.rarity)} · ${economy.formatMoney(price)}`}</p></div><button class="color-action" type="button" data-preview-circle="${escapeHtml(circle.key)}" ${active ? "disabled" : ""}>${active ? "Em uso" : owned ? "Equipar" : "Comprar"}</button></div>
+          <div class="color-card-info"><div><h3>${escapeHtml(circle.label)}</h3><p>${active ? "Em uso" : owned ? "Comprado" : `${escapeHtml(rarityLabels[circle.rarity] || circle.rarity)} · ${cosmeticPriceMarkup(price)}`}</p></div><button class="color-action" type="button" data-preview-circle="${escapeHtml(circle.key)}" ${active ? "disabled" : ""}>${active ? "Em uso" : owned ? "Equipar" : "Comprar"}</button></div>
         </article>`;
       }).join("")}</div>
     </section>`).join("");
@@ -5628,10 +5648,10 @@ function renderCosmeticsStore(data) {
       <div class="store-items">${items.map(effect => {
         const owned = ownedEffects.includes(effect.key);
         const active = data.cosmetics.effect === effect.key;
-        const price = economy.getProfileEffectPrice(effect.key);
+        const price = cosmeticPrice("effect", effect.key);
         return `<article class="color-card${active ? " active" : ""}" data-effect-card="${escapeHtml(effect.key)}">
           <div class="color-swatch" aria-hidden="true" style="height:86px;display:grid;place-items:center;background:radial-gradient(circle,#253c55,#101722)"><span style="font-size:38px;color:#d9f4ff">❄</span></div>
-          <div class="color-card-info"><div><h3>${escapeHtml(effect.label)}</h3><p>${active ? "Em uso" : owned ? "Comprado" : `${escapeHtml(rarityLabels[effect.rarity] || effect.rarity)} · ${economy.formatMoney(price)}`}</p></div><button class="color-action" type="button" data-preview-effect="${escapeHtml(effect.key)}" ${active ? "disabled" : ""}>${active ? "Em uso" : owned ? "Equipar" : "Comprar"}</button></div>
+          <div class="color-card-info"><div><h3>${escapeHtml(effect.label)}</h3><p>${active ? "Em uso" : owned ? "Comprado" : `${escapeHtml(rarityLabels[effect.rarity] || effect.rarity)} · ${cosmeticPriceMarkup(price)}`}</p></div><button class="color-action" type="button" data-preview-effect="${escapeHtml(effect.key)}" ${active ? "disabled" : ""}>${active ? "Em uso" : owned ? "Equipar" : "Comprar"}</button></div>
         </article>`;
       }).join("")}</div>
     </section>`).join("");
@@ -5741,12 +5761,13 @@ function renderCosmeticsStore(data) {
       <button id="showCircles" type="button" data-cosmetic-tab="circle" aria-pressed="false">Círculos</button>
       <button id="showEffects" type="button" data-cosmetic-tab="effect" aria-pressed="false">Efeitos</button>
     </nav>
-    <div id="backgroundCatalog" class="category-catalog">${categories}
+    <div id="backgroundCatalog" class="category-catalog">
       <section class="store-panel"><div class="store-balance"><span>Seu saldo local</span><strong id="storeBalance">${pageContext.balance}</strong></div><button id="resetBackground" class="reset-button" type="button">Restaurar fundo original</button><p id="storeFeedback" class="store-feedback" role="status" aria-live="polite"></p></section>
+      ${categories}
     </div>
-    <div id="outlineCatalog" class="category-catalog" hidden><section class="store-panel"><button id="backFromOutlines" class="reset-button" type="button">← Categorias de cosméticos</button><header class="category-heading"><div><h2>Linha das bolhas (outline)</h2><p class="store-muted">Outlines organizadas por raridade; o modo padrão acompanha a cor do fundo.</p></div></header></section>${outlineCategories}<section class="store-panel"><div class="store-balance"><span>Seu saldo local</span><strong id="outlineStoreBalance">${pageContext.balance}</strong></div><button id="resetOutline" class="reset-button" type="button">Usar outline padrão</button><p id="outlineFeedback" class="store-feedback" role="status" aria-live="polite"></p></section></div>
-    <div id="circleCatalog" class="category-catalog" hidden><section class="store-panel"><button id="backFromCircles" class="reset-button" type="button">← Categorias de cosméticos</button><header class="category-heading"><div><h2>Círculos de perfil</h2><p class="store-muted">Sem um círculo equipado, a foto de perfil aparece sem contorno.</p></div></header></section>${circleCategories}<section class="store-panel"><div class="store-balance"><span>Seu saldo local</span><strong id="circleStoreBalance">${pageContext.balance}</strong></div><button id="resetCircle" class="reset-button" type="button">Remover círculo de perfil</button><p id="circleFeedback" class="store-feedback" role="status" aria-live="polite"></p></section></div>
-    <div id="effectCatalog" class="category-catalog" hidden><section class="store-panel"><button id="backFromEffects" class="reset-button" type="button">← Categorias de cosméticos</button><header class="category-heading"><div><h2>Efeitos de perfil</h2><p class="store-muted">Os efeitos aparecem sobre as páginas e bolhas em que seu perfil é exibido.</p></div></header></section>${effectCategories}<section class="store-panel"><div class="store-balance"><span>Seu saldo local</span><strong id="effectStoreBalance">${pageContext.balance}</strong></div><button id="resetEffect" class="reset-button" type="button">Remover efeito de perfil</button><p id="effectFeedback" class="store-feedback" role="status" aria-live="polite"></p></section></div>
+    <div id="outlineCatalog" class="category-catalog" hidden><section class="store-panel"><button id="backFromOutlines" class="reset-button" type="button">← Categorias de cosméticos</button><header class="category-heading"><div><h2>Linha das bolhas (outline)</h2><p class="store-muted">Outlines organizadas por raridade; o modo padrão acompanha a cor do fundo.</p></div></header><div class="store-balance"><span>Seu saldo local</span><strong id="outlineStoreBalance">${pageContext.balance}</strong></div><button id="resetOutline" class="reset-button" type="button">Usar outline padrão</button><p id="outlineFeedback" class="store-feedback" role="status" aria-live="polite"></p></section>${outlineCategories}</div>
+    <div id="circleCatalog" class="category-catalog" hidden><section class="store-panel"><button id="backFromCircles" class="reset-button" type="button">← Categorias de cosméticos</button><header class="category-heading"><div><h2>Círculos de perfil</h2><p class="store-muted">Sem um círculo equipado, a foto de perfil aparece sem contorno.</p></div></header><div class="store-balance"><span>Seu saldo local</span><strong id="circleStoreBalance">${pageContext.balance}</strong></div><button id="resetCircle" class="reset-button" type="button">Remover círculo de perfil</button><p id="circleFeedback" class="store-feedback" role="status" aria-live="polite"></p></section>${circleCategories}</div>
+    <div id="effectCatalog" class="category-catalog" hidden><section class="store-panel"><button id="backFromEffects" class="reset-button" type="button">← Categorias de cosméticos</button><header class="category-heading"><div><h2>Efeitos de perfil</h2><p class="store-muted">Os efeitos aparecem sobre as páginas e bolhas em que seu perfil é exibido.</p></div></header><div class="store-balance"><span>Seu saldo local</span><strong id="effectStoreBalance">${pageContext.balance}</strong></div><button id="resetEffect" class="reset-button" type="button">Remover efeito de perfil</button><p id="effectFeedback" class="store-feedback" role="status" aria-live="polite"></p></section>${effectCategories}</div>
     <p class="store-footer">Os cosméticos e o saldo são individuais desta plataforma e deste grupo.</p>
   </main>
   <dialog id="previewDialog" class="preview-dialog" aria-labelledby="dialogTitle"><div class="dialog-content"><header class="dialog-header"><div><h2 id="dialogTitle">Prévia do fundo</h2><p id="dialogDescription"></p></div><button class="dialog-close" type="button" data-close-dialog aria-label="Fechar">×</button></header><div id="previewCard" class="preview-card"><span class="preview-label">Perfil neste grupo</span><div class="preview-user"><div id="previewAvatar" class="preview-avatar"><span>U</span></div><div><strong>${escapeHtml(data.userName)}</strong><small>${escapeHtml(data.groupName)}</small></div></div><div id="previewProfile" class="preview-profile"><strong id="previewColorName"></strong><p id="previewProfileDescription">Esta é uma prévia do fundo no perfil local.</p></div></div><p id="dialogFeedback" class="store-feedback" role="status" aria-live="polite"></p><footer class="dialog-actions"><button class="modal-button secondary" type="button" data-close-dialog>Fechar</button><button id="previewAction" class="modal-button" type="button">Comprar e equipar</button></footer></div></dialog>
@@ -6000,6 +6021,7 @@ function renderShopCatalog(data, shopType) {
   const botShop = shopType === "bot";
   const title = botShop ? "Loja do Bot" : data.store.title || "Mercado Local";
   const items = botShop ? data.items.filter(item => item.product) : data.store.items;
+  const polychromeMarket = botShop ? null : data.store.polychromeMarket;
   const account = data.account || {};
   const balance = Number(data.balance) || 0;
   const groups = new Map();
@@ -6030,7 +6052,7 @@ function renderShopCatalog(data, shopType) {
     :root{color-scheme:dark;font-family:Inter,Segoe UI,Arial,sans-serif;background:#10131c;color:#f5f7fb}*{box-sizing:border-box}body{margin:0;min-height:100vh;padding:24px;background:radial-gradient(circle at 15% 0,#252b48 0,#10131c 48%,#090b10 100%)}button,a{font:inherit}.catalog-page{width:min(1120px,100%);margin:0 auto}.catalog-topbar{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:12px;padding:12px 15px;border:1px solid #ffffff12;border-radius:18px;background:#111724e8;box-shadow:0 16px 45px #06091366;backdrop-filter:blur(16px)}.catalog-topbar>a,.catalog-refresh{display:grid;width:36px;height:36px;place-items:center;border:1px solid #ffffff12;border-radius:11px;background:#ffffff08;color:#b9c6ff;font:inherit;font-size:18px;text-decoration:none}.catalog-topbar-copy{text-align:center}.catalog-topbar-copy strong,.catalog-topbar-copy small{display:block}.catalog-topbar-copy strong{font-size:15px}.catalog-topbar-copy small{margin-top:3px;color:#8290aa;font-size:10px}.catalog-walletbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:14px 0 0;padding:11px 14px;border:1px solid #ffffff12;border-radius:14px;background:#111724cc}.catalog-walletbar span{display:flex;align-items:center;gap:7px;color:#aab5ca;font-size:11px}.catalog-walletbar strong{color:#f5f7fb;font-size:12px}.catalog-walletbar .wallet{color:#72e7b0}.catalog-walletbar .monochrome{color:#c6bdff}.catalog-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:10px;border-bottom:1px solid #ffffff12}.catalog-nav a{display:flex;align-items:center;justify-content:center;gap:7px;min-height:48px;padding:8px 5px;border-bottom:2px solid transparent;color:#8290aa;font-size:11px;font-weight:800;text-decoration:none}.catalog-nav a.active{border-bottom-color:#58d6a3;color:#9cf0cf}.catalog-nav a:hover{color:#dce2f3}.catalog-hero{margin:18px 0;padding:25px;border:1px solid #8797ff55;border-radius:20px;background:linear-gradient(120deg,#293454,#22263d 70%,#1b2435)}.catalog-hero h1{margin:0 0 9px;font-size:clamp(26px,5vw,38px)}.catalog-hero p{margin:0;color:#c1c9df;line-height:1.6}.catalog-hero-kicker{margin:0 0 7px!important;color:#9cf0cf!important;font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}.catalog-hero-link{display:inline-block;margin-top:14px;padding:9px 13px;border:1px solid #a99dff55;border-radius:10px;background:#a99dff14;color:#e3e7ff;text-decoration:none;font-size:12px;font-weight:750}.catalog-balance{display:none}.catalog-category{margin-top:16px;padding:21px;border:1px solid #ffffff14;border-radius:17px;background:linear-gradient(145deg,#191e2d,#131824)}.catalog-category h2{margin:0 0 13px;font-size:18px}.catalog-items{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.catalog-item{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:13px;border:1px solid #ffffff0f;border-radius:12px;background:#ffffff05}.catalog-item-main{display:flex;align-items:center;gap:10px;min-width:0}.catalog-item-icon{display:grid;width:30px;height:30px;flex:none;place-items:center;border:1px solid #48b9ea55;border-radius:9px;background:#48b9ea12;color:#80d7f7;font-size:14px}.catalog-item h3{margin:0;font-size:14px}.catalog-item p{margin:5px 0 0;color:#aab3c8;font-size:11px}.catalog-item-action{display:flex;align-items:center;gap:12px}.catalog-item-action strong{white-space:nowrap;color:#c6bdff;font-size:13px}.catalog-buy{min-height:36px;padding:7px 12px;border:1px solid #8797ff66;border-radius:9px;background:#8797ff1a;color:#e3e7ff;font-size:12px;font-weight:750;cursor:pointer}.catalog-buy:hover{background:#8797ff32}.catalog-buy:disabled{opacity:.55;cursor:not-allowed}.catalog-unavailable{color:#aab3c8;font-size:11px;font-weight:700;text-align:right}.catalog-feedback{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}.catalog-empty{padding:18px;border:1px dashed #ffffff25;border-radius:12px;color:#aab3c8}.catalog-footer{margin:18px 0;color:#8390a9;font-size:12px}.purchase-dialog{position:fixed;inset:50% auto auto 50%;transform:translate(-50%,-50%);margin:0;width:min(440px,calc(100% - 28px));max-height:calc(100vh - 32px);overflow:auto;padding:0;border:1px solid #8797ff55;border-radius:18px;background:#171c2a;color:#f5f7fb;box-shadow:0 24px 90px #000b}.purchase-dialog::backdrop{background:#05070bcc;backdrop-filter:blur(4px)}.purchase-dialog-content{padding:22px}.purchase-dialog h2{margin:0 0 10px}.purchase-dialog p{margin:0;color:#c1c9df;line-height:1.6;overflow-wrap:anywhere}.purchase-dialog.success h2{color:#9cf0cf}.purchase-dialog.error h2{color:#ff9caa}.purchase-dialog-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}.purchase-dialog-actions button{min-height:38px;padding:8px 14px;border:1px solid #ffffff30;border-radius:9px;background:#ffffff0b;color:#f5f7fb;font-weight:700;cursor:pointer}.purchase-quantity-input{width:100%;min-height:44px;margin:14px 0 10px;padding:10px;border:1px solid #626c8c;border-radius:9px;background:#0e1422;color:#fff;font:inherit;font-size:16px}.purchase-quantity-total{margin-top:8px!important}.purchase-dialog-actions .purchase-cancel{background:#ffffff08}@media(max-width:540px){body{padding:16px}.catalog-page{width:100%}.catalog-hero,.catalog-category{padding:18px}.catalog-items{grid-template-columns:1fr}.catalog-item{align-items:flex-start;flex-direction:column}.catalog-item-action{width:100%;justify-content:space-between}.catalog-nav a{font-size:10px}.catalog-walletbar{padding:10px}}
   </style></head><body><main class="catalog-page">
     <nav class="catalog-topbar"><a href="/painel-local?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}" aria-label="Voltar ao painel de membro">←</a><div class="catalog-topbar-copy"><strong>Lojas &amp; Sinais</strong><small>${escapeHtml(title)}</small></div><button class="catalog-refresh" type="button" aria-label="Atualizar página" onclick="location.reload()">↻</button></nav>
-    <div class="catalog-walletbar" aria-label="Saldo e Monocromos"><span class="wallet">▣ Carteira <strong id="shopBalance">${escapeHtml(economy.formatMoney(data.balance))}</strong></span><span class="monochrome">◉ Monocromos <strong id="shopMonochromes">${Number(data.account?.monochromes) || 0}</strong></span></div>
+    <div class="catalog-walletbar" aria-label="Saldo e moedas"><span class="wallet">▣ Carteira <strong id="shopBalance">${escapeHtml(economy.formatMoney(data.balance))}</strong></span><span class="monochrome">◉ Monocromos <strong id="shopMonochromes">${Number(data.account?.monochromes) || 0}</strong></span><span class="polychrome">🎟️ Policromos <strong id="shopPolychromes">${Number(data.account?.polychromes) || 0}</strong></span></div>
     <nav class="catalog-nav" aria-label="Navegação das lojas"><a class="${botShop ? "" : "active"}" href="/mercado-local?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">▦ Mercado</a><a class="${botShop ? "active" : ""}" href="/tarefas-economia?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">⌁ Loja &amp; tarefas</a><a href="/loja-cosmeticos?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">◉ Cosméticos</a><a href="/busca-sinais?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">✦ Sinais</a></nav>
     <header class="catalog-hero"><h1>${botShop ? "🛒 " : "🏪 "}${escapeHtml(title)}</h1>${botShop ? "" : '<p class="catalog-hero-kicker">Itens disponíveis para o usuário</p>'}<p>${escapeHtml(notice)}</p></header>
     ${items.length ? [...groups].map(([category, entries]) => `
@@ -6045,10 +6067,19 @@ function renderShopCatalog(data, shopType) {
             : botShop
             ? rarityLabels[item.rarity] || "Item da economia"
             : `<span class="catalog-stock">${item.quantity === null ? "Estoque ilimitado" : `${item.quantity} restando`}</span>`;
-          return `<article class="catalog-item" data-shop-item="${escapeHtml(String(selection))}" data-shop-price="${Number(item.price) || 0}">
+          const discountStore = botShop
+            ? item.date || ["all", "rpg_battle"].includes(item.key) ? "resets" : "bot_store"
+            : "community_market";
+          const pricing = isVipOrder
+            ? { regularPrice: Number(item.price) || 0, price: Number(item.price) || 0, discountBasisPoints: 0 }
+            : economy.getCommunityVipPurchasePrice(data.message, discountStore, Number(item.price) || 0);
+          const discountedPriceMarkup = pricing.discountBasisPoints
+            ? `<span class="catalog-price-original"><del>${escapeHtml(economy.formatMoney(pricing.regularPrice))}</del></span><strong>${escapeHtml(economy.formatMoney(pricing.price))}</strong><span class="catalog-discount-tag">🏷️ -${(pricing.discountBasisPoints / 100).toLocaleString("pt-BR")}%</span>`
+            : `<strong>${isVipOrder ? `R$ ${(Number(item.priceCents) / 100).toFixed(2).replace(".", ",")}` : escapeHtml(economy.formatMoney(item.price))}</strong>`;
+          return `<article class="catalog-item" data-shop-item="${escapeHtml(String(selection))}" data-shop-price="${pricing.price}">
             <div class="catalog-item-main"><span class="catalog-item-icon" aria-hidden="true">${isVipOrder ? "★" : "◉"}</span><div><h3>${escapeHtml(item.name)}</h3><p>${detail}</p></div></div>
             ${(() => {
-              const affordable = isVipOrder || balance >= Number(item.price);
+              const affordable = isVipOrder || balance >= pricing.price;
               let ready = true;
               let unavailableReason = "";
               if (!affordable) unavailableReason = "Saldo insuficiente";
@@ -6065,16 +6096,14 @@ function renderShopCatalog(data, shopType) {
                 unavailableReason = "Esgotado";
               }
               const canPurchase = affordable && ready;
-              const priceLabel = isVipOrder
-                ? `R$ ${(Number(item.priceCents) / 100).toFixed(2).replace(".", ",")}`
-                : economy.formatMoney(item.price);
-              return `<div class="catalog-item-action"><strong>${priceLabel}</strong>${canPurchase
+              return `<div class="catalog-item-action">${discountedPriceMarkup}${canPurchase
                 ? `<button class="catalog-buy" type="button" data-shop-purchase="${escapeHtml(String(selection))}">${isVipOrder ? "Criar pedido" : "Comprar"}</button>`
                 : `<span class="catalog-unavailable">${escapeHtml(unavailableReason || "Indisponível")}</span>`}</div>`;
             })()}
           </article>`;
         }).join("")}</div>
       </section>`).join("") : `<section class="catalog-category"><p class="catalog-empty">${botShop ? "Não há itens disponíveis." : "O Mercado Local ainda não tem itens cadastrados."}</p></section>`}
+    ${!botShop && polychromeMarket?.unitPrice > 0 ? `<section class="catalog-category"><h2>🎟️ Policromos</h2><p class="muted">Compra virtual entregue na hora. Policromos são usados primeiro na Busca Local.</p><div class="catalog-items"><article class="catalog-item"><div class="catalog-item-main"><span class="catalog-item-icon" aria-hidden="true">🎟️</span><div><h3>Policromo</h3><p>Compre qualquer quantidade. ${polychromeMarket.quantityDiscounts.map(tier => `${tier.quantity}+ unidades: ${tier.percent}% de desconto`).join(" · ") || "Sem desconto por quantidade."}</p><label>Quantidade<input id="polychromeQuantity" class="purchase-quantity-input" type="number" min="1" max="10000" step="1" value="1"></label></div></div><div class="catalog-item-action">${(() => {const price=economy.getCommunityVipPurchasePrice(data.message,"community_market",polychromeMarket.unitPrice);return price.discountBasisPoints?`<span class="catalog-price-original"><del>${escapeHtml(economy.formatMoney(price.regularPrice))}</del></span><strong>${escapeHtml(economy.formatMoney(price.price))}</strong><span class="catalog-discount-tag">🏷️ -${(price.discountBasisPoints/100).toLocaleString("pt-BR")}%</span>`:`<strong>${escapeHtml(economy.formatMoney(polychromeMarket.unitPrice))}</strong>`})()}<button class="catalog-buy" type="button" data-shop-purchase="polychromes">Comprar</button></div></article></div></section>` : ""}
     <p id="shopFeedback" class="catalog-feedback" role="status" aria-live="polite"></p>
     <p class="catalog-footer">${botShop ? "A compra é aplicada imediatamente à sua economia local." : "Após a compra, seu pedido ficará pendente até a entrega manual pela equipe deste grupo/servidor."}</p>
   </main><dialog id="purchaseDialog" class="purchase-dialog" aria-labelledby="purchaseDialogTitle" aria-describedby="purchaseDialogMessage"><div class="purchase-dialog-content"><h2 id="purchaseDialogTitle"></h2><p id="purchaseDialogMessage"></p><footer class="purchase-dialog-actions"><button type="button" id="closePurchaseDialog">Fechar</button></footer></div></dialog>${botShop ? `<dialog id="monochromeQuantityDialog" class="purchase-dialog" aria-labelledby="monochromeQuantityTitle"><form id="monochromeQuantityForm" class="purchase-dialog-content"><h2 id="monochromeQuantityTitle">Quantos Monocromos deseja comprar?</h2><p>O preço é ${economy.formatMoney(items.find(item => item.key === "monocromo")?.price || 0)} por unidade. Comprando 10 ou mais, você ganha 10% de desconto.</p><input class="purchase-quantity-input" id="monochromeQuantityInput" name="quantity" type="number" min="1" step="1" value="1" required><p class="purchase-quantity-total">Total: <strong id="monochromeQuantityTotal"></strong></p><p id="monochromeQuantityError" role="status" aria-live="polite"></p><footer class="purchase-dialog-actions"><button type="button" class="purchase-cancel" id="cancelMonochromePurchase">Cancelar</button><button type="submit">Continuar compra</button></footer></form></dialog>` : ""}<script>
@@ -6111,7 +6140,12 @@ function renderShopCatalog(data, shopType) {
         shopBalanceValue=result.balanceValue;
         document.getElementById("shopBalance").textContent=result.balance;
         hideUnaffordableButtons(result.balanceValue);
-        if(shopContext.shop==="market"){
+        if(result.polychromes!==undefined){
+            if(document.getElementById("shopPolychromes"))document.getElementById("shopPolychromes").textContent=String(result.polychromes);
+            const discount=result.discount?" · desconto de "+result.discount+"% (normal "+result.regularPrice+")":"";
+            const message=result.quantity+" Policromo(s) comprado(s) por "+result.price+discount+". Saldo atual: "+result.balance;
+            showShopFeedback(message,false);showPurchaseResult("Compra concluída",message,false);
+          }else if(shopContext.shop==="market"){
           const card=Array.from(document.querySelectorAll("[data-shop-item]")).find(candidate=>candidate.dataset.shopItem===String(result.itemId));
           if(card){const stock=card.querySelector(".catalog-stock");if(stock)stock.textContent=result.quantity===null?"Estoque ilimitado":"Estoque: "+result.quantity;if(result.quantity===0)replacePurchaseButton(button,"Esgotado")}
           const message="Pedido #"+result.orderId+" criado para "+result.itemName+". A equipe fará a entrega manualmente. Saldo atual: "+result.balance;
@@ -6162,6 +6196,12 @@ function renderShopCatalog(data, shopType) {
         document.getElementById("monochromeQuantityTotal").textContent=(monochromePrice/100).toFixed(2).replace(/\\B(?=(\\d{3})+(?!\\d))/g," ")+"💷";
         dialog.showModal();
         document.getElementById("monochromeQuantityInput").focus();
+        return;
+      }
+      if(shopContext.shop==="market"&&selection==="polychromes"){
+        const quantity=Number(document.getElementById("polychromeQuantity").value);
+        if(!Number.isSafeInteger(quantity)||quantity<1||quantity>10000){showShopFeedback("Informe uma quantidade entre 1 e 10.000 Policromos.",true);return}
+        submitShopPurchase(button,selection,quantity);
         return;
       }
       submitShopPurchase(button,selection);
@@ -6791,6 +6831,12 @@ function renderEconomyAdmin(data) {
       <p class="muted">Cada pessoa pode fazer um depósito e um saque por dia local. Alterar as regras não altera a data da última movimentação de nenhum membro.</p>
     </section>
     <section id="storePanel" class="panel" role="tabpanel" hidden><h2>Loja Local</h2><p class="muted">Gerencie itens do catálogo e pedidos do Mercado Local.</p>
+      <section class="panel"><div><h3>Policromos do Mercado Local</h3><p class="muted">Configure o preço de compra, descontos por quantidade e o conversor unidirecional (Monocromos → Policromos, taxa 1:1).</p></div>
+        <form id="polychromeForm" class="grid"><label>Preço por Policromo em SatCoins<input name="unitPrice" inputmode="decimal" placeholder="0,00" required></label><label class="toggle"><input name="converterEnabled" type="checkbox"> Ativar conversor</label>
+          <div><strong>Descontos por quantidade</strong><div id="polychromeDiscounts" class="list"></div><button id="addPolychromeDiscount" type="button">Adicionar faixa</button></div>
+          <div><button class="primary" type="submit">Salvar Policromos</button></div>
+        </form><p id="polychromeFeedback" class="feedback" role="status"></p>
+      </section>
       <nav class="tabs" role="tablist" aria-label="Gerenciamento da Loja Local">
         <button type="button" role="tab" id="storeCreateTab" aria-selected="true" aria-controls="storeCreatePanel" data-store-tab="create">Criar novos itens</button>
         <button type="button" role="tab" id="storeEditTab" aria-selected="false" aria-controls="storeEditPanel" data-store-tab="edit">Editar itens existentes</button>
@@ -6987,7 +7033,7 @@ function renderEconomyAdmin(data) {
     let storeState=null;
     function clearStoreForm(){storeItemEditForm.reset();storeItemEditForm.elements.id.value="";storeItemEditForm.hidden=true}
     function renderStore(state){
-      storeState=state;document.getElementById("storeDetails").elements.title.value=state.store.title;document.getElementById("storeDetails").elements.notice.value=state.store.notice;storeItems.replaceChildren();
+      storeState=state;document.getElementById("storeDetails").elements.title.value=state.store.title;document.getElementById("storeDetails").elements.notice.value=state.store.notice;renderPolychromeSettings(state.store);storeItems.replaceChildren();
       if(!state.store.items.length){const empty=document.createElement("p");empty.className="empty";empty.textContent="Nenhum item cadastrado.";storeItems.append(empty)}
       for(const item of state.store.items){const row=document.createElement("article"),name=document.createElement("strong"),detail=document.createElement("p"),actions=document.createElement("div"),edit=document.createElement("button"),remove=document.createElement("button");
         row.className="row";name.textContent=item.name;detail.textContent="#"+item.id+" · "+item.category+" · "+formatMoney(item.price)+" · Estoque: "+(item.quantity===null?"infinito":item.quantity)+(item.rarity?" · "+item.rarity:"");
@@ -7003,6 +7049,32 @@ function renderEconomyAdmin(data) {
         actions.append(done,cancel);row.append(name,detail,actions);storeOrders.append(row);
       }
     }
+    function renderPolychromeSettings(store){
+      const market=store.polychromeMarket||{unitPrice:0,quantityDiscounts:[]},form=document.getElementById("polychromeForm"),container=document.getElementById("polychromeDiscounts");
+      form.elements.unitPrice.value=money(market.unitPrice);form.elements.converterEnabled.checked=store.polychromeConverterEnabled===true;container.replaceChildren();
+      for(const tier of market.quantityDiscounts||[])addPolychromeDiscountRow(tier.quantity,tier.percent);
+    }
+    function addPolychromeDiscountRow(quantity="",percent=""){
+      const row=document.createElement("div"),minimum=document.createElement("input"),discount=document.createElement("input"),remove=document.createElement("button");
+      row.className="grid";minimum.type="number";minimum.min="2";minimum.step="1";minimum.required=true;minimum.value=quantity;minimum.placeholder="Quantidade mínima";
+      discount.type="number";discount.min="1";discount.max="90";discount.step="1";discount.required=true;discount.value=percent;discount.placeholder="Desconto (%)";
+      remove.type="button";remove.textContent="Remover faixa";remove.addEventListener("click",()=>row.remove());
+      const quantityLabel=document.createElement("label"),percentLabel=document.createElement("label");quantityLabel.textContent="Quantidade mínima";percentLabel.textContent="Desconto (%)";quantityLabel.append(minimum);percentLabel.append(discount);row.append(quantityLabel,percentLabel,remove);document.getElementById("polychromeDiscounts").append(row);
+    }
+    document.getElementById("addPolychromeDiscount").addEventListener("click",()=>addPolychromeDiscountRow());
+    document.getElementById("polychromeForm").addEventListener("submit",async event=>{
+      event.preventDefault();const form=event.currentTarget,unitPrice=parseDecimalHundredths(form.elements.unitPrice.value),quantityDiscounts=[];
+      if(unitPrice===null){show("polychromeFeedback","Informe um preço válido, inclusive 0 para não vender Policromos.",true);return}
+      for(const row of document.getElementById("polychromeDiscounts").children){
+        const quantity=Number(row.querySelector('input[type="number"]').value),percent=Number(row.querySelectorAll('input[type="number"]')[1].value);
+        if(!Number.isSafeInteger(quantity)||quantity<2||!Number.isSafeInteger(percent)||percent<1||percent>90){show("polychromeFeedback","Cada faixa exige quantidade mínima inteira (2+) e desconto inteiro de 1% a 90%.",true);return}
+        if(quantityDiscounts.some(tier=>tier.quantity===quantity)){show("polychromeFeedback","Não repita a quantidade mínima de uma faixa.",true);return}
+        quantityDiscounts.push({quantity,percent});
+      }
+      const saved=await saveStore({action:"polychrome",unitPrice,quantityDiscounts,converterEnabled:form.elements.converterEnabled.checked},"Configurações de Policromos salvas.");
+      if(saved)show("polychromeFeedback","Configurações de Policromos salvas.");
+      else show("polychromeFeedback",document.getElementById("storeFeedback").textContent,true);
+    });
     async function saveStore(payload,message){
       show("storeFeedback","Salvando...");
       try{renderStore(await api("/api/account/local/admin-store2",payload));show("storeFeedback",message);return true}
@@ -7098,7 +7170,20 @@ function renderCommunityVipAdmin(data) {
     <section class="panel"><div><h2>Ofertas do VIP local</h2><p class="muted">Cadastre quantas durações e preços precisar. O preço manual é exibido em reais, sem cobrança automática.</p></div><form id="offerForm" class="offer-form" novalidate><input type="hidden" name="id"><div class="grid"><label>Tipo<select name="type"><option value="shop">Loja · SatCoins</option><option value="manual">Pedido · reais</option></select></label><label>Duração<input name="duration" required placeholder="30d"></label><label id="offerPriceLabel">Preço em SatCoins<input name="price" type="number" min="0" step="0.01" required><small>Ex.: 700 ou 700.00 = 700 SatCoins.</small></label></div><div class="actions"><button class="primary" type="submit">Salvar oferta</button><button type="button" id="clearOffer">Limpar</button></div></form><div class="grid"><div><h3>Loja local · SatCoins</h3><div class="list" id="shopOffers">${offerRows(data.communityVip.shopOffers, "shop") || '<p class="muted">Nenhuma oferta.</p>'}</div></div><div><h3>Pedido manual · reais</h3><div class="list" id="manualOffers">${offerRows(data.communityVip.manualOffers, "manual") || '<p class="muted">Nenhuma oferta.</p>'}</div></div></div></section>
     <section class="panel"><div><h2>Pedidos manuais pendentes</h2><p class="muted">A aprovação concede o período salvo no pedido. Confirme o pagamento fora do bot antes de aprovar.</p></div><div class="list" id="orders">${pendingOrders || '<p class="muted">Nenhum pedido pendente.</p>'}</div></section>
     <section class="panel"><div><h2>Comandos exclusivos para VIP</h2><p class="muted">Use o VIP local; ao ativar “Seguir VIPG”, assinantes globais também terão acesso.</p></div><form id="commandForm" class="grid"><label>Nome do comando<input name="command" maxlength="64" required placeholder="comando"></label><label>Ação<select name="enabled"><option value="true">Adicionar à lista VIP</option><option value="false">Remover da lista VIP</option></select></label><button class="primary" type="submit">Salvar comando</button></form><div class="list" id="commands"></div></section>
-    <section class="panel"><div><h2>Benefícios e metadados locais</h2><p class="muted">O VIPG global só conta como VIP local quando “Seguir VIPG” estiver ativado.</p></div><form id="vipSettingsForm" class="offer-form"><label class="toggle"><input name="followGlobalVip" type="checkbox"${data.communityVip.followGlobalVip ? " checked" : ""}> Seguir VIPG global e liberar os benefícios VIP locais</label>${data.platform === "whatsapp" ? `<label>Descrição local das figurinhas<textarea name="stickerDescription" maxlength="500" rows="3" placeholder="Vazia = usar a descrição global">${escapeHtml(data.communityVip.stickerDescription || "")}</textarea></label><label class="toggle"><input name="customStickerTagVipOnly" type="checkbox"${data.communityVip.customStickerTagVipOnly ? " checked" : ""}> Exigir VIP local (ou VIPG com “Seguir VIPG”) para usar a tag pessoal nas figurinhas</label>` : ""}<div class="actions"><button class="primary" type="submit">Salvar configurações</button><button type="button" id="clearStickerDescription"${data.platform === "whatsapp" ? "" : " hidden"}>Restaurar descrição global</button></div></form></section>
+    <section class="panel"><div><h2>Benefícios e metadados locais</h2><p class="muted">O VIPG global só conta como VIP local quando “Seguir VIPG” estiver ativado.</p></div><form id="vipSettingsForm" class="offer-form">
+      <label class="toggle"><input name="followGlobalVip" type="checkbox"${data.communityVip.followGlobalVip ? " checked" : ""}> Seguir VIPG global e liberar os benefícios VIP locais</label>
+      <div class="grid"><label>Desconto do imposto no cofre<select name="vaultTaxDiscountType"><option value="percent"${data.communityVip.vaultTaxDiscountType === "percent" ? " selected" : ""}>Percentual do imposto</option><option value="fixed"${data.communityVip.vaultTaxDiscountType === "fixed" ? " selected" : ""}>Valor fixo abatido</option></select></label><label id="vaultVipTaxValueLabel">${data.communityVip.vaultTaxDiscountType === "fixed" ? "Desconto fixo (SatCoins)" : "Desconto (%)"}<input name="vaultTaxDiscountValue" type="number" min="0" max="${data.communityVip.vaultTaxDiscountType === "fixed" ? "" : "100"}" step="0.01" value="${data.communityVip.vaultTaxDiscountType === "fixed" ? (data.communityVip.vaultTaxDiscountAmount / 100).toFixed(2) : data.communityVip.vaultTaxDiscountBasisPoints / 100}"></label></div>
+      <label>Desconto de compras VIP (%)<input name="purchaseDiscountPercent" type="number" min="0" max="90" step="0.01" value="${data.communityVip.purchaseDiscountBasisPoints / 100}"></label>
+      <div><strong>Lojas com desconto</strong><div class="grid">
+        <label class="toggle"><input name="purchaseDiscountStores" type="checkbox" value="bot_store"${data.communityVip.purchaseDiscountStores.includes("bot_store") ? " checked" : ""}> Loja do Bot</label>
+        <label class="toggle"><input name="purchaseDiscountStores" type="checkbox" value="resets"${data.communityVip.purchaseDiscountStores.includes("resets") ? " checked" : ""}> Resets</label>
+        <label class="toggle"><input name="purchaseDiscountStores" type="checkbox" value="community_market"${data.communityVip.purchaseDiscountStores.includes("community_market") ? " checked" : ""}> Mercado Local</label>
+        <label class="toggle"><input name="purchaseDiscountStores" type="checkbox" value="cosmetics"${data.communityVip.purchaseDiscountStores.includes("cosmetics") ? " checked" : ""}> Cosméticos</label>
+      </div></div>
+      <div class="grid"><label>Bônus diário extra em SatCoins<input name="dailyBonusSatcoins" type="number" min="0" step="0.01" value="${(data.communityVip.dailyBonusSatcoins / 100).toFixed(2)}"></label><label>Bônus diário extra em Monocromos<input name="dailyBonusMonochromes" type="number" min="0" step="1" value="${data.communityVip.dailyBonusMonochromes}"></label></div>
+      ${data.platform === "whatsapp" ? `<label>Descrição local das figurinhas<textarea name="stickerDescription" maxlength="500" rows="3" placeholder="Vazia = usar a descrição global">${escapeHtml(data.communityVip.stickerDescription || "")}</textarea></label><label class="toggle"><input name="customStickerTagVipOnly" type="checkbox"${data.communityVip.customStickerTagVipOnly ? " checked" : ""}> Exigir VIP local (ou VIPG com “Seguir VIPG”) para usar a tag pessoal nas figurinhas</label>` : ""}
+      <div class="actions"><button class="primary" type="submit">Salvar configurações</button><button type="button" id="clearStickerDescription"${data.platform === "whatsapp" ? "" : " hidden"}>Restaurar descrição global</button></div>
+    </form></section>
     ${data.platform === "discord" ? `<section class="panel"><div><h2>Cargo automático do Discord</h2><p class="muted">O bot precisa de Gerenciar Cargos e seu cargo mais alto deve estar acima do cargo VIP.</p></div><form id="roleForm" class="grid"><label>ID do cargo<input name="roleId" maxlength="32" value="${escapeHtml(data.communityVip.discordRoleId || "")}" placeholder="ID ou menção"></label><button class="primary" type="submit">Salvar cargo</button><button type="button" id="clearRole">Remover cargo</button></form></section>` : ""}
     <p class="feedback" id="feedback" role="status" aria-live="polite"></p>
   </main><script>
@@ -7109,7 +7194,7 @@ function renderCommunityVipAdmin(data) {
     function durationMs(value){const text=String(value||"").toLowerCase(),regex=/([0-9]+(?:[.,][0-9]+)?)\\s*(d|dia|dias|h|hora|horas|m|min|minuto|minutos|s|seg|segundo|segundos)/g;let total=0,match;const scale={d:86400000,dia:86400000,dias:86400000,h:3600000,hora:3600000,horas:3600000,m:60000,min:60000,minuto:60000,minutos:60000,s:1000,seg:1000,segundo:1000,segundos:1000};while((match=regex.exec(text)))total+=Number(match[1].replace(",","."))*scale[match[2]];return Math.round(total)}
     function parsePrice(value){const text=String(value||"").trim().replace(",",".");if(!/^\\d+(?:\\.\\d{1,2})?$/.test(text))return null;const [units,cents=""]=text.split(".");return Number(units)*100+Number(cents.padEnd(2,"0"))}
     function renderCommands(commands){const root=document.getElementById("commands");root.replaceChildren();if(!commands.length){root.textContent="Nenhum comando VIP configurado.";return}for(const command of commands){const row=document.createElement("div");row.className="vip-command";const name=document.createElement("span");name.textContent=command;const remove=document.createElement("button");remove.type="button";remove.textContent="Remover";remove.addEventListener("click",()=>saveCommand(command,false));row.append(name,remove);root.append(row)}}
-    function renderState(vip){renderCommands(vip.vipCommands||[]);const form=document.getElementById("vipSettingsForm");form.elements.followGlobalVip.checked=vip.followGlobalVip===true;if(form.elements.stickerDescription)form.elements.stickerDescription.value=vip.stickerDescription||"";if(form.elements.customStickerTagVipOnly)form.elements.customStickerTagVipOnly.checked=vip.customStickerTagVipOnly===true}
+    function renderState(vip){renderCommands(vip.vipCommands||[]);const form=document.getElementById("vipSettingsForm");form.elements.followGlobalVip.checked=vip.followGlobalVip===true;form.elements.vaultTaxDiscountType.value=vip.vaultTaxDiscountType||"percent";form.elements.vaultTaxDiscountValue.value=vip.vaultTaxDiscountType==="fixed"?(Number(vip.vaultTaxDiscountAmount||0)/100).toFixed(2):(Number(vip.vaultTaxDiscountBasisPoints||0)/100);document.getElementById("vaultVipTaxValueLabel").firstChild.textContent=vip.vaultTaxDiscountType==="fixed"?"Desconto fixo (SatCoins)":"Desconto (%)";form.elements.purchaseDiscountPercent.value=Number(vip.purchaseDiscountBasisPoints||0)/100;form.elements.dailyBonusSatcoins.value=(Number(vip.dailyBonusSatcoins||0)/100).toFixed(2);form.elements.dailyBonusMonochromes.value=Number(vip.dailyBonusMonochromes||0);for(const checkbox of form.querySelectorAll('[name="purchaseDiscountStores"]'))checkbox.checked=(vip.purchaseDiscountStores||[]).includes(checkbox.value);if(form.elements.stickerDescription)form.elements.stickerDescription.value=vip.stickerDescription||"";if(form.elements.customStickerTagVipOnly)form.elements.customStickerTagVipOnly.checked=vip.customStickerTagVipOnly===true}
     async function run(action,payload){const result=await api(action,payload);renderState(result.communityVip);show(result.message||"VIP local atualizado.");if(action==="member-set"||action==="member-remove"||action==="order-resolve"||action==="offer-upsert"||action==="offer-remove")window.setTimeout(()=>window.location.reload(),500);return result}
     document.getElementById("memberForm").addEventListener("submit",async event=>{event.preventDefault();const form=event.currentTarget,userId=form.elements.userId.value.trim(),permanent=form.elements.permanent.checked,ms=durationMs(form.elements.duration.value);if(!permanent&&!ms){show("Informe uma duração válida.",true);return}try{await run("member-set",{userId,permanent,durationMs:ms})}catch(error){show(error.message,true)}});
     async function removeMember(userId){try{await run("member-remove",{userId})}catch(error){show(error.message,true)}}
@@ -7123,7 +7208,7 @@ function renderCommunityVipAdmin(data) {
     document.getElementById("orders").addEventListener("click",async event=>{const button=event.target.closest("[data-order-action]");if(!button)return;try{await run("order-resolve",{orderId:Number(button.dataset.id),status:button.dataset.orderAction})}catch(error){show(error.message,true)}});
     async function saveCommand(command,enabled){try{await run("command-set",{command,enabled})}catch(error){show(error.message,true)}}
     document.getElementById("commandForm").addEventListener("submit",async event=>{event.preventDefault();const form=event.currentTarget;await saveCommand(form.elements.command.value.trim(),form.elements.enabled.value==="true");form.reset()});
-    const vipSettingsForm=document.getElementById("vipSettingsForm");vipSettingsForm.addEventListener("submit",async event=>{event.preventDefault();const settings={followGlobalVip:vipSettingsForm.elements.followGlobalVip.checked};if(vipSettingsForm.elements.stickerDescription){settings.stickerDescription=vipSettingsForm.elements.stickerDescription.value;settings.customStickerTagVipOnly=vipSettingsForm.elements.customStickerTagVipOnly.checked}try{await run("settings-set",settings)}catch(error){show(error.message,true)}});
+    const vipSettingsForm=document.getElementById("vipSettingsForm");vipSettingsForm.elements.vaultTaxDiscountType.addEventListener("change",()=>{const fixed=vipSettingsForm.elements.vaultTaxDiscountType.value==="fixed";document.getElementById("vaultVipTaxValueLabel").firstChild.textContent=fixed?"Desconto fixo (SatCoins)":"Desconto (%)";vipSettingsForm.elements.vaultTaxDiscountValue.max=fixed?"": "100"});vipSettingsForm.addEventListener("submit",async event=>{event.preventDefault();const taxType=vipSettingsForm.elements.vaultTaxDiscountType.value,taxValue=parsePrice(vipSettingsForm.elements.vaultTaxDiscountValue.value),purchasePercent=parsePrice(vipSettingsForm.elements.purchaseDiscountPercent.value),dailySatcoins=parsePrice(vipSettingsForm.elements.dailyBonusSatcoins.value),dailyMonochromes=Number(vipSettingsForm.elements.dailyBonusMonochromes.value);if(taxValue===null||purchasePercent===null||dailySatcoins===null||!Number.isSafeInteger(dailyMonochromes)||dailyMonochromes<0||taxType==="percent"&&taxValue>10000||purchasePercent>9000){show("Informe valores válidos: imposto até 100%, desconto de compra até 90% e bônus diário não negativo.",true);return}const settings={followGlobalVip:vipSettingsForm.elements.followGlobalVip.checked,vaultTaxDiscountType:taxType,...(taxType==="percent"?{vaultTaxDiscountBasisPoints:taxValue}:{vaultTaxDiscountAmount:taxValue}),purchaseDiscountBasisPoints:purchasePercent,purchaseDiscountStores:Array.from(vipSettingsForm.querySelectorAll('[name="purchaseDiscountStores"]:checked')).map(input=>input.value),dailyBonusSatcoins:dailySatcoins,dailyBonusMonochromes:dailyMonochromes};if(vipSettingsForm.elements.stickerDescription){settings.stickerDescription=vipSettingsForm.elements.stickerDescription.value;settings.customStickerTagVipOnly=vipSettingsForm.elements.customStickerTagVipOnly.checked}try{await run("settings-set",settings)}catch(error){show(error.message,true)}});
     const clearStickerDescription=document.getElementById("clearStickerDescription");if(clearStickerDescription)clearStickerDescription.addEventListener("click",()=>{vipSettingsForm.elements.stickerDescription.value="";vipSettingsForm.requestSubmit()});
     const roleForm=document.getElementById("roleForm");if(roleForm){roleForm.addEventListener("submit",async event=>{event.preventDefault();try{await run("role-set",{roleId:roleForm.elements.roleId.value.trim()})}catch(error){show(error.message,true)}});document.getElementById("clearRole").addEventListener("click",async()=>{try{await run("role-set",{roleId:null})}catch(error){show(error.message,true)}})}
     renderCommands(${initialCommands});
@@ -10705,12 +10790,15 @@ function start(options = {}) {
           if (!catalog.fraquezas.length || !catalog.golpes.length) {
             throw new Error("Crie ao menos um atributo e um golpe antes de criar personagens.");
           }
-          const match = typeof payload.imageData === "string"
-            ? payload.imageData.match(/^data:image\/(?:png|jpeg|gif|webp);base64,([A-Za-z0-9+/=]+)$/)
-            : null;
-          if (!match) throw new Error("Envie uma imagem PNG, JPEG, GIF ou WebP válida.");
-          const imageBuffer = Buffer.from(match[1], "base64");
-          rpgMaker.detectImageFormat(imageBuffer);
+          let imageBuffer = null;
+          if (payload.imageData !== undefined && payload.imageData !== "") {
+            const match = typeof payload.imageData === "string"
+              ? payload.imageData.match(/^data:image\/(?:png|jpeg|gif|webp);base64,([A-Za-z0-9+/=]+)$/)
+              : null;
+            if (!match) throw new Error("Envie uma imagem PNG, JPEG, GIF ou WebP válida.");
+            imageBuffer = Buffer.from(match[1], "base64");
+            rpgMaker.detectImageFormat(imageBuffer);
+          }
           const character = rpgMaker.saveCharacter(catalog, payload, imageBuffer);
           message = `Personagem "${character.nome}" criado com ID ${character.id}.`;
         } else if (payload.action === "character.update") {
@@ -11927,11 +12015,18 @@ function start(options = {}) {
             if (payload?.followGlobalVip !== undefined) settings.followGlobalVip = payload.followGlobalVip;
             if (payload?.stickerDescription !== undefined) settings.stickerDescription = payload.stickerDescription;
             if (payload?.customStickerTagVipOnly !== undefined) settings.customStickerTagVipOnly = payload.customStickerTagVipOnly;
+            if (payload?.vaultTaxDiscountType !== undefined) settings.vaultTaxDiscountType = payload.vaultTaxDiscountType;
+            if (payload?.vaultTaxDiscountBasisPoints !== undefined) settings.vaultTaxDiscountBasisPoints = Number(payload.vaultTaxDiscountBasisPoints);
+            if (payload?.vaultTaxDiscountAmount !== undefined) settings.vaultTaxDiscountAmount = Number(payload.vaultTaxDiscountAmount);
+            if (payload?.purchaseDiscountBasisPoints !== undefined) settings.purchaseDiscountBasisPoints = Number(payload.purchaseDiscountBasisPoints);
+            if (payload?.purchaseDiscountStores !== undefined) settings.purchaseDiscountStores = payload.purchaseDiscountStores;
+            if (payload?.dailyBonusSatcoins !== undefined) settings.dailyBonusSatcoins = Number(payload.dailyBonusSatcoins);
+            if (payload?.dailyBonusMonochromes !== undefined) settings.dailyBonusMonochromes = Number(payload.dailyBonusMonochromes);
             if (!economy.updateCommunityVipSettings(message, settings)) {
-              sendJson(response, 400, { error: "Informe configurações locais válidas. A descrição de figurinha aceita até 500 caracteres." });
+              sendJson(response, 400, { error: "Informe configurações válidas: imposto VIP de 0 a 100%, desconto de compra de 0 a 90%, lojas permitidas e bônus diário não negativo. A descrição de figurinha aceita até 500 caracteres." });
               return;
             }
-            messageText = "Configurações locais de VIP e figurinha salvas.";
+            messageText = "Benefícios econômicos e configurações locais do VIP salvos.";
           } else if (action === "role-set") {
             if (platform !== "discord") {
               sendJson(response, 400, { error: "Cargo automático está disponível somente no Discord." });
@@ -12748,6 +12843,20 @@ function start(options = {}) {
                   !economy.updateCommunityStoreDetails(message, title, notice)) {
                 throw new Error("Informe um título e um aviso válidos para a loja.");
               }
+            } else if (action === "polychrome") {
+              const unitPrice = Number(payload?.unitPrice);
+              const quantityDiscounts = payload?.quantityDiscounts;
+              if (!Number.isSafeInteger(unitPrice) || unitPrice < 0 ||
+                  !Array.isArray(quantityDiscounts) ||
+                  typeof payload?.converterEnabled !== "boolean") {
+                throw new Error("Informe preço, descontos por quantidade e estado do conversor válidos.");
+              }
+              const updated = economy.updatePolychromeConfig(message, {
+                unitPrice,
+                quantityDiscounts,
+                converterEnabled: payload.converterEnabled
+              });
+              if (!updated) throw new Error("As configurações de Policromos são inválidas.");
             } else if (action === "add" || action === "edit") {
               const item = payload?.item;
               if (!item || typeof item !== "object" || Array.isArray(item) ||
@@ -13112,6 +13221,31 @@ function start(options = {}) {
             return;
           }
 
+          if (shop === "market" && selection === "polychromes") {
+            const result = economy.buyPolychromes(message, quantity);
+            if (!result.purchased) {
+              const errorMessage = result.reason === "unavailable"
+                ? "A compra de Policromos não está configurada neste Mercado Local."
+                : result.reason === "insufficient_balance"
+                  ? `Saldo insuficiente. Você precisa de ${economy.formatMoney(result.price)}.`
+                  : "Informe uma quantidade entre 1 e 10.000 Policromos.";
+              sendJson(response, 400, { error: errorMessage });
+              return;
+            }
+            sendJson(response, 200, {
+              success: true,
+              balance: economy.formatMoney(result.balance),
+              balanceValue: result.balance,
+              quantity: result.quantity,
+              regularPrice: economy.formatMoney(result.regularPrice),
+              price: economy.formatMoney(result.price),
+              discount: result.discountBasisPoints / 100,
+              polychromes: result.polychromes,
+              itemName: "Policromos"
+            });
+            return;
+          }
+
           if (shop === "bot") {
             const result = economy.buyStoreItem(message, selection, quantity);
             if (!result.purchased) {
@@ -13268,7 +13402,9 @@ function start(options = {}) {
             const fullPrice = isLocalSearch
               ? resultPrice
               : Number(result.fullPrice) || resultPrice;
-            const paidSearches = Math.max(0, quantity - (Number(result.monochromesUsed) || 0));
+            const paidSearches = Math.max(0, quantity - Number(isLocalSearch
+              ? result.polychromesUsed
+              : result.monochromesUsed) || 0);
             const balanceValue = Number(result.balance) || 0;
             const totalBalanceValue = Number(totalBalance) || 0;
             sendJson(response, 200, {
@@ -13281,7 +13417,9 @@ function start(options = {}) {
               totalBalanceFormatted: economy.formatMoney(totalBalanceValue),
               totalBalanceMinorUnits: totalBalanceValue,
               monochromes: currentSearchState.monochromes,
+              polychromes: isLocalSearch ? result.polychromes : currentSearchState.polychromes,
               monochromesUsed: Number(result.monochromesUsed) || 0,
+              polychromesUsed: Number(result.polychromesUsed) || 0,
               paidSearches,
               fullPrice: economy.formatMoney(fullPrice),
               fullPriceFormatted: economy.formatMoney(fullPrice),
@@ -13457,6 +13595,7 @@ function start(options = {}) {
               amount: economy.formatMoney(result.amount),
               requestedAmount: economy.formatMoney(result.requestedAmount),
               taxPaid: result.taxPaid ? economy.formatMoney(result.taxPaid) : null,
+              vipTaxDiscount: result.vipTaxDiscount ? economy.formatMoney(result.vipTaxDiscount) : null,
               taxPeriods: result.taxPeriods,
               shortfall: result.shortfall ? economy.formatMoney(result.shortfall) : null
             });
@@ -14182,20 +14321,28 @@ function start(options = {}) {
       try {
         const data = await getLocalAccountData(central, platform, groupId, { allowOffline: true });
         const balance = Number(data.account.balance) || 0;
+        const message = getLocalGroupMessage(platform, groupId, data.platformId);
         const cosmetics = economy.getProfileCosmetics(
-          getLocalGroupMessage(platform, groupId, data.platformId),
+          message,
           data.platformId
         );
         const buildCatalog = (catalog, owned, applied, getPrice, getDetails) =>
           Object.entries(catalog).map(([key, item]) => {
-            const price = getPrice(key);
+            const pricing = economy.getCommunityVipPurchasePrice(
+              message,
+              "cosmetics",
+              getPrice(key)
+            );
             return {
               key,
               id: item.id,
               label: item.label,
               rarity: item.rarity,
-              priceMinorUnits: price,
-              priceFormatted: economy.formatMoney(price),
+              priceMinorUnits: pricing.price,
+              priceFormatted: economy.formatMoney(pricing.price),
+              regularPriceMinorUnits: pricing.regularPrice,
+              regularPriceFormatted: economy.formatMoney(pricing.regularPrice),
+              discountBasisPoints: pricing.discountBasisPoints,
               owned: owned.includes(key),
               applied: applied === key,
               ...getDetails(item)
@@ -14306,23 +14453,33 @@ function start(options = {}) {
         const data = await getLocalAccountData(central, platform, groupId, { allowOffline: true });
         const message = getLocalGroupMessage(platform, groupId, data.platformId);
         const balance = Number(data.account.balance) || 0;
-        const formatItem = item => ({
-          id: item.id,
-          name: item.name,
-          category: item.category,
-          priceMinorUnits: Number(item.price) || 0,
-          priceFormatted: economy.formatMoney(Number(item.price) || 0),
-          quantity: item.quantity,
-          rarity: item.rarity || null,
-          inStock: item.quantity !== 0,
-          affordable: balance >= (Number(item.price) || 0),
-          available: data.economyEnabled && item.quantity !== 0 && balance >= (Number(item.price) || 0),
-          availabilityReason: !data.economyEnabled
-            ? "economy_disabled"
-            : item.quantity === 0
-              ? "out_of_stock"
-              : balance < (Number(item.price) || 0) ? "insufficient_balance" : null
-        });
+        const formatItem = (item, storeType = "community_market") => {
+          const pricing = economy.getCommunityVipPurchasePrice(
+            message,
+            storeType,
+            Number(item.price) || 0
+          );
+          return {
+            id: item.id,
+            name: item.name,
+            category: item.category,
+            priceMinorUnits: pricing.price,
+            priceFormatted: economy.formatMoney(pricing.price),
+            regularPriceMinorUnits: pricing.regularPrice,
+            regularPriceFormatted: economy.formatMoney(pricing.regularPrice),
+            discountBasisPoints: pricing.discountBasisPoints,
+            quantity: item.quantity,
+            rarity: item.rarity || null,
+            inStock: item.quantity !== 0,
+            affordable: balance >= pricing.price,
+            available: data.economyEnabled && item.quantity !== 0 && balance >= pricing.price,
+            availabilityReason: !data.economyEnabled
+              ? "economy_disabled"
+              : item.quantity === 0
+                ? "out_of_stock"
+                : balance < pricing.price ? "insufficient_balance" : null
+          };
+        };
         let title;
         let notice;
         let items;
@@ -14334,7 +14491,7 @@ function start(options = {}) {
           }
           title = store.title;
           notice = store.notice;
-          items = store.items.map(formatItem);
+          items = store.items.map(item => formatItem(item, "community_market"));
         } else {
           title = "Loja do Bot";
           notice = "Resets só podem ser comprados quando o limite diário da atividade acabar.";
@@ -14356,15 +14513,26 @@ function start(options = {}) {
             } else if (data.economyEnabled && item.date && item.count && item.max && !isAtLimit(item)) {
               availabilityReason = "not_ready";
             }
-            if (!availabilityReason && balance < Number(item.price)) {
+            const storeType = item.date || ["all", "rpg_battle"].includes(item.key)
+              ? "resets"
+              : "bot_store";
+            const pricing = economy.getCommunityVipPurchasePrice(
+              message,
+              storeType,
+              Number(item.price) || 0
+            );
+            if (!availabilityReason && balance < pricing.price) {
               availabilityReason = "insufficient_balance";
             }
             return {
               key: item.key,
               name: item.name,
               position: item.position,
-              priceMinorUnits: Number(item.price) || 0,
-              priceFormatted: economy.formatMoney(Number(item.price) || 0),
+              priceMinorUnits: pricing.price,
+              priceFormatted: economy.formatMoney(pricing.price),
+              regularPriceMinorUnits: pricing.regularPrice,
+              regularPriceFormatted: economy.formatMoney(pricing.regularPrice),
+              discountBasisPoints: pricing.discountBasisPoints,
               rarity: item.rarity,
               product: Boolean(item.product),
               available: !availabilityReason,
@@ -14940,6 +15108,7 @@ function start(options = {}) {
           balance: accountData.account.balance,
           shieldCharges: accountData.account.shieldCharges,
           account: accountData.account,
+          message,
           profileBackground: accountData.profileBackground,
           profileOutline: accountData.profileOutline
         };
@@ -14953,6 +15122,7 @@ function start(options = {}) {
         } else {
           pageData.store = economy.getCommunityMarket(message);
           if (!pageData.store) throw new Error("Mercado Local indisponível para este grupo ou servidor.");
+          pageData.store.polychromeMarket = economy.getCommunityStore(message).polychromeMarket;
           html = renderShopCatalog(pageData, shopType);
         }
         response.writeHead(200, {

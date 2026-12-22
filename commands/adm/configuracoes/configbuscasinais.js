@@ -73,6 +73,15 @@ Use {prefix}configbuscasinais itens para consultar os nomes e IDs disponíveis.
 👑 Definir o destaque da Busca Especializada (somente superusuário):
 {prefix}configbuscasinais destaque especializada <id-do-personagem|limpar>
 
+🎟️ Configurar compra de Policromos no Mercado Local:
+{prefix}configbuscasinais policromos preco <preço por unidade>
+{prefix}configbuscasinais policromos desconto add <quantidade mínima> <percentual>
+{prefix}configbuscasinais policromos desconto remover <quantidade mínima>
+{prefix}configbuscasinais policromos desconto limpar
+
+🔄 Ativar ou desativar a conversão de Monocromos em Policromos (taxa 1:1):
+{prefix}configbuscasinais conversor ativar|desativar
+
 ✅ Ativar depois de configurar:
 {prefix}configbuscasinais ativar
 🔕 Pausar as buscas:
@@ -123,8 +132,28 @@ module.exports = {
         if (!state) {
             return message.reply({ text: "❌ Não foi possível carregar a Busca Local deste grupo ou servidor." });
         }
-        if (action === "status") return message.reply({ text: renderStatus(state, prefix) });
+        if (action === "status") {
+            return message.reply({
+                text: `${renderStatus(state, prefix)}\n\n${renderPolychromeStatus(economy.getPolychromeMarket(message), prefix)}`
+            });
+        }
         if (action === "itens") return message.reply({ text: renderCatalog(state, prefix) });
+        if (action === "conversor") {
+            const setting = normalize(args[1]);
+            if (!["ativar", "desativar", "on", "off"].includes(setting) || args.length !== 2) {
+                return usageError(message, "Use conversor ativar|desativar.");
+            }
+            const updated = economy.updatePolychromeConfig(message, {
+                converterEnabled: ["ativar", "on"].includes(setting)
+            });
+            if (!updated) return usageError(message, "Não foi possível salvar a configuração do conversor.");
+            return message.reply({
+                text: `✅ Conversor de Monocromos em Policromos ${updated.converterEnabled ? "ativado" : "desativado"} (taxa 1:1).`
+            });
+        }
+        if (action === "policromos" || action === "policromo") {
+            return updatePolychromeSettings(message, args.slice(1), prefix);
+        }
 
         const config = {
             enabled: state.enabled,
@@ -383,6 +412,67 @@ function renderStatus(state, prefix) {
     }).join(", ") : "nenhum"}`);
     lines.push(`Consulte as ações: ${prefix}configbuscasinais help`);
     return lines.join("\n");
+}
+
+function renderPolychromeStatus(state, prefix) {
+    const discounts = state.quantityDiscounts.length
+        ? state.quantityDiscounts.map(tier => `${tier.quantity}+ = ${tier.percent}%`).join(", ")
+        : "nenhum";
+    return [
+        "🎟️ POLICROMOS",
+        `Preço no Mercado Local: ${state.unitPrice > 0 ? economy.formatMoney(state.unitPrice) : "não configurado"}`,
+        `Descontos por quantidade: ${discounts}`,
+        `Conversor: ${state.converterEnabled ? "ativado" : "desativado"}`,
+        `Configurar: ${prefix}configbuscasinais policromos preco <valor>`,
+        `Desconto: ${prefix}configbuscasinais policromos desconto add <quantidade> <percentual>`
+    ].join("\n");
+}
+
+function updatePolychromeSettings(message, args, prefix) {
+    const action = normalize(args[0]);
+    const state = economy.getPolychromeMarket(message);
+    if (!action || ["status", "ajuda", "help"].includes(action)) {
+        return message.reply({ text: renderPolychromeStatus(state, prefix) });
+    }
+    if (action === "preco") {
+        if (args.length !== 2) return usageError(message, "Use policromos preco <valor>.");
+        const unitPrice = parseMoney(args[1]);
+        if (unitPrice === null || unitPrice < 0) {
+            return usageError(message, "Informe um preço válido em SatCoins. Use 0 para remover a oferta.");
+        }
+        const updated = economy.updatePolychromeConfig(message, { unitPrice });
+        if (!updated) return usageError(message, "Não foi possível salvar o preço dos Policromos.");
+        return message.reply({
+            text: `✅ Preço por Policromo no Mercado Local: ${unitPrice > 0 ? economy.formatMoney(unitPrice) : "oferta removida"}.`
+        });
+    }
+    if (action === "desconto" || action === "descontos") {
+        const operation = normalize(args[1]);
+        let quantityDiscounts = state.quantityDiscounts.map(tier => ({ ...tier }));
+        if (["limpar", "clear"].includes(operation) && args.length === 2) {
+            quantityDiscounts = [];
+        } else if (["remover", "remove", "del"].includes(operation) && args.length === 3) {
+            const quantity = /^\d+$/.test(args[2]) ? Number(args[2]) : NaN;
+            quantityDiscounts = quantityDiscounts.filter(tier => tier.quantity !== quantity);
+        } else if (["add", "adicionar"].includes(operation) && args.length === 4) {
+            const quantity = /^\d+$/.test(args[2]) ? Number(args[2]) : NaN;
+            const percent = /^\d+$/.test(args[3]) ? Number(args[3]) : NaN;
+            if (!Number.isSafeInteger(quantity) || quantity < 2 ||
+                !Number.isFinite(percent) || percent < 1 || percent > 90) {
+                return usageError(message, "Informe quantidade mínima (2 ou mais) e desconto inteiro entre 1% e 90%.");
+            }
+            quantityDiscounts = quantityDiscounts.filter(tier => tier.quantity !== quantity);
+            quantityDiscounts.push({ quantity, percent });
+        } else {
+            return usageError(message, "Use policromos desconto add <quantidade> <percentual>, remover <quantidade> ou limpar.");
+        }
+        const updated = economy.updatePolychromeConfig(message, { quantityDiscounts });
+        if (!updated) return usageError(message, "Não foi possível salvar os descontos por quantidade.");
+        return message.reply({
+            text: `✅ Descontos por quantidade atualizados.\n${renderPolychromeStatus(updated, prefix)}`
+        });
+    }
+    return usageError(message, "Ação de Policromos inválida. Use preco ou desconto.");
 }
 
 function renderCatalog(state, prefix) {

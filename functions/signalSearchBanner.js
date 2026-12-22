@@ -160,8 +160,12 @@ function finishBanner(content, footer, cosmetics) {
 
 async function getCharacterImageDataUri(characterId) {
     const character = rpgMaker.readCatalog().personagens.find(item => item.id === characterId);
+    if (!character) {
+        throw new Error(`O personagem ${characterId} não foi encontrado no catálogo RPG.`);
+    }
+    if (!Array.isArray(character.media) || character.media.length === 0) return null;
     const file = character?.media?.[0]?.file;
-    if (!character || typeof file !== "string" || path.basename(file) !== file) {
+    if (typeof file !== "string" || path.basename(file) !== file) {
         throw new Error(`A imagem do personagem ${characterId} não foi encontrada no catálogo RPG.`);
     }
     const mediaRoot = path.resolve(rpgMaker.MEDIA_DIR);

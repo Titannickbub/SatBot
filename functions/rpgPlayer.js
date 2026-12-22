@@ -214,6 +214,31 @@ async function ascendCharacter(centralAccounts, centralId, characterId, catalog)
     return { character, profile, ...moveProgress };
 }
 
+async function sellCharacter(centralAccounts, centralId, characterId) {
+    const id = Number(characterId);
+    if (!Number.isSafeInteger(id) || id < 0) {
+        throw new Error("ID de personagem inválido.");
+    }
+    let soldCharacter;
+    let wasOnTeam = false;
+    const profile = await centralAccounts.updateRpgProfile(centralId, current => {
+        const index = current.characters.findIndex(entry => entry.characterId === id);
+        if (index < 0) throw new Error("Você não possui esse personagem.");
+        if (current.characters.length <= 1) {
+            throw new Error("Você não pode vender seu último personagem; o RPG exige que você possua pelo menos um.");
+        }
+        if (!Number.isSafeInteger(current.ascensao + 1)) {
+            throw new Error("Os pontos de Ascensão ultrapassaram o limite permitido.");
+        }
+        wasOnTeam = current.teamCharacterIds.includes(id);
+        [soldCharacter] = current.characters.splice(index, 1);
+        current.teamCharacterIds = current.teamCharacterIds.filter(teamId => teamId !== id);
+        current.ascensao += 1;
+        return current;
+    });
+    return { character: soldCharacter, profile, wasOnTeam };
+}
+
 module.exports = {
     getStartingCharacters,
     processAvailableMoves,
@@ -223,4 +248,5 @@ module.exports = {
     getCharacterSave,
     getCharacterStats,
     ascendCharacter,
+    sellCharacter,
 };

@@ -12,6 +12,7 @@ RPG disponível em grupos/servidores ativados. O progresso é separado por grupo
 🧙 2. Veja seus personagens e o catálogo
 • {prefix}meus_personagens lista os personagens que você possui.
 • {prefix}rpgver <id ou nome> abre o card atualizado de um personagem que você possui.
+• Venda um personagem pelo ID com {prefix}vender personagem <id> para receber 1 ponto de Ascensão; ele será removido da equipe se estiver nela.
 • A raridade e a disponibilidade para escolha inicial aparecem no card.
 • Atualmente, o RPG ainda não oferece um comando de jogador para desbloquear personagens adicionais. As batalhas concedem XP e pontos de Ascensão, não personagens.
 
@@ -59,3 +60,4 @@ RPG disponível em grupos/servidores ativados. O progresso é separado por grupo
 {prefix}golpes <personagem> — consultar ou organizar os golpes do personagem.
 {prefix}desistir_desafio — encerrar a batalha por desistência.
 {prefix}ascensao [id] — consultar ou gastar pontos de Ascensão.
+{prefix}vender personagem <id> — vender um personagem e receber 1 ponto de Ascensão.

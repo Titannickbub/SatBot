@@ -75,6 +75,9 @@ module.exports = {
                             ? "✅ Saque realizado."
                             : "⚠️ O imposto consumiu o saldo disponível; nenhum valor restou para sacar.",
                 result.taxPaid > 0 ? `Imposto descontado do saldo anterior: ${economy.formatMoney(result.taxPaid)} (${result.taxPeriods} hora(s) completa(s)).` : null,
+                result.vipTaxDiscount > 0
+                    ? `👑 Benefício VIP: ${economy.formatMoney(result.vipTaxDiscount)} economizados no imposto.`
+                    : null,
                 action === "withdraw" && result.shortfall > 0
                     ? `Valor solicitado: ${economy.formatMoney(result.requestedAmount)} · Sacado: ${economy.formatMoney(result.amount)}`
                     : null,

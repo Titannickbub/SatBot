@@ -124,13 +124,16 @@ Círculos de perfil usam IDs a partir de 4000 ou "circulo <cor>"; efeitos usam I
         }
 
         const ownerId = String(message.userId);
-        const priceCode = item.price.toString(36);
+        const pricing = economy.getDiscountedPurchasePrice(message, "community_market", item.price);
+        const priceCode = pricing.price.toString(36);
         const isVipOffer = Boolean(item.vipOfferId);
         const confirmation = [
             isVipOffer ? "👑 Confirmar compra do VIP local" : "🛍️ Confirmar pedido da loja local",
             `👤 Comprador: ${getPurchaseBuyer(message)}`,
             `📦 Item: ${item.name}`,
-            `💰 Valor: ${economy.formatMoney(item.price)}`,
+            ...(pricing.discountBasisPoints
+                ? [`💰 Valor: ~~${economy.formatMoney(pricing.regularPrice)}~~ ${economy.formatMoney(pricing.price)} 🏷️ -${(pricing.discountBasisPoints / 100).toLocaleString("pt-BR")}%`]
+                : [`💰 Valor: ${economy.formatMoney(item.price)}`]),
             item.quantity === null ? "Estoque: infinito" : `Estoque disponível: ${item.quantity}`,
             "",
             isVipOffer
@@ -179,7 +182,7 @@ Círculos de perfil usam IDs a partir de 4000 ou "circulo <cor>"; efeitos usam I
         const message = isTelegram
             ? createTelegramPurchaseMessage(interaction)
             : createDiscordPurchaseMessage(interaction);
-        const cosmetic = getCosmeticItem(type, key);
+        const cosmetic = getCosmeticItem(type, key, message);
         if (!cosmetic) {
             return isTelegram
                 ? interaction.answerCbQuery("Esse cosmético não está mais disponível.", { show_alert: true })
@@ -218,7 +221,11 @@ Círculos de perfil usam IDs a partir de 4000 ou "circulo <cor>"; efeitos usam I
             "🎨 Confirmar cosmético",
             `👤 Comprador: ${getPurchaseBuyer(message)}`,
             `🧩 Item: ${cosmetic.item.label} (${typeLabel(type)})`,
-            `💰 Valor: ${alreadyOwned ? "Sem custo — você já possui este item" : economy.formatMoney(cosmetic.price)}`,
+            `💰 Valor: ${alreadyOwned
+                ? "Sem custo — você já possui este item"
+                : cosmetic.discountBasisPoints
+                    ? `${economy.formatMoney(cosmetic.regularPrice)} → ${economy.formatMoney(cosmetic.price)} 🏷️ -${(cosmetic.discountBasisPoints / 100).toLocaleString("pt-BR")}%`
+                    : economy.formatMoney(cosmetic.price)}`,
             "",
             alreadyOwned
                 ? "Ao confirmar, o cosmético será aplicado sem nova cobrança."
@@ -388,8 +395,9 @@ Círculos de perfil usam IDs a partir de 4000 ou "circulo <cor>"; efeitos usam I
                     ? editTelegramPurchase(interaction, "❌ Esse item não está mais disponível. Consulte a loja novamente.")
                     : interaction.update({ content: "❌ Esse item não está mais disponível. Consulte a loja novamente.", components: [] });
             }
-            if (!Number.isSafeInteger(expectedPrice) || item.price !== expectedPrice) {
-                const text = `⚠️ O preço de ${item.name} mudou para ${economy.formatMoney(item.price)}. Consulte a loja e confirme novamente.`;
+            const currentPricing = economy.getDiscountedPurchasePrice(message, "community_market", item.price);
+            if (!Number.isSafeInteger(expectedPrice) || currentPricing.price !== expectedPrice) {
+                const text = `⚠️ O preço de ${item.name} mudou para ${economy.formatMoney(currentPricing.price)}. Consulte a loja e confirme novamente.`;
                 return isTelegram
                     ? editTelegramPurchase(interaction, text)
                     : interaction.update({ content: text, components: [] });
@@ -427,7 +435,7 @@ Círculos de perfil usam IDs a partir de 4000 ou "circulo <cor>"; efeitos usam I
                     : interaction.update({ content: "❌ Ação inválida.", components: [] });
             }
 
-            const cosmetic = getCosmeticItemById(cosmeticType, itemId);
+            const cosmetic = getCosmeticItemById(cosmeticType, itemId, message);
             if (!cosmetic) {
                 const text = "❌ Esse cosmético não está mais disponível. Consulte a loja novamente.";
                 return updateCosmeticPurchase(interaction, text, isTelegram, cosmeticType, String(message.userId));
@@ -602,7 +610,7 @@ function resolveCommunityMarketSelection(store, selection) {
 function getVipPurchaseResultText(result, message) {
     if (!result.purchased) {
         if (result.reason === "insufficient_balance") {
-            return `❌ Saldo insuficiente. Você precisa de ${economy.formatMoney(result.offer.price)}.`;
+            return `❌ Saldo insuficiente. Você precisa de ${economy.formatMoney(result.price ?? result.offer.price)}.`;
         }
         if (result.reason === "already_permanent") {
             return "❌ Você já possui VIP local permanente neste grupo ou servidor.";
@@ -611,7 +619,9 @@ function getVipPurchaseResultText(result, message) {
     }
     return [
         `✅ VIP local adquirido por ${require("../../functions/vipHelper").formatDurationText(result.offer.durationMs)}.`,
-        `Valor pago: ${economy.formatMoney(result.offer.price)}.`,
+        result.discountBasisPoints
+            ? `🏷️ ${economy.formatMoney(result.regularPrice)} → ${economy.formatMoney(result.price)} · desconto de ${(result.discountBasisPoints / 100).toLocaleString("pt-BR")}%`
+            : `Valor pago: ${economy.formatMoney(result.price ?? result.offer.price)}.`,
         `Saldo atual: ${economy.formatMoney(result.balance)}`
     ].join("\n");
 }
@@ -626,25 +636,29 @@ function renderCosmeticPreview(type, key) {
     return renderers[type](key);
 }
 
-function getCosmeticItem(type, key) {
+function getCosmeticItem(type, key, message) {
     if (!getCosmeticTypeCode(type)) return null;
     const item = economy[`PROFILE_${type.toUpperCase()}S`]?.[key];
     if (!item) return null;
+    const regularPrice = getCosmeticPrice(type, key);
+    const pricing = economy.getCommunityVipPurchasePrice(message, "cosmetics", regularPrice);
     return {
         type,
         typeCode: getCosmeticTypeCode(type),
         key,
         item,
         category: getCosmeticCategory(type),
-        price: getCosmeticPrice(type, key)
+        price: pricing.price,
+        regularPrice,
+        discountBasisPoints: pricing.discountBasisPoints
     };
 }
 
-function getCosmeticItemById(type, itemId) {
+function getCosmeticItemById(type, itemId, message) {
     if (!type || !/^\d+$/.test(String(itemId))) return null;
     const items = economy[`PROFILE_${type.toUpperCase()}S`];
     const entry = Object.entries(items || {}).find(([, item]) => item.id === Number(itemId));
-    return entry ? getCosmeticItem(type, entry[0]) : null;
+    return entry ? getCosmeticItem(type, entry[0], message) : null;
 }
 
 function getCosmeticType(typeCode) {
@@ -711,7 +725,7 @@ function getCosmeticPurchaseResultText(result, message) {
 
     const cosmeticType = typeLabel(result.type);
     return result.boughtNow
-        ? `✅ ${cosmeticType} ${result.item.label} comprado e aplicado por ${economy.formatMoney(result.price)}.\nSaldo atual: ${economy.formatMoney(result.balance)}`
+        ? `✅ ${cosmeticType} ${result.item.label} comprado e aplicado por ${economy.formatMoney(result.price)}${result.discountBasisPoints ? ` (🏷️ ${economy.formatMoney(result.regularPrice)} antes do desconto de ${(result.discountBasisPoints / 100).toLocaleString("pt-BR")}%)` : ""}.\nSaldo atual: ${economy.formatMoney(result.balance)}`
         : `✅ ${cosmeticType} ${result.item.label} aplicado. Você já tinha comprado esse cosmético, então não houve cobrança.`;
 }
 
@@ -723,7 +737,7 @@ function getStorePurchaseResultText(result, message) {
     if (result.item.key === "monocromo") {
         return [
             `✅ ${result.quantity} ${result.quantity === 1 ? "Monocromo comprado" : "Monocromos comprados"}.`,
-            ...(result.discount ? [`🎉 Desconto aplicado: ${result.discount}%.`] : []),
+            ...(result.discount ? [`🏷️ Desconto aplicado: ${result.discount}%. Preço normal: ${economy.formatMoney(result.regularPrice)}.`] : []),
             `🎟️ Monocromos: ${result.monochromes}.`,
             `Valor pago: ${economy.formatMoney(result.totalPrice)}.`,
             `Saldo atual: ${economy.formatMoney(result.balance)}`
@@ -734,7 +748,9 @@ function getStorePurchaseResultText(result, message) {
         return [
             "✅ Mais 5 recompensas de batalha liberadas.",
             `Batalhas recompensadas restantes: ${result.remaining}.`,
-            `Valor pago: ${economy.formatMoney(result.item.price)}`,
+            ...(result.discountBasisPoints
+                ? [`🏷️ ${economy.formatMoney(result.regularPrice)} → ${economy.formatMoney(result.totalPrice)} · desconto de ${(result.discountBasisPoints / 100).toLocaleString("pt-BR")}%`]
+                : [`Valor pago: ${economy.formatMoney(result.totalPrice)}`]),
             `Saldo atual: ${economy.formatMoney(result.balance)}`
         ].join("\n");
     }
@@ -744,7 +760,9 @@ function getStorePurchaseResultText(result, message) {
         result.item.key === "shield"
             ? `🛡️ Escudo ativo com ${result.shieldCharges} cargas de proteção.`
             : "O reset já está ativo.",
-        `Valor pago: ${economy.formatMoney(result.item.price)}`,
+        ...(result.discountBasisPoints
+            ? [`🏷️ ${economy.formatMoney(result.regularPrice)} → ${economy.formatMoney(result.totalPrice)} · desconto de ${(result.discountBasisPoints / 100).toLocaleString("pt-BR")}%`]
+            : [`Valor pago: ${economy.formatMoney(result.totalPrice)}`]),
         `Saldo atual: ${economy.formatMoney(result.balance)}`
     ].join("\n");
 }
@@ -784,16 +802,23 @@ function getStorePurchaseErrorMessage(reason, message, item, quantity = 1) {
 }
 
 function getPurchaseConfirmation(item, message, quantity = 1) {
-    const totalPrice = item.key === "monocromo"
-        ? economy.getMonochromePurchaseTotal(quantity, item.price)
-        : item.price * quantity;
+    const storeType = item.date || ["all", "rpg_battle"].includes(item.key) ? "resets" : "bot_store";
+    const regularPrice = item.price * quantity;
+    const pricing = economy.getDiscountedPurchasePrice(
+        message,
+        storeType,
+        regularPrice,
+        item.key === "monocromo" && quantity >= 10 ? 10 : 0
+    );
     return [
         "🛒 Confirmar compra",
         `👤 Comprador: ${getPurchaseBuyer(message)}`,
         `📦 Item: ${quantity} ${item.name}${quantity === 1 ? "" : "s"}`,
-        ...(item.key === "monocromo" && quantity >= 10 ? ["🎉 Desconto: 10%"] : []),
+        ...(pricing.discountBasisPoints
+           ? [`🏷️ Desconto: ${(pricing.discountBasisPoints / 100).toLocaleString("pt-BR")}% · preço normal ${economy.formatMoney(pricing.regularPrice)}`]
+           : []),
         ...(item.key === "monocromo" ? [`🎟️ Monocromos: ${economy.getSignalSearchState(message).monochromes}.`] : []),
-        `💰 Valor: ${economy.formatMoney(totalPrice)}`,
+        `💰 Valor: ${economy.formatMoney(pricing.price)}`,
         "",
         "A compra só será concluída após confirmar."
     ].join("\n");
@@ -1036,7 +1061,9 @@ function replyForCommunityOrder(message, result) {
 function getCommunityOrderText(message, result) {
     return [
         `✅ Pedido #${result.order.id} criado para ${result.item.name}!`,
-        `Valor pago: ${economy.formatMoney(result.item.price)}`,
+        result.discountBasisPoints
+            ? `🏷️ ${economy.formatMoney(result.regularPrice)} → ${economy.formatMoney(result.price)} · desconto de ${(result.discountBasisPoints / 100).toLocaleString("pt-BR")}%`
+            : `Valor pago: ${economy.formatMoney(result.price)}`,
         `Saldo atual: ${economy.formatMoney(result.balance)}`,
         "",
         "⏳ A equipe deste grupo/servidor fará a entrega manualmente.",
@@ -1047,7 +1074,7 @@ function getCommunityOrderText(message, result) {
 function getCommunityErrorMessage(result, message) {
     if (result.reason === "out_of_stock") return "❌ Esse item está esgotado no momento.";
     if (result.reason === "insufficient_balance") {
-        return `❌ Saldo insuficiente. Você precisa de ${economy.formatMoney(result.item.price)} para comprar esse item.`;
+        return `❌ Saldo insuficiente. Você precisa de ${economy.formatMoney(result.price ?? result.item.price)} para comprar esse item.`;
     }
     return `❌ Item da loja 2 não encontrado. Use ${message.prefix}loja2 para consultar os itens e seus IDs (a partir de 1001).`;
 }
