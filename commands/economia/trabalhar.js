@@ -24,13 +24,26 @@ const EVENTS = {
         "Uma distração causou um pequeno acidente no trabalho.",
         "Você perdeu um equipamento da empresa e teve o valor descontado."
     ],
-    good: [
+    neutral: [
+        "O movimento foi muito fraco hoje e o expediente terminou sem pagamento extra.",
+        "Você passou o turno organizando tudo, mas não fechou nenhum serviço.",
+        "O cliente remarcou de última hora e você saiu sem ganho nem prejuízo.",
+        "Foi um dia parado: nenhuma entrega extra e nenhuma perda."
+    ],
+    epic: [
         "Seu desempenho chamou atenção e você recebeu um aumento inesperado!",
         "Você resolveu um problema difícil e ganhou uma gratificação especial!",
         "Um cliente ficou tão satisfeito que deixou uma grande gorjeta!",
         "Você foi escolhido para uma tarefa especial muito bem paga!",
         "A empresa bateu uma meta e dividiu um bônus com a equipe!"
     ]
+};
+
+const TYPE_LABELS = {
+    bad: "Ruim",
+    neutral: "Nulo",
+    good: "Bom",
+    epic: "Épico"
 };
 
 module.exports = {
@@ -77,6 +90,7 @@ O bot reage com um emoji de trabalho e, após 5 segundos, sorteia uma profissão
             worked: true,
             status: result.event || `✅ Você trabalhou como ${result.job}.`,
             job: result.description,
+            outcome: result.outcome,
             amount: result.amount,
             balance: result.balance,
             remaining: result.remaining,
@@ -98,6 +112,8 @@ async function replyResult(message, result) {
         activityLabel: "trabalhos",
         resultLabel: result.job ? "🛠️Atividade" : null,
         resultValue: result.job,
+        extraLabel: result.worked && TYPE_LABELS[result.outcome] ? "Resultado" : null,
+        extraValue: result.worked ? TYPE_LABELS[result.outcome] : null,
         xp: result.worked ? result.activityXp || 0 : null
     });
 }

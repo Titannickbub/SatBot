@@ -357,19 +357,16 @@ async function notifyLevelUp(message, level, config, reward = null) {
 function activityXp(activity, result) {
     if (!result) return 0;
 
-    if (activity === "work") {
-        if (!result.worked) return 0;
-        if (result.outcome === "bonus") return 10;
-        if (result.outcome === "bad") return 2;
-        return 5;
-    }
-
-    if (activity === "fishing" || activity === "mining") {
-        const completed = activity === "fishing" ? result.fished : result.mined;
+    if (activity === "work" || activity === "fishing" || activity === "mining") {
+        const completed = activity === "work"
+            ? result.worked
+            : activity === "fishing" ? result.fished : result.mined;
         if (!completed) return 0;
-        if (result.type === "good") return 10;
-        if (result.type === "bad" || result.type === "trash") return 2;
-        return 5;
+        const tier = activity === "work" ? result.outcome : result.type;
+        if (tier === "epic") return 10;
+        if (tier === "good") return 5;
+        if (tier === "bad" || tier === "neutral") return 2;
+        return 0;
     }
 
     if (activity === "robbery") {

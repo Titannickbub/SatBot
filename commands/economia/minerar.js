@@ -4,7 +4,13 @@ const economyTaskFlow = require("../../functions/economyTaskFlow");
 const { replyWorkActivity } = require("../../functions/workActivityReply");
 
 const EVENTS = {
-    common: [
+    neutral: [
+        "Você passou horas quebrando pedra e terra, mas não encontrou nada de valor.",
+        "O túnel já havia sido explorado e não sobrou nenhum minério.",
+        "Você encontrou apenas cascalho e voltou de mãos vazias, sem prejuízo.",
+        "A escavação rendeu só poeira: nenhum ganho nem perda hoje."
+    ],
+    good: [
         "Sua picareta revelou {mineral} numa camada escondida da caverna.",
         "Você encontrou {mineral} durante a escavação e guardou o achado.",
         "Uma pequena veia de {mineral} apareceu entre os blocos de pedra.",
@@ -12,19 +18,12 @@ const EVENTS = {
         "A mineração rendeu {mineral}, um recurso útil para suas próximas aventuras.",
         "Você ouviu o som da picareta e logo encontrou {mineral}.",
         "Um veio de {mineral} estava escondido atrás da parede da caverna.",
-        "Você explorou mais um túnel e saiu de lá com {mineral}."
-    ],
-    rare: [
+        "Você explorou mais um túnel e saiu de lá com {mineral}.",
         "No fundo da mina, sua picareta encontrou {mineral}!",
         "Uma veia de {mineral} brilhou entre os blocos da caverna.",
-        "Você encontrou {mineral}, um achado raro para guardar no inventário.",
-        "Um brilho na parede chamou sua atenção: era {mineral}.",
-        "Sua exploração foi recompensada com {mineral} escondido na pedra.",
-        "Você abriu uma passagem e encontrou {mineral} do outro lado.",
-        "A sorte sorriu na mineração: havia {mineral} neste veio.",
-        "Entre os blocos de ardósia, você descobriu {mineral}."
+        "Sua exploração foi recompensada com {mineral} escondido na pedra."
     ],
-    good: [
+    epic: [
         "Uma descoberta lendária: {mineral}!",
         "Sua exploração revelou {mineral}. Que sorte!",
         "No coração da mina, seu grande achado foi {mineral}.",
@@ -32,7 +31,7 @@ const EVENTS = {
         "Você explorou uma área escondida e voltou com {mineral}.",
         "A aventura rendeu uma grande recompensa: {mineral}!",
         "Uma câmara secreta guardava {mineral}.",
-        "Nem todo dia se encontra {mineral}; hoje a mineração foi lendária!"
+        "Nem todo dia se encontra {mineral}; hoje a mineração foi épica!"
     ],
     bad: [
         "Um creeper explodiu perto da entrada da mina e danificou seu equipamento.",
@@ -49,16 +48,16 @@ const EVENTS = {
         "Você ouviu um rosnado no escuro e fugiu antes de descobrir o que era."
     ],
     minerals: {
-        common: ["Carvão", "Cobre", "Ferro", "Pedregulho"],
-        rare: ["Ouro", "Lápis-lazúli", "Redstone", "Esmeralda"],
-        good: ["Diamante", "Esmeralda", "Fragmento de netherita", "Baú com loot OP"]
+        good: ["Carvão", "Cobre", "Ferro", "Pedregulho", "Ouro", "Lápis-lazúli", "Redstone", "Esmeralda"],
+        epic: ["Diamante", "Esmeralda", "Fragmento de netherita", "Baú com loot OP"]
     }
 };
 
 const TYPE_LABELS = {
-    common: "Minério comum",
-    rare: "Minério raro",
-    good: "Loot lendário"
+    bad: "Ruim",
+    neutral: "Nulo",
+    good: "Bom",
+    epic: "Épico"
 };
 
 module.exports = {
@@ -116,7 +115,7 @@ async function replyResult(message, result) {
         activityLabel: "minerações",
         resultLabel: result.mined && TYPE_LABELS[result.type] ? "Resultado" : null,
         resultValue: result.mined ? TYPE_LABELS[result.type] : null,
-        extraLabel: result.mined && result.type !== "bad" ? "🔍Encontrado" : null,
+        extraLabel: result.mined && result.mineral ? "🔍Encontrado" : null,
         extraValue: result.mineral,
         xp: result.mined ? result.activityXp || 0 : null
     });

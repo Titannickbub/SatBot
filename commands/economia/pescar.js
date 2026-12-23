@@ -4,28 +4,26 @@ const economyTaskFlow = require("../../functions/economyTaskFlow");
 const { replyWorkActivity } = require("../../functions/workActivityReply");
 
 const EVENTS = {
-    normal: [
-        "Você fisgou um peixe fresco perto da margem.",
-        "A pescaria rendeu um peixe de bom tamanho.",
-        "Depois de esperar com paciência, você puxou um peixe comum."
-    ],
-    rare: [
-        "A linha quase arrebentou, mas você conseguiu tirar um peixe raro!",
-        "Você encontrou um ponto excelente e fisgou uma espécie rara!",
-        "Uma captura rara apareceu no seu anzol!"
-    ],
-    trash: [
-        "Você puxou uma lata velha. Pelo menos ajudou a limpar o rio.",
-        "O anzol trouxe apenas uma bota perdida.",
-        "Você pescou um saco plástico e nenhum peixe."
-    ],
     bad: [
         "Uma onda levou parte do seu equipamento e você teve prejuízo.",
         "Você escorregou no barranco e precisou pagar pelo conserto da vara.",
         "Um peixe briguento arrebentou sua linha e danificou o anzol.",
         "A chuva estragou sua caixa de equipamentos."
     ],
+    neutral: [
+        "Você puxou uma lata velha. Pelo menos ajudou a limpar o rio.",
+        "O anzol trouxe apenas uma bota perdida.",
+        "Você pescou um saco plástico e nenhum peixe."
+    ],
     good: [
+        "Você fisgou um peixe fresco perto da margem.",
+        "A pescaria rendeu um peixe de bom tamanho.",
+        "Depois de esperar com paciência, você puxou um bom peixe.",
+        "A linha quase arrebentou, mas você conseguiu tirar um peixe raro!",
+        "Você encontrou um ponto excelente e fisgou uma espécie rara!",
+        "Uma captura valiosa apareceu no seu anzol!"
+    ],
+    epic: [
         "Um comerciante viu sua captura e pagou um bônus especial!",
         "Você ajudou a encontrar um barco perdido e recebeu uma recompensa.",
         "Sua pescaria foi tão boa que um restaurante comprou tudo por um preço excelente!"
@@ -86,11 +84,10 @@ O bot reage com um emoji de pesca e, após 5 segundos, sorteia o resultado: peix
 
 async function replyResult(message, result) {
     const typeLabels = {
-        normal: "Peixe comum",
-        rare: "Peixe raro",
-        trash: "Lixo",
-        bad: "Imprevisto ruim",
-        good: "Evento especial"
+        bad: "Ruim",
+        neutral: "Nulo",
+        good: "Bom",
+        epic: "Épico"
     };
     return replyWorkActivity(message, {
         title: "PESCA",

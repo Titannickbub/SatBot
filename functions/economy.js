@@ -27,6 +27,16 @@ const SPECIALIZED_SEARCH_CONFIG_PATH = path.join(economyDir, "busca-especializad
 const DAILY_REWARD = 2000;
 const SATCOIN_SYMBOL = "💷";
 const MAX_WORKS_PER_DAY = 2;
+const DAILY_WORK_REWARDS = Object.freeze({
+    badMin: 5000,
+    badMax: 10000,
+    goodMin: 8000,
+    goodMax: 16000,
+    epicMultiplier: 2,
+    badChance: 0.20,
+    neutralChance: 0.15,
+    goodChance: 0.55
+});
 const MAX_CASINO_PER_DAY = 5;
 const CASINO_JACKPOT_PAYOUT_MULTIPLIER = 11;
 const MAX_TRANSFERS_PER_DAY = 3;
@@ -83,8 +93,8 @@ const LOCAL_SIGNAL_RARITIES = Object.freeze([
 ]);
 const STORE_ITEMS = [
     { key: "work", name: "resetar trabalho", aliases: ["trabalho", "work"], price: 10000, rarity: itemRarity.COMMON, date: "workDate", count: "workCount", max: MAX_WORKS_PER_DAY },
-    { key: "fishing", name: "resetar pesca", aliases: ["pesca", "pescar", "fishing"], price: 8000, rarity: itemRarity.COMMON, date: "fishingDate", count: "fishingCount", max: MAX_WORKS_PER_DAY },
-    { key: "mining", name: "resetar mineração", aliases: ["mineracao", "mineração", "minerar", "mining"], price: 9000, rarity: itemRarity.COMMON, date: "miningDate", count: "miningCount", max: MAX_WORKS_PER_DAY },
+    { key: "fishing", name: "resetar pesca", aliases: ["pesca", "pescar", "fishing"], price: 10000, rarity: itemRarity.COMMON, date: "fishingDate", count: "fishingCount", max: MAX_WORKS_PER_DAY },
+    { key: "mining", name: "resetar mineração", aliases: ["mineracao", "mineração", "minerar", "mining"], price: 10000, rarity: itemRarity.COMMON, date: "miningDate", count: "miningCount", max: MAX_WORKS_PER_DAY },
     { key: "casino", name: "resetar cassino", aliases: ["cassino", "casino"], price: 5000, rarity: itemRarity.COMMON, date: "casinoDate", count: "casinoCount", max: MAX_CASINO_PER_DAY },
     { key: "transfer", name: "resetar transferência", aliases: ["transferencia", "transferência", "transferir", "transfer"], price: 10000, rarity: itemRarity.COMMON, date: "transferDate", count: "transferCount", max: MAX_TRANSFERS_PER_DAY },
     { key: "robbery", name: "resetar roubo", aliases: ["roubo", "roubar", "robbery"], price: STORE_ROBBERY_PRICE, rarity: itemRarity.COMMON, date: "robberyDate", count: "robberyCount", max: MAX_ROBBERIES_PER_DAY },
@@ -1813,12 +1823,17 @@ function getDailyProfits(message) {
 }
 
 function getDailyTaskStatuses(message) {
-    const { account } = getAccount(message);
+    const { account, scope } = getAccount(message);
+    const store = loadScope(scope);
     const today = getLocalDate();
     const now = new Date();
     const resetAt = new Date(now);
     resetAt.setHours(24, 0, 0, 0);
     const secondsUntilReset = Math.max(0, Math.ceil((resetAt.getTime() - now.getTime()) / 1000));
+    const vip = isCommunityVipActive(message, message.userId)
+        ? store.communityVip
+        : null;
+    const vaultWithdrawLimit = vip?.vaultWithdrawalsPerDay || 1;
     const tasks = [
         { key: "resgate", name: "Resgate diário", emoji: "🎁", command: "resgatar", date: account.lastClaimDate, count: account.lastClaimDate === today ? 1 : 0, limit: 1 },
         { key: "trabalho", name: "Trabalho", emoji: "💼", command: "trabalhar", date: account.workDate, count: account.workCount, limit: MAX_WORKS_PER_DAY },
@@ -1826,8 +1841,24 @@ function getDailyTaskStatuses(message) {
         { key: "mineracao", name: "Mineração", emoji: "⛏️", command: "minerar", date: account.miningDate, count: account.miningCount, limit: MAX_WORKS_PER_DAY },
         { key: "cassino", name: "Cassino", emoji: "🎰", command: "cassino", date: account.casinoDate, count: account.casinoCount, limit: MAX_CASINO_PER_DAY },
         { key: "transferencia", name: "Transferências", emoji: "📤", command: "transferir", date: account.transferDate, count: account.transferCount, limit: MAX_TRANSFERS_PER_DAY },
-        { key: "roubo", name: "Roubos", emoji: "🥷", command: "roubar", date: account.robberyDate, count: account.robberyCount, limit: MAX_ROBBERIES_PER_DAY }
+        { key: "roubo", name: "Roubos", emoji: "🥷", command: "roubar", date: account.robberyDate, count: account.robberyCount, limit: MAX_ROBBERIES_PER_DAY },
+        { key: "depositoCofre", name: "Depósito no cofre", emoji: "🏦", command: "cofre depositar", date: account.vaultDepositDate, count: account.vaultDepositDate === today ? 1 : 0, limit: 1 },
+        { key: "saqueCofre", name: "Saque do cofre", emoji: "🏧", command: "cofre sacar", date: account.vaultWithdrawDate, count: account.vaultWithdrawCount, limit: vaultWithdrawLimit }
     ];
+    if (isRpgEnabled(message)) {
+        const remaining = Number.isSafeInteger(account.rpgBattleRewardRemaining)
+            ? Math.max(0, Math.min(RPG_BATTLE_REWARD_STOCK, account.rpgBattleRewardRemaining))
+            : RPG_BATTLE_REWARD_STOCK;
+        tasks.push({
+            key: "rpgBatalha",
+            name: "Recompensas de batalha",
+            emoji: "⚔️",
+            command: "rpg",
+            date: account.rpgBattleRewardDate,
+            count: account.rpgBattleRewardDate === today ? RPG_BATTLE_REWARD_STOCK - remaining : 0,
+            limit: RPG_BATTLE_REWARD_STOCK
+        });
+    }
 
     return tasks.map(task => {
         const used = task.date === today
@@ -1967,6 +1998,29 @@ function claimDaily(message) {
     };
 }
 
+function rollDailyWorkOutcome() {
+    const roll = Math.random();
+    if (roll < DAILY_WORK_REWARDS.badChance) {
+        return {
+            type: "bad",
+            amount: -randomInteger(DAILY_WORK_REWARDS.badMin, DAILY_WORK_REWARDS.badMax)
+        };
+    }
+    if (roll < DAILY_WORK_REWARDS.badChance + DAILY_WORK_REWARDS.neutralChance) {
+        return { type: "neutral", amount: 0 };
+    }
+    if (roll < DAILY_WORK_REWARDS.badChance + DAILY_WORK_REWARDS.neutralChance + DAILY_WORK_REWARDS.goodChance) {
+        return {
+            type: "good",
+            amount: randomInteger(DAILY_WORK_REWARDS.goodMin, DAILY_WORK_REWARDS.goodMax)
+        };
+    }
+    return {
+        type: "epic",
+        amount: randomInteger(DAILY_WORK_REWARDS.goodMin, DAILY_WORK_REWARDS.goodMax) * DAILY_WORK_REWARDS.epicMultiplier
+    };
+}
+
 function work(message, jobs, events) {
     const { account, scope } = getAccount(message);
     const today = getLocalDate();
@@ -1987,21 +2041,15 @@ function work(message, jobs, events) {
 
     const availableJobs = jobs.filter(job => job.name !== account.lastJob);
     const job = pickRandom(availableJobs.length ? availableJobs : jobs);
-    const roll = Math.random();
+    const { type: outcome, amount } = rollDailyWorkOutcome();
     let event = null;
-    let outcome = "normal";
-    let amount;
 
-    if (roll < 0.20) {
-        outcome = "bad";
+    if (outcome === "bad") {
         event = pickRandom(events.bad);
-        amount = -randomInteger(2000, 8000);
-    } else if (roll < 0.25) {
-        outcome = "bonus";
-        event = pickRandom(events.good);
-        amount = randomInteger(10000, 20000);
-    } else {
-        amount = randomInteger(2000, 8000);
+    } else if (outcome === "neutral") {
+        event = pickRandom(events.neutral);
+    } else if (outcome === "epic") {
+        event = pickRandom(events.epic);
     }
 
     account.balance += amount;
@@ -2046,28 +2094,8 @@ function fish(message, events) {
         };
     }
 
-    const roll = Math.random();
-    let type;
-    let event;
-    let amount;
-
-    if (roll < 0.50) {
-        type = Math.random() < 0.80 ? "normal" : "rare";
-        amount = type === "rare" ? randomInteger(10000, 15000) : randomInteger(2000, 6000);
-        event = pickRandom(events[type]);
-    } else if (roll < 0.70) {
-        type = "trash";
-        amount = 0;
-        event = pickRandom(events.trash);
-    } else if (roll < 0.85) {
-        type = "bad";
-        amount = -randomInteger(2000, 6000);
-        event = pickRandom(events.bad);
-    } else {
-        type = "good";
-        amount = randomInteger(16000, 22000);
-        event = pickRandom(events.good);
-    }
+    const { type, amount } = rollDailyWorkOutcome();
+    const event = pickRandom(events[type]);
 
     account.balance += amount;
     recordDailyProfit(account, "pesca", amount);
@@ -2108,31 +2136,15 @@ function mine(message, events) {
         };
     }
 
-    const roll = Math.random();
-    let type;
+    const { type, amount } = rollDailyWorkOutcome();
     let event;
-    let amount;
-    let mineral;
+    let mineral = null;
 
-    if (roll < 0.50) {
-        type = "common";
-        amount = randomInteger(2000, 7000);
-        mineral = pickRandom(events.minerals.common);
-        event = pickRandom(events.common).replace("{mineral}", mineral);
-    } else if (roll < 0.60) {
-        type = "rare";
-        amount = randomInteger(8000, 16000);
-        mineral = pickRandom(events.minerals.rare);
-        event = pickRandom(events.rare).replace("{mineral}", mineral);
-    } else if (roll < 0.70) {
-        type = "good";
-        amount = randomInteger(9000, 18000);
-        mineral = pickRandom(events.minerals.good);
-        event = pickRandom(events.good).replace("{mineral}", mineral);
+    if (type === "good" || type === "epic") {
+        mineral = pickRandom(events.minerals[type]);
+        event = pickRandom(events[type]).replace("{mineral}", mineral);
     } else {
-        type = "bad";
-        amount = -randomInteger(2000, 7000);
-        event = pickRandom(events.bad);
+        event = pickRandom(events[type]);
     }
 
     account.balance += amount;
