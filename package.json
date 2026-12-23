@@ -1,7 +1,7 @@
 {
   "name": "SatBot",
-  "version": "1.4.9",
-  "description": "busca & rpg fix",
+  "version": "1.4.10",
+  "description": "busca & rpg fix & cosmeticos",
   "main": "index.js",
   "scripts": {
     "test": "node --test",
