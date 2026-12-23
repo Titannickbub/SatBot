@@ -38,6 +38,8 @@ const RPG_BATTLE_RESET_PRICE = 30000;
 const WEB_ECONOMY_TASKS = new Set(["resgate", "trabalho", "pesca", "mineracao", "cassino", "roubo"]);
 const MIN_TRANSFER_AMOUNT = 1000;
 const MIN_VAULT_DEPOSIT = 50000;
+const MAX_VIP_VAULT_WITHDRAWALS_PER_DAY = 100;
+const POLYCHROME_MARKET_ITEM_ID = 11;
 const VAULT_TAX_INTERVAL_MS = 60 * 60 * 1000;
 const VAULT_MODES = Object.freeze(["secure", "tax", "robbery"]);
 const MIN_ROBBABLE_BALANCE = 2000;
@@ -146,6 +148,7 @@ function createCommunityVip() {
         vaultTaxDiscountType: "percent",
         vaultTaxDiscountBasisPoints: 0,
         vaultTaxDiscountAmount: 0,
+        vaultWithdrawalsPerDay: 1,
         purchaseDiscountBasisPoints: 0,
         purchaseDiscountStores: [],
         dailyBonusSatcoins: 0,
@@ -248,6 +251,10 @@ function normalizeCommunityVip(value) {
             ? value.vaultTaxDiscountBasisPoints : 0,
         vaultTaxDiscountAmount: Number.isSafeInteger(value.vaultTaxDiscountAmount) &&
             value.vaultTaxDiscountAmount >= 0 ? value.vaultTaxDiscountAmount : 0,
+        vaultWithdrawalsPerDay: Number.isSafeInteger(value.vaultWithdrawalsPerDay) &&
+            value.vaultWithdrawalsPerDay >= 1 &&
+            value.vaultWithdrawalsPerDay <= MAX_VIP_VAULT_WITHDRAWALS_PER_DAY
+            ? value.vaultWithdrawalsPerDay : 1,
         purchaseDiscountBasisPoints: Number.isSafeInteger(value.purchaseDiscountBasisPoints) &&
             value.purchaseDiscountBasisPoints >= 0 && value.purchaseDiscountBasisPoints <= 9000
             ? value.purchaseDiscountBasisPoints : 0,
@@ -725,6 +732,7 @@ function getAccount(message) {
             robbedByUserIds: [],
             vaultDepositDate: null,
             vaultWithdrawDate: null,
+            vaultWithdrawCount: 0,
             vaultLastOperationAt: null,
             shieldCharges: 0,
             dailyProfitDate: null,
@@ -838,6 +846,14 @@ function getAccount(message) {
             saveScope(scope, store);
         }
     }
+    if (!Object.prototype.hasOwnProperty.call(store.accounts[accountKey], "vaultWithdrawCount")) {
+        store.accounts[accountKey].vaultWithdrawCount =
+            store.accounts[accountKey].vaultWithdrawDate === getLocalDate() ? 1 : 0;
+        saveScope(scope, store);
+    } else if (!Number.isSafeInteger(store.accounts[accountKey].vaultWithdrawCount) ||
+        store.accounts[accountKey].vaultWithdrawCount < 0) {
+        throw new Error("A contagem diária de saques do cofre desta conta está inválida.");
+    }
 
     ensureDailyProfitData(store.accounts[accountKey]);
 
@@ -880,7 +896,17 @@ function moveToVault(message, amount, operation) {
         result.reason = "invalid_amount";
         return result;
     }
-    if (account[dateField] === today) {
+    const vip = operation === "withdraw" && isCommunityVipActive(message, message.userId)
+        ? store.communityVip
+        : null;
+    const dailyLimit = operation === "withdraw"
+        ? vip?.vaultWithdrawalsPerDay || 1
+        : 1;
+    const withdrawalsToday = account.vaultWithdrawDate === today
+        ? account.vaultWithdrawCount
+        : 0;
+    if ((operation === "deposit" && account[dateField] === today) ||
+        (operation === "withdraw" && withdrawalsToday >= dailyLimit)) {
         result.reason = "daily_limit";
         return result;
     }
@@ -926,7 +952,12 @@ function moveToVault(message, amount, operation) {
         result.shortfall = amount - withdrawn;
     }
 
-    account[dateField] = today;
+    if (operation === "withdraw") {
+        account.vaultWithdrawDate = today;
+        account.vaultWithdrawCount = withdrawalsToday + 1;
+    } else {
+        account[dateField] = today;
+    }
     account.vaultLastOperationAt = now;
     if (tax.amount > 0) recordDailyProfit(account, "impostoCofre", -tax.amount);
     saveScope(scope, loadScope(scope));
@@ -1616,6 +1647,49 @@ function adjustMonochromes(message, target, quantity, operation) {
         `🎟️ Ação: ${operation === "set" ? "monocromos definidos" : operation === "add" ? "monocromos adicionados" : "monocromos removidos"}\n` +
         `📊 Monocromos: ${previousMonochromes} → ${monochromes}`);
     return { previousMonochromes, monochromes, account, scope };
+}
+
+function adjustPolychromes(message, target, quantity, operation) {
+    const scope = getScope(message);
+    if (!scope) {
+        throw new Error("A economia não está disponível em conversas privadas.");
+    }
+    if (!target || !target.userId) return null;
+    if (!Number.isSafeInteger(quantity) || quantity < 0 ||
+        !["set", "add", "remove"].includes(operation)) {
+        throw new Error("Quantidade ou operação de policromos inválida.");
+    }
+
+    const store = loadScope(scope);
+    const account = store.accounts[String(target.userId)];
+    if (!account || typeof account !== "object") return null;
+    const previousPolychromes = Object.prototype.hasOwnProperty.call(account, "polychromes")
+        ? account.polychromes
+        : 0;
+    if (!Number.isSafeInteger(previousPolychromes) || previousPolychromes < 0) {
+        throw new Error("O saldo de policromos desta conta está inválido.");
+    }
+    if (operation === "remove" && quantity > previousPolychromes) {
+        return { insufficient: true, previousPolychromes };
+    }
+
+    const polychromes = operation === "set"
+        ? quantity
+        : operation === "add"
+            ? previousPolychromes + quantity
+            : previousPolychromes - quantity;
+    if (!Number.isSafeInteger(polychromes) || polychromes < 0) {
+        return { limitExceeded: true, previousPolychromes };
+    }
+
+    account.polychromes = polychromes;
+    saveScope(scope, store);
+    recordAuditLog(message, "balance",
+        `🎟️ Responsável: ${auditLogs.describeActor(message)}\n` +
+        `👥 Membro: ${auditLogs.formatMember(message, target.userId, target.displayName || target.username || account.displayName || account.username)}\n` +
+        `🎟️ Ação: ${operation === "set" ? "policromos definidos" : operation === "add" ? "policromos adicionados" : "policromos removidos"}\n` +
+        `📊 Policromos: ${previousPolychromes} → ${polychromes}`);
+    return { previousPolychromes, polychromes, account, scope };
 }
 
 function createDailyProfits() {
@@ -2612,6 +2686,7 @@ function updateCommunityVipSettings(message, updates) {
     for (const key of [
         "vaultTaxDiscountBasisPoints",
         "vaultTaxDiscountAmount",
+        "vaultWithdrawalsPerDay",
         "purchaseDiscountBasisPoints",
         "dailyBonusSatcoins",
         "dailyBonusMonochromes"
@@ -2619,9 +2694,11 @@ function updateCommunityVipSettings(message, updates) {
         if (updates[key] === undefined) continue;
         const value = updates[key];
         const maximum = key === "vaultTaxDiscountBasisPoints" ? 10000
-            : key === "purchaseDiscountBasisPoints" ? 9000
-                : Number.MAX_SAFE_INTEGER;
-        if (!Number.isSafeInteger(value) || value < 0 || value > maximum) return null;
+            : key === "vaultWithdrawalsPerDay" ? MAX_VIP_VAULT_WITHDRAWALS_PER_DAY
+                : key === "purchaseDiscountBasisPoints" ? 9000
+                    : Number.MAX_SAFE_INTEGER;
+        const minimum = key === "vaultWithdrawalsPerDay" ? 1 : 0;
+        if (!Number.isSafeInteger(value) || value < minimum || value > maximum) return null;
         next[key] = value;
     }
     if (updates.purchaseDiscountStores !== undefined) {
@@ -2858,18 +2935,11 @@ function buyPolychromes(message, quantity) {
     if (!Number.isSafeInteger(account.polychromes + quantity)) {
         return { purchased: false, reason: "invalid_quantity", scope };
     }
-    const regularPrice = market.unitPrice * quantity;
-    if (!Number.isSafeInteger(regularPrice)) {
+    const pricing = getPolychromePurchasePrice(message, quantity);
+    if (!pricing) {
         return { purchased: false, reason: "invalid_quantity", scope };
     }
-    const volumeTier = market.quantityDiscounts
-        .filter(tier => quantity >= tier.quantity)
-        .reduce((highest, tier) => Math.max(highest, tier.percent * 100), 0);
-    const vipPrice = getCommunityVipPurchasePrice(message, "community_market", regularPrice);
-    const discountBasisPoints = Math.max(volumeTier, vipPrice.discountBasisPoints);
-    const price = discountBasisPoints
-        ? Math.max(regularPrice > 0 ? 1 : 0, Math.round(regularPrice * (10000 - discountBasisPoints) / 10000))
-        : regularPrice;
+    const { regularPrice, price, discountBasisPoints } = pricing;
     if (account.balance < price) {
         return {
             purchased: false,
@@ -2890,12 +2960,31 @@ function buyPolychromes(message, quantity) {
         quantity,
         regularPrice,
         price,
-        discountBasisPoints: regularPrice > 0
-            ? Math.round((regularPrice - price) * 10000 / regularPrice)
-            : 0,
+        discountBasisPoints,
         balance: account.balance,
         polychromes: account.polychromes,
         scope
+    };
+}
+
+function getPolychromePurchasePrice(message, quantity) {
+    const scope = getScope(message);
+    if (!scope || !Number.isSafeInteger(quantity) || quantity < 1 || quantity > 10000) return null;
+    const market = loadScope(scope).communityStore.polychromeMarket;
+    if (!Number.isSafeInteger(market.unitPrice) || market.unitPrice <= 0) return null;
+    const regularPrice = market.unitPrice * quantity;
+    if (!Number.isSafeInteger(regularPrice)) return null;
+    const volumeDiscountPercent = market.quantityDiscounts
+        .filter(tier => quantity >= tier.quantity)
+        .reduce((highest, tier) => Math.max(highest, tier.percent), 0);
+    return {
+        ...getDiscountedPurchasePrice(
+            message,
+            "resets",
+            regularPrice,
+            volumeDiscountPercent
+        ),
+        quantity
     };
 }
 
@@ -4395,6 +4484,8 @@ module.exports = {
     MAX_CASINO_PER_DAY,
     MAX_WORKS_PER_DAY,
     MAX_TRANSFERS_PER_DAY,
+    MAX_VIP_VAULT_WITHDRAWALS_PER_DAY,
+    POLYCHROME_MARKET_ITEM_ID,
     RPG_BATTLE_REWARD_STOCK,
     RPG_BATTLE_REWARD_MIN,
     RPG_BATTLE_REWARD_MAX,
@@ -4454,6 +4545,7 @@ module.exports = {
     updateVaultConfig,
     adjustBalance,
     adjustMonochromes,
+    adjustPolychromes,
     claimRpgBattleReward,
     getDailyProfits,
     getDailyTaskStatuses,
@@ -4501,6 +4593,7 @@ module.exports = {
     getCommunityStore,
     getCommunityMarket,
     getPolychromeMarket,
+    getPolychromePurchasePrice,
     updatePolychromeConfig,
     buyPolychromes,
     convertMonochromesToPolychromes,

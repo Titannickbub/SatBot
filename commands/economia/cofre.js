@@ -58,7 +58,9 @@ module.exports = {
                     : `O valor mínimo por movimentação é ${economy.formatMoney(result.minimumMovement)}.`,
                 insufficient_balance: "Sua carteira não tem saldo suficiente para esse depósito.",
                 insufficient_vault: "O cofre não tem saldo suficiente para esse saque.",
-                daily_limit: `Você já fez ${action === "deposit" ? "um depósito" : "um saque"} hoje. Tente novamente amanhã.`
+                daily_limit: action === "deposit"
+                    ? "Você já fez um depósito hoje. Tente novamente amanhã."
+                    : "Você atingiu o limite diário de saques do cofre. Tente novamente amanhã."
             };
             return message.reply({
                 text: `❌ ${errors[result.reason] || "Não foi possível movimentar o saldo do cofre."}`
@@ -114,7 +116,7 @@ function formatHelp(prefix, config) {
         ...(config.mode === "robbery"
             ? [`Chance de o roubo atingir o cofre: ${config.robberyVaultChance}%.`]
             : []),
-        `Um depósito e um saque por dia; mínimo por movimentação: ${economy.formatMoney(config.minimumMovement)}.`,
+        `Um depósito e um saque por dia para não VIPs; VIPs podem ter um limite maior configurado pela administração. Mínimo por movimentação: ${economy.formatMoney(config.minimumMovement)}.`,
         `Use ${prefix}cofre help para rever estas instruções.`
     ].join("\n");
 }

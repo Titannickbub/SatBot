@@ -466,6 +466,7 @@ ${content}
   let catalogVisibleCount = 10;
   let catalogMatches = [];
   let catalogObserver = null;
+  let teamSelectionOrder = [];
   let pollTimer = null;
   let lastRoomPoll = 0;
   let lastTurnDialogKey = null;
@@ -742,8 +743,10 @@ ${content}
     ].map(([label, key]) => \`<span>\${label} <b>\${Number(details.stats[key]) || 0}\${Number(details.stats[key]) !== Number(character[key]) ? \` (base \${Number(character[key]) || 0})\` : ""}</b></span>\`).join("");
     const learned = moveListMarkup(details.learnedMoves, "Nenhum golpe aprendido.", false);
     const upcoming = moveListMarkup(details.upcomingMoves, "Sem outros golpes definidos.", true, details.level);
-    const weaknesses = (character.fraquezas || []).join(", ") || "Nenhuma";
-    const affinities = (character.afinidades || []).join(", ") || "Nenhuma";
+    const attributeName = id =>
+      catalog?.fraquezas?.find(entry => Number(entry.id) === Number(id))?.nome || "ID " + id;
+    const weaknesses = (character.fraquezas || []).map(attributeName).join(", ") || "Nenhuma";
+    const affinities = (character.afinidades || []).map(attributeName).join(", ") || "Nenhuma";
     front.innerHTML = \`<div class="rpg-flip-rarity"><span>\${escapeHtml(rarity)}</span><span>✦ ✦ ✦</span></div><div class="rpg-flip-art"><img src="\${image}" alt="Arte de \${escapeHtml(character.nome)}" onerror="this.remove()"></div><div class="rpg-flip-copy"><small>\${escapeHtml(character.base || "Sem base")} · ID \${Number(character.id)}\${details.save ? \` · NÍVEL \${details.level}\` : ""}</small><strong>\${escapeHtml(character.nome)}</strong></div><span class="rpg-flip-index">RPG · ARQUIVO DE PERSONAGENS</span>\`;
     back.innerHTML = \`<h3>FICHA DO PERSONAGEM · Nv. \${details.level}</h3><strong>\${escapeHtml(character.nome)}</strong><small>\${escapeHtml(character.base || "Sem base")} · ID \${Number(character.id)}</small><div class="rpg-flip-stats">\${statDetails}</div><div class="rpg-flip-properties"><div><strong>FRAQUEZAS</strong><span>\${escapeHtml(weaknesses)}</span></div><div><strong>AFINIDADES</strong><span>\${escapeHtml(affinities)}</span></div></div><strong class="detail-move-group-title">GOLPES APRENDIDOS</strong><ul class="rpg-flip-moves">\${learned}</ul><strong class="detail-move-group-title">PRÓXIMOS GOLPES</strong><ul class="rpg-flip-moves">\${upcoming}</ul><span class="rpg-flip-hint">CLIQUE NA CARTA PARA VOLTAR</span>\`;
     card.className = \`rpg-flip-card\${rarityClass ? \` \${rarityClass}\` : ""}\`;
@@ -922,9 +925,10 @@ ${content}
       return;
     }
     const owned = state.ownedCharacters || [];
-    const selected = new Set((profile.teamCharacterIds || []).map(Number));
+    teamSelectionOrder = (profile.teamCharacterIds || []).map(Number);
+    const selected = new Set(teamSelectionOrder);
     const ascensionPoints = Number(profile.ascensao) || 0;
-    panel.innerHTML = \`<div class="team-build-banner"><div><span id="teamSelectionCount" class="eyebrow">FORMAÇÃO · \${selected.size}/3</span><h2>Organize sua equipe</h2><p>Marque até três personagens. Salve para aplicar; use a caixa no card para selecionar.</p></div><div class="team-build-actions"><div class="ascension-balance" aria-label="\${ascensionPoints} pontos de Ascensão disponíveis"><strong>✦ \${ascensionPoints}</strong><small>Pontos de Ascensão</small></div><button id="clearTeam" class="button danger" type="button"\${selected.size ? "" : " disabled"}>Apagar equipe</button><button id="saveTeam" class="button primary" type="button">Salvar equipe</button></div></div><div class="catalog-grid owned-list">\${owned.map(item => characterCard(item.character, { selectable: true, selected: selected.has(Number(item.id)) })).join("")}</div>\${owned.length ? "" : '<div class="empty-state">Você ainda não possui personagens.</div>'}\`;
+    panel.innerHTML = \`<div class="team-build-banner"><div><span id="teamSelectionCount" class="eyebrow">FORMAÇÃO · \${selected.size}/3</span><h2>Organize sua equipe</h2><p>Marque até três personagens; a ordem em que forem selecionados define a ordem de batalha.</p></div><div class="team-build-actions"><div class="ascension-balance" aria-label="\${ascensionPoints} pontos de Ascensão disponíveis"><strong>✦ \${ascensionPoints}</strong><small>Pontos de Ascensão</small></div><button id="clearTeam" class="button danger" type="button"\${selected.size ? "" : " disabled"}>Apagar equipe</button><button id="saveTeam" class="button primary" type="button">Salvar equipe</button></div></div><div class="catalog-grid owned-list">\${owned.map(item => characterCard(item.character, { selectable: true, selected: selected.has(Number(item.id)) })).join("")}</div>\${owned.length ? "" : '<div class="empty-state">Você ainda não possui personagens.</div>'}\`;
     panel.querySelectorAll(".team-choice").forEach(input => input.addEventListener("change", () => {
       const checked = [...panel.querySelectorAll(".team-choice:checked")];
       if (checked.length > 3) {
@@ -933,6 +937,9 @@ ${content}
         openTeamReplacementDialog(Number(input.value), checked.filter(selectedInput => selectedInput !== input));
         return;
       }
+      const characterId = Number(input.value);
+      teamSelectionOrder = teamSelectionOrder.filter(id => id !== characterId);
+      if (input.checked) teamSelectionOrder.push(characterId);
       input.closest(".team-catalog-entry")?.classList.toggle("selected", input.checked);
       updateTeamSelectionCount(panel);
     }));
@@ -950,7 +957,13 @@ ${content}
       }
     });
     panel.querySelector("#saveTeam")?.addEventListener("click", async event => {
-      const ids = [...panel.querySelectorAll(".team-choice:checked")].map(input => Number(input.value));
+      const selectedIds = new Set(
+        [...panel.querySelectorAll(".team-choice:checked")].map(input => Number(input.value))
+      );
+      const ids = teamSelectionOrder.filter(id => selectedIds.has(id));
+      for (const id of selectedIds) {
+        if (!ids.includes(id)) ids.push(id);
+      }
       if (ids.length < 1 || ids.length > 3) {
         setNotice("Escolha de um a três personagens para sua equipe.", true);
         return;
@@ -1110,7 +1123,7 @@ ${content}
     let controls = \`<div class="turn-banner">Vez de \${escapeHtml(turn?.actorPlayerName || turn?.actorName || "outro jogador")} · \${escapeHtml(turn?.actorName || "aguarde sua vez")}.</div>\`;
     if (yourTurn && turn) {
       if (!turn.availableMoves.length) {
-        controls = \`<div class="turn-banner">Nenhum personagem da sua equipe consegue agir com os recursos atuais. Você pode aguardar ou desistir da partida.</div>\`;
+        controls = \`<div class="turn-banner">Nenhum personagem da sua equipe consegue agir com os recursos atuais.</div>\`;
       } else {
         const moves = turn.availableMoves.map(move => {
           const healing = move.tipoAcao === "cura";
@@ -1141,7 +1154,7 @@ ${content}
       }
     }
     const battleEventsToShow = battle.events?.length ? battle.events : battleEvents;
-    panel.innerHTML = \`<div class="battle-head"><div><span class="eyebrow">ARENA WEB · RODADA \${Number(battle.round)}</span><h2>Batalha em andamento</h2></div><div class="battle-head-actions"><span class="battle-meta">\${escapeHtml(battle.turnDeadlineAt ? \`Turno até \${new Date(battle.turnDeadlineAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}\` : "Ação em andamento")}</span><button id="surrenderButton" class="button danger" type="button">Desistir da batalha</button></div></div><div class="battle-stage">\${teams}</div>\${controls}\${battleLogMarkup(battleEventsToShow)}\`;
+    panel.innerHTML = \`<div class="battle-head"><div><span class="eyebrow">ARENA WEB · RODADA \${Number(battle.round)}</span><h2>Batalha em andamento</h2></div><div class="battle-head-actions"><span class="battle-meta">\${escapeHtml(battle.turnDeadlineAt ? \`Turno até \${new Date(battle.turnDeadlineAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}\` : "Ação em andamento")}</span><button id="passTurnButton" class="button secondary" type="button"\${yourTurn ? "" : " disabled"}>Passar a vez</button><button id="surrenderButton" class="button danger" type="button">Desistir da batalha</button></div></div><div class="battle-stage">\${teams}</div>\${controls}\${battleLogMarkup(battleEventsToShow)}\`;
     const attackButton = panel.querySelector("#attackButton");
     panel.querySelectorAll("[data-target]").forEach(button => button.addEventListener("click", event => {
       selectedTargetIndex = Number(event.currentTarget.dataset.target);
@@ -1168,6 +1181,25 @@ ${content}
         activeBattle = result.battle || null;
         if (result.expired || result.completed) setNotice(result.expired ? "O tempo do turno acabou." : "A batalha terminou.");
         else setNotice("");
+        await loadState();
+        if (result.battle?.status === "completed") {
+          activeBattle = result.battle;
+          renderBattle();
+        }
+      } catch (error) { showError(error); button.disabled = false; }
+    });
+    panel.querySelector("#passTurnButton")?.addEventListener("click", async event => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      try {
+        const result = await request("battle.pass", { battleId: battle.id });
+        battleEvents = result.events || [];
+        activeBattle = result.battle || null;
+        if (result.expired || result.completed) {
+          setNotice(result.expired ? "O tempo do turno acabou." : "A batalha terminou.");
+        } else {
+          setNotice("Vez passada.");
+        }
         await loadState();
         if (result.battle?.status === "completed") {
           activeBattle = result.battle;
@@ -1319,10 +1351,14 @@ ${content}
         teamReplacementDialog.close();
         return;
       }
+      const replacedId = Number(replacementInput.value);
+      const addedId = Number(additionInput.value);
       replacementInput.checked = false;
       replacementInput.closest(".team-catalog-entry")?.classList.remove("selected");
       additionInput.checked = true;
       additionInput.closest(".team-catalog-entry")?.classList.add("selected");
+      teamSelectionOrder = teamSelectionOrder.filter(id => id !== replacedId && id !== addedId);
+      teamSelectionOrder.push(addedId);
       const replacedName = state?.ownedCharacters?.find(item =>
         Number(item.id) === Number(replacementInput.value)
       )?.character.nome;

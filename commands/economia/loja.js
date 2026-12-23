@@ -29,7 +29,7 @@ module.exports = {
     name: "loja",
     aliases: ["shop", "store"],
     category: "economia/loja",
-    description: `🛒 Exibe o catálogo de itens, resets e Monocromos disponíveis para compra com SatCoins na economia local.
+    description: `🛒 Exibe o catálogo de itens, resets, Monocromos e Policromos disponíveis para compra com SatCoins na economia local.
 
 📝 1. Consulte os itens disponíveis e seus preços:
 {prefix}loja
@@ -44,26 +44,40 @@ O bot lista resets de atividades e batalhas RPG, além de itens de proteção co
             return message.reply({ text: "❌ A loja só funciona em grupos ou servidores." });
         }
 
-        const items = economy.getStoreItems();
-        const itemLines = items.flatMap((item, index) => [
-            `${ITEM_EMOJIS[item.key] || "🔹"} ${item.position}. ${item.name}`,
-            `Preço: ${formatStorePrice(item, message, "markdown")}`,
-            `Raridade: ${RARITY_LABELS[item.rarity] || "Item"}`,
-            ...(index < items.length - 1 ? [""] : [])
-        ]);
-        const telegramItemLines = items.flatMap((item, index) => [
-            `${ITEM_EMOJIS[item.key] || "🔹"} ${item.position}. ${escapeHtml(item.name)}`,
-            `Preço: ${formatStorePrice(item, message, "telegram")}`,
-            `Raridade: ${escapeHtml(RARITY_LABELS[item.rarity] || "Item")}`,
-            ...(index < items.length - 1 ? [""] : [])
-        ]);
         const prefix = message.prefix || "!";
+        const items = economy.getStoreItems();
+        const polychromeListing = createPolychromeListing(
+            economy.getPolychromeMarket(message),
+            message,
+            prefix
+        );
+        const itemLines = [
+            ...items.flatMap((item, index) => [
+                `${ITEM_EMOJIS[item.key] || "🔹"} ${item.position}. ${item.name}`,
+                `Preço: ${formatStorePrice(item, message, "markdown")}`,
+                `Raridade: ${RARITY_LABELS[item.rarity] || "Item"}`,
+                ...(index < items.length - 1 ? [""] : [])
+            ]),
+            ...(polychromeListing.length ? ["", ...polychromeListing] : [])
+        ];
+        const telegramItemLines = [
+            ...items.flatMap((item, index) => [
+                `${ITEM_EMOJIS[item.key] || "🔹"} ${item.position}. ${escapeHtml(item.name)}`,
+                `Preço: ${formatStorePrice(item, message, "telegram")}`,
+                `Raridade: ${escapeHtml(RARITY_LABELS[item.rarity] || "Item")}`,
+                ...(index < items.length - 1 ? [""] : [])
+            ]),
+            ...(polychromeListing.length ? ["", ...polychromeListing.map(escapeHtml)] : [])
+        ];
         const purchaseInstructions = [
             "⏳ Resets só podem ser comprados quando o limite correspondente acabar.",
             "⚔️ O reset de batalha libera mais 5 recompensas e pode ser comprado novamente após esgotá-las. Bônus não acumulam para o dia seguinte.",
             "🔄 O reset todos exige que trabalho, pesca, mineração e roubo estejam no limite.",
             "🛡️ O escudo exige saldo mínimo de 500,00💷 e só pode ser comprado sem outro escudo ativo.",
             `🎟️ Compre Monocromos em qualquer quantidade: ${prefix}comprar monocromos <quantidade>. Comprando 10 ou mais, ganhe 10% de desconto.`,
+            ...(polychromeListing.length
+                ? [`🌈 Policromos: ${prefix}comprar ${economy.POLYCHROME_MARKET_ITEM_ID} <quantidade>.`]
+                : []),
             `🎨 Cosméticos de perfil: consulte fundos, outlines, círculos e efeitos com ${prefix}cosmeticos.`
         ];
 
@@ -179,6 +193,30 @@ function createTelegramStoreKeyboard(items, message) {
 function getStorePrice(item, message) {
     const storeType = item.date || ["all", "rpg_battle"].includes(item.key) ? "resets" : "bot_store";
     return economy.getCommunityVipPurchasePrice(message, storeType, item.price);
+}
+
+function createPolychromeListing(state, message, prefix) {
+    if (!state || state.unitPrice <= 0) return [];
+    const formatPrice = quantity => {
+        const quote = economy.getPolychromePurchasePrice(message, quantity);
+        if (!quote) return "indisponível";
+        const discount = quote.discountBasisPoints
+            ? ` (-${(quote.discountBasisPoints / 100).toLocaleString("pt-BR")}%; normal ${economy.formatMoney(quote.regularPrice)})`
+            : "";
+        return `${economy.formatMoney(quote.price)}${discount}`;
+    };
+    const lines = [
+        `🌈 ID ${economy.POLYCHROME_MARKET_ITEM_ID}. Policromos`,
+        `Preço (1): ${formatPrice(1)}`,
+        ...state.quantityDiscounts.map(tier =>
+            `Preço (${tier.quantity}+): ${formatPrice(tier.quantity)}`
+        ),
+        `Compre: ${prefix}comprar ${economy.POLYCHROME_MARKET_ITEM_ID} <quantidade>.`
+    ];
+    if (state.converterEnabled) {
+        lines.push(`Converta Monocromos: ${prefix}trocar_monocromo <quantidade> (taxa 1:1).`);
+    }
+    return lines;
 }
 
 function plainStorePrice(item, message) {

@@ -199,6 +199,7 @@ function replyHelp(message, prefix) {
     const lines = [
         "📝 Escolha uma modalidade:",
         `🎟️ Monocromos: ${state.monochromes}`,
+        `🎟️ Policromos: ${state.polychromes}`,
         `• Especializada: ${formatSignalSearchPrice(state.monochromes > 0 ? 0 : specialized.price)} por busca`,
         `  x10: ${formatSignalSearchPrice(specialized.price * (10 - Math.min(state.monochromes, 10)))}`,
         `  Sorteia SatCoins, resets, cosméticos ${rpgAvailability}`,
@@ -273,6 +274,7 @@ function getPrizeCatalogSection(level, state, local) {
             "🛡️ ESPECIALIZADA",
             `💸 Próxima busca: ${formatSignalSearchPrice(state.monochromes > 0 ? 0 : state.levels.especializada.price)}`,
             `🎟️ Monocromos: ${state.monochromes}`,
+            `🎟️ Policromos: ${state.polychromes}`,
             "",
             "🎲 Chances por busca:",
             `• 55% — 💰 SatCoins: ${economy.formatMoney(economy.SIGNAL_SEARCH_LEVELS.especializada.cashMin)} a ${economy.formatMoney(economy.SIGNAL_SEARCH_LEVELS.especializada.cashMax)}`,
@@ -506,7 +508,7 @@ async function replyHighlights(message) {
         );
         const prefix = message.prefix || "!";
         const levels = getSignalChoiceLevels(message);
-        const monochromes = economy.getSignalSearchState(message).monochromes;
+        const searchState = economy.getSignalSearchState(message);
         const controls = !levels.length
             ? {}
             : message.platform === "discord"
@@ -516,7 +518,14 @@ async function replyHighlights(message) {
                     : {};
         return await message.replyImg({
             image,
-            caption: highlightsCaption(message.platform, prefix, localSearch.price, levels, monochromes),
+            caption: highlightsCaption(
+                message.platform,
+                prefix,
+                localSearch.price,
+                levels,
+                searchState.monochromes,
+                searchState.polychromes
+            ),
             parse_mode: message.platform === "telegram" ? "HTML" : undefined,
             fileName: "busca-sinais-destaques.png",
             ...controls
@@ -571,9 +580,10 @@ function resolveLocalHighlight(local) {
     };
 }
 
-function highlightsCaption(platform, prefix, localPrice, levels, monochromes) {
+function highlightsCaption(platform, prefix, localPrice, levels, monochromes, polychromes) {
     const highlights = "Veja um destaque da Busca Especializada e um da Busca Local.";
     const monochromeCount = Number(monochromes) || 0;
+    const polychromeCount = Number(polychromes) || 0;
     const examples = levels.flatMap(level => {
         return [1, 10].map(quantity => [
             `${prefix}buscasinais ${level}${quantity === 10 ? " x10" : ""}`,
@@ -603,6 +613,7 @@ function highlightsCaption(platform, prefix, localPrice, levels, monochromes) {
             "<b>✦ Busca de Sinais</b>",
             highlights + " A Especializada também sorteia personagens; a Local tem prêmios definidos pelos administradores.",
             `🎟️ Monocromos: ${monochromeCount}`,
+            `🎟️ Policromos: ${polychromeCount}`,
             "",
             ...infoCommands,
             "",
@@ -615,6 +626,7 @@ function highlightsCaption(platform, prefix, localPrice, levels, monochromes) {
             "## ✦ Busca de Sinais",
             highlights + " A Especializada também sorteia personagens; a Local tem prêmios definidos pelos administradores.",
             `🎟️ Monocromos: ${monochromeCount}`,
+            `🎟️ Policromos: ${polychromeCount}`,
             "",
             ...infoCommands,
             "",
@@ -626,6 +638,7 @@ function highlightsCaption(platform, prefix, localPrice, levels, monochromes) {
         "*✦ Busca de Sinais*",
         highlights + " A Especializada também sorteia personagens; a Local tem prêmios definidos pelos administradores.",
         `🎟️ Monocromos: ${monochromeCount}`,
+        `🎟️ Policromos: ${polychromeCount}`,
         "",
         ...infoCommands,
         "",
@@ -641,6 +654,7 @@ function createSignalChoicesPayload(message, status = null) {
     const description = [
         status,
         `🎟️ Monocromos: ${monochromes}`,
+        `🎟️ Policromos: ${state.polychromes}`,
         "",
         levels.length
             ? "Escolha a modalidade e a quantidade. Antes de cobrar, o bot mostrará quem está comprando e o custo total."

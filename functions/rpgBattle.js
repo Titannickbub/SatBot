@@ -307,6 +307,11 @@ function createRoundOrder(battle, firstSide, firstActor = null) {
     return order;
 }
 
+function getOpeningTurn(players) {
+    const side = players[0].team[0].agility >= players[1].team[0].agility ? 0 : 1;
+    return { side, characterIndex: 0 };
+}
+
 function getCurrentActor(battle) {
     const turn = battle.roundOrder[battle.roundOrderIndex];
     if (!turn) return null;
@@ -1037,13 +1042,7 @@ function createBattleStore({
                 team: opponentTeamState.team
             }
         ];
-        let fastest = { side: 0, characterIndex: 0, agility: -1 };
-        for (let side = 0; side < players.length; side += 1) {
-            for (let characterIndex = 0; characterIndex < players[side].team.length; characterIndex += 1) {
-                const agility = players[side].team[characterIndex].agility;
-                if (agility > fastest.agility) fastest = { side, characterIndex, agility };
-            }
-        }
+        const openingTurn = getOpeningTurn(players);
         const id = crypto.randomUUID().replace(/-/g, "").slice(0, 10);
         const battle = {
             id,
@@ -1058,7 +1057,7 @@ function createBattleStore({
             status: "active",
             players,
             round: 1,
-            roundStartSide: fastest.side,
+            roundStartSide: openingTurn.side,
             nextCharacterIndexes: [-1, -1],
             roundOrder: [],
             roundOrderIndex: 0,
@@ -1068,8 +1067,8 @@ function createBattleStore({
         };
         battle.roundOrder = createRoundOrder(
             battle,
-            fastest.side,
-            { side: fastest.side, characterIndex: fastest.characterIndex }
+            openingTurn.side,
+            openingTurn
         );
         await persistTeamMoveLearning(profiles, challenge.challenger.centralId, challengerTeamState);
         await persistTeamMoveLearning(profiles, centralId, opponentTeamState);
@@ -1481,6 +1480,27 @@ function createBattleStore({
         return { battle: clone(battle), ...result };
     }
 
+    async function passTurn({ battleId, centralId }) {
+        ensureInitialized();
+        const battle = findBattle(battleId);
+        if (!battle || battle.status !== "active" || !recordMatchesMode(battle, "web")) {
+            throw new Error("Batalha web não encontrada ou já encerrada.");
+        }
+        if (Date.parse(battle.turnDeadlineAt) <= now()) {
+            await expireBattle(battle.id);
+            return { expired: true, battle: clone(battle), events: [] };
+        }
+        const state = getTurnState(battle);
+        if (state.actor.player.centralId !== centralId) {
+            throw new Error("Ainda não é o turno da sua equipe.");
+        }
+        const events = [`${state.actor.player.name} passou a vez.`];
+        const result = await advanceAfterAction(battle, events);
+        appendBattleEvents(battle, events);
+        save();
+        return { battle: clone(battle), ...result };
+    }
+
     async function surrender({ battleId, centralId }) {
         ensureInitialized();
         const battle = findBattle(battleId);
@@ -1585,6 +1605,7 @@ function createBattleStore({
         getRecentCompletedWebBattleForPlayer,
         getTurnState,
         attack,
+        passTurn,
         surrender,
         expireBattle,
         recoverRewards,
@@ -1602,6 +1623,7 @@ function createBattleStore({
             applyEffect,
             activateFury,
             createRoundOrder,
+            getOpeningTurn,
             tickEffects,
             findBattle
         }

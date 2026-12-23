@@ -60,6 +60,7 @@ function renderBenefitSettings(vip, prefix) {
     return [
         "👑 BENEFÍCIOS DO VIP LOCAL",
         `Imposto do cofre: ${taxDiscount}`,
+        `Saques do cofre por dia: ${vip.vaultWithdrawalsPerDay} para VIPs`,
         `Desconto nas compras: ${(vip.purchaseDiscountBasisPoints / 100).toLocaleString("pt-BR")}% · ${selectedStores.length ? selectedStores.join(", ") : "nenhuma loja"}`,
         `Bônus diário extra: ${economy.formatMoney(vip.dailyBonusSatcoins)} e ${vip.dailyBonusMonochromes} Monocromo(s)`,
         "",

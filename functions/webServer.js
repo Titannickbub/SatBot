@@ -2938,6 +2938,7 @@ async function getLocalAccountData(central, platform, groupId, { allowOffline = 
       active: economy.isCommunityVipActive(message, platformId),
       permanent: Boolean(localVipMember?.permanent),
       expiresAt: localVipMember?.expiresAt || null,
+      vaultWithdrawalsPerDay: communityVip?.vaultWithdrawalsPerDay || 1,
       shopOffers: communityVip?.shopOffers || [],
       manualOffers: communityVip?.manualOffers || []
     },
@@ -3078,6 +3079,16 @@ function renderEconomyTasks(data) {
   }));
   const accountBalance = Number(data.account?.balance) || 0;
   const monochromeCount = Number(data.account?.monochromes) || 0;
+  const polychromeCount = Number(data.account?.polychromes) || 0;
+  const polychromeMarket = data.message
+    ? economy.getPolychromeMarket(data.message)
+    : null;
+  const initialPolychromePrice = polychromeMarket?.unitPrice > 0
+    ? economy.getPolychromePurchasePrice(data.message, 1)
+    : null;
+  const polychromeVipDiscountBasisPoints = polychromeMarket?.unitPrice > 0
+    ? economy.getCommunityVipPurchasePrice(data.message, "resets", polychromeMarket.unitPrice).discountBasisPoints
+    : 0;
   const shieldCharges = Number(data.account?.shieldCharges) || 0;
   const rpgBattleRewardRemaining = Number(
     data.account?.rpgBattleRewardRemaining ?? economy.RPG_BATTLE_REWARD_STOCK
@@ -3179,6 +3190,38 @@ function renderEconomyTasks(data) {
       <div class="reset-card-action"><strong>${escapeHtml(economy.formatMoney(item.price))}</strong><button class="task-button reset-button" type="button" data-economy-purchase="${escapeHtml(item.key)}" ${purchaseAttribute} ${canPurchase ? "" : "disabled"}>${buttonLabel}</button></div>
     </article>`;
   }).join("");
+  const polychromeCard = polychromeMarket?.unitPrice > 0
+    ? (() => {
+      const affordable = initialPolychromePrice && accountBalance >= initialPolychromePrice.price;
+      const available = taskActionsAvailable && !hasPendingTask && affordable;
+      const price = initialPolychromePrice
+        ? initialPolychromePrice.discountBasisPoints
+          ? `${economy.formatMoney(initialPolychromePrice.price)} · -${(initialPolychromePrice.discountBasisPoints / 100).toLocaleString("pt-BR")}% (normal ${economy.formatMoney(initialPolychromePrice.regularPrice)})`
+          : economy.formatMoney(initialPolychromePrice.price)
+        : "Indisponível";
+      const tiers = polychromeMarket.quantityDiscounts.map(tier =>
+        `${tier.quantity}+ unidades: ${tier.percent}% de desconto`
+      ).join(" · ");
+      const status = available
+        ? "Disponível para compra"
+        : !taskActionsAvailable
+          ? "Economia indisponível"
+          : hasPendingTask
+            ? "Aguarde a tarefa em andamento"
+            : affordable
+              ? "Indisponível"
+              : "Saldo insuficiente";
+      return `<article class="reset-card ${available ? "is-ready" : "is-unavailable"}" id="store-polychromes" data-store-item="polychromes" data-store-price="${initialPolychromePrice?.price || 0}">
+        <div class="reset-card-copy"><h3><span aria-hidden="true">🌈</span> Policromos</h3><small class="task-status ${available ? "ready" : "exhausted"}" id="store-status-polychromes">${status}</small><small class="store-item-detail" id="polychromeCount">Você possui ${polychromeCount} Policromo(s)</small><small class="store-item-detail">${tiers || "Descontos VIP de resets são aplicados."}</small><label for="polychromeQuantity">Quantidade</label><input class="casino-bet-input" id="polychromeQuantity" type="number" min="1" max="10000" step="1" value="1"><small class="store-item-detail" id="polychromePrice">Total para 1: ${price}</small></div>
+        <div class="reset-card-action"><button class="task-button reset-button" type="button" data-economy-purchase="polychromes" ${available ? "" : "disabled"}>Comprar</button></div>
+      </article>`;
+    })()
+    : "";
+  const polychromePricing = JSON.stringify({
+    unitPrice: polychromeMarket?.unitPrice || 0,
+    quantityDiscounts: polychromeMarket?.quantityDiscounts || [],
+    vipDiscountBasisPoints: polychromeVipDiscountBasisPoints
+  }).replace(/</g, "\\u003c");
   const contextJson = JSON.stringify({ platform: data.platform, groupId: data.groupId }).replace(/</g, "\\u003c");
   const stateJson = JSON.stringify(data.taskState || null).replace(/</g, "\\u003c");
   const taskStatusJson = JSON.stringify(data.taskStatuses || []).replace(/</g, "\\u003c");
@@ -3322,9 +3365,10 @@ function renderEconomyTasks(data) {
     @media(max-width:480px){body{padding:0 16px}.tasks-page{padding:16px 0 38px}.tasks-topbar-copy strong{font-size:13px}.tasks-walletbar{padding:10px}.tasks-nav a{font-size:10px}.task-section-heading{align-items:flex-start;flex-direction:column}.task-card{padding:12px}.task-card-top{align-items:flex-start;gap:8px}.task-card-icon{width:36px;height:36px;border-radius:11px;font-size:18px}.task-card h2{font-size:13px}.task-card p{display:none}.task-card-statuses{margin-top:9px}.task-card-actions{gap:6px;margin-top:10px}.task-card-actions .task-button{min-height:38px;padding:7px 5px;font-size:10px}.reset-store{padding:17px}.reset-card-action{align-items:flex-start;flex-direction:column}.reset-button{width:100%}}
   </style></head><body><main class="tasks-page">
     <nav class="tasks-topbar"><a href="${profileLink}" aria-label="Voltar ao painel de membro">←</a><div class="tasks-topbar-copy"><strong>${safeBotName}</strong><small>Loja &amp; tarefas · ${escapeHtml(groupType)}</small></div><button class="tasks-refresh" type="button" aria-label="Atualizar página" onclick="location.reload()">↻</button></nav>
-    <div class="tasks-walletbar" aria-label="Saldo e Monocromos">
+    <div class="tasks-walletbar" aria-label="Saldo e moedas">
       <span class="wallet">▣ Carteira <strong id="taskPageBalance">${escapeHtml(economy.formatMoney(accountBalance))}</strong></span>
       <span class="monochrome">◉ Monocromos <strong id="taskPageMonochromes">${monochromeCount}</strong></span>
+      <span class="polychrome">🌈 Policromos <strong id="taskPagePolychromes">${polychromeCount}</strong></span>
     </div>
     <nav class="tasks-nav" aria-label="Navegação das lojas">
       <a href="/mercado-local?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">▦ Mercado</a>
@@ -3351,8 +3395,8 @@ function renderEconomyTasks(data) {
     </dialog>
     <p class="task-feedback" id="taskFeedback" role="status" aria-live="polite"></p>
     <section class="reset-store" id="reset-store" aria-labelledby="resetStoreTitle">
-      <header class="reset-store-heading"><h2 id="resetStoreTitle">Itens da Loja</h2><p>Resets de atividades e recompensas, Escudo Anti-Roubo e Monocromos.</p></header>
-      <div class="reset-list">${storeCards || '<p class="reset-empty">Nenhum item disponível.</p>'}</div>
+      <header class="reset-store-heading"><h2 id="resetStoreTitle">Loja de resets</h2><p>Resets de atividades e recompensas, Escudo Anti-Roubo, Monocromos e Policromos.</p></header>
+      <div class="reset-list">${storeCards}${polychromeCard}${storeCards || polychromeCard ? "" : '<p class="reset-empty">Nenhum item disponível.</p>'}</div>
     </section>
     <p class="tasks-note">${data.platformOffline ? "A plataforma está offline. Você pode consultar suas tarefas e uma espera pendente, mas precisa reconectar para iniciar ou concluir ações." : "Cada tarefa mantém os limites diários já usados pelos comandos do bot. A economia precisa estar ativada neste grupo ou servidor."}</p>
     <dialog class="task-result-dialog" id="taskResultDialog" aria-labelledby="taskResultTitle" aria-describedby="taskResultMessage">
@@ -3423,8 +3467,10 @@ function renderEconomyTasks(data) {
     const taskActionsAvailable=${taskActionsAvailable ? "true" : "false"};
     const minimumShieldBalance=${minimumShieldBalance};
     const monochromePrice=${Number(storeItems.find(item => item.key === "monocromo")?.price) || 0};
+    const polychromePricing=${polychromePricing};
     let balanceValue=${accountBalance};
     let monochromeCount=${monochromeCount};
+    let polychromeCount=${polychromeCount};
     let shieldCharges=${shieldCharges};
     let rpgBattleRewardRemaining=${rpgBattleRewardRemaining};
     let taskState=${stateJson};
@@ -3500,8 +3546,44 @@ function renderEconomyTasks(data) {
         card?.classList.toggle("is-ready",canPurchase);
         card?.classList.toggle("is-unavailable",!canPurchase);
       });
+      updatePolychromePrice();
     }
     function formatMoney(value){return (Number(value)/100).toFixed(2).replace(/\\B(?=(\\d{3})+(?!\\d))/g," ")+"💷"}
+    function getPolychromeQuote(quantity){
+      if(!Number.isSafeInteger(quantity)||quantity<1||quantity>10000)return null;
+      const regularPrice=polychromePricing.unitPrice*quantity;
+      if(!Number.isSafeInteger(regularPrice))return null;
+      const volumeDiscount=polychromePricing.quantityDiscounts
+        .filter(tier=>quantity>=tier.quantity)
+        .reduce((highest,tier)=>Math.max(highest,tier.percent*100),0);
+      const discountBasisPoints=Math.max(polychromePricing.vipDiscountBasisPoints,volumeDiscount);
+      const price=discountBasisPoints
+        ?Math.max(regularPrice>0?1:0,Math.round(regularPrice*(10000-discountBasisPoints)/10000))
+        :regularPrice;
+      return {regularPrice,price,discountBasisPoints:regularPrice>0?Math.round((regularPrice-price)*10000/regularPrice):0};
+    }
+    function updatePolychromePrice(){
+      const input=document.getElementById("polychromeQuantity");
+      const button=document.querySelector('[data-economy-purchase="polychromes"]');
+      const label=document.getElementById("polychromePrice");
+      if(!input||!button||!label)return null;
+      const quantity=Number(input.value);
+      const quote=getPolychromeQuote(quantity);
+      label.textContent=quote
+        ?"Total para "+quantity+": "+formatMoney(quote.price)+(quote.discountBasisPoints?" · -"+(quote.discountBasisPoints/100).toLocaleString("pt-BR")+"% (normal "+formatMoney(quote.regularPrice)+")":"")
+        :"Informe de 1 a 10.000 Policromos.";
+      const available=Boolean(quote)&&taskActionsAvailable&&taskState?.status!=="pending"&&balanceValue>=quote.price;
+      button.disabled=!available;
+      const status=document.getElementById("store-status-polychromes");
+      if(status){
+        status.textContent=available?"Disponível para compra":!taskActionsAvailable?"Economia indisponível":taskState?.status==="pending"?"Aguarde a tarefa em andamento":quote&&balanceValue<quote.price?"Saldo insuficiente":"Quantidade inválida";
+        status.className="task-status "+(available?"ready":"exhausted");
+      }
+      const card=button.closest(".reset-card");
+      card?.classList.toggle("is-ready",available);
+      card?.classList.toggle("is-unavailable",!available);
+      return quote;
+    }
     function resultWasDismissed(taskId){
       try{return window.localStorage.getItem("satbot-task-result-dismissed:"+taskContext.platform+":"+taskContext.groupId)===taskId}
       catch(error){console.warn("Não foi possível ler o estado do popup de tarefas:",error);return false}
@@ -3772,22 +3854,25 @@ function renderEconomyTasks(data) {
         const result=await taskRequest("/api/account/local/shop-purchase",{shop:"bot",selection:button.dataset.economyPurchase,quantity});
         balanceValue=result.balanceValue;
         document.getElementById("taskPageBalance").textContent=result.balance;
-        monochromeCount=Number(result.monochromes)||0;
+        if(result.monochromes!==undefined)monochromeCount=Number(result.monochromes)||0;
+        if(result.polychromes!==undefined)polychromeCount=Number(result.polychromes)||0;
         shieldCharges=Number(result.shieldCharges)||0;
         if(Number.isSafeInteger(result.rpgBattleRewardRemaining))rpgBattleRewardRemaining=result.rpgBattleRewardRemaining;
         document.getElementById("taskPageMonochromes").textContent=String(monochromeCount);
+        document.getElementById("taskPagePolychromes").textContent=String(polychromeCount);
         const monochromeLabel=document.getElementById("monochromeCount");
         if(monochromeLabel)monochromeLabel.textContent="Você possui "+monochromeCount+" Monocromo(s)";
         applyStatuses(result.taskStatuses||taskStatuses);
         const isMonochrome=result.itemKey==="monocromo";
+        const isPolychrome=result.itemKey==="polychromes";
         const isShield=result.itemKey==="shield";
         const isRpgBattle=result.itemKey==="rpg_battle";
         showResult({
           kicker:"Loja & tarefas",
-          title:isMonochrome?"Monocromo comprado":isShield?"Escudo ativado":isRpgBattle?"Recompensas de batalha restauradas":"Reset comprado",
-          icon:isMonochrome?"🎟️":isShield?"🛡️":isRpgBattle?"⚔️":"🔄",
-          message:isMonochrome
-            ?result.quantity+" Monocromo(s) comprado(s)."+(result.discount?" Desconto de "+result.discount+"% aplicado.":"")+" Você agora possui "+monochromeCount+"."
+          title:isMonochrome?"Monocromo comprado":isPolychrome?"Policromos comprados":isShield?"Escudo ativado":isRpgBattle?"Recompensas de batalha restauradas":"Reset comprado",
+          icon:isMonochrome||isPolychrome?"🎟️":isShield?"🛡️":isRpgBattle?"⚔️":"🔄",
+          message:isMonochrome||isPolychrome
+            ?result.quantity+" "+(isPolychrome?"Policromo(s)":"Monocromo(s)")+" comprado(s)."+(result.discount?" Desconto de "+result.discount+"% aplicado.":"")+" Você agora possui "+(isPolychrome?polychromeCount:monochromeCount)+"."
             :isShield
               ?"Escudo Anti-Roubo ativado com "+shieldCharges+" carga(s)."
               :isRpgBattle
@@ -3833,6 +3918,20 @@ function renderEconomyTasks(data) {
     });
     document.querySelectorAll("[data-economy-purchase]").forEach(button=>button.addEventListener("click",()=>{
       if(button.disabled)return;
+      if(button.dataset.economyPurchase==="polychromes"){
+        const quantity=Number(document.getElementById("polychromeQuantity").value);
+        const quote=getPolychromeQuote(quantity);
+        if(!quote){
+          document.getElementById("polychromePrice").textContent="Informe de 1 a 10.000 Policromos.";
+          return;
+        }
+        if(quote.price>balanceValue){
+          document.getElementById("polychromePrice").textContent="Saldo insuficiente para essa quantidade.";
+          return;
+        }
+        purchaseEconomyItem(button,quantity);
+        return;
+      }
       if(button.dataset.economyPurchase==="monocromo"){
         monochromePurchaseInput.value="1";
         document.getElementById("monochromePurchaseError").textContent="";
@@ -3843,6 +3942,8 @@ function renderEconomyTasks(data) {
       }
       purchaseEconomyItem(button);
     }));
+    document.getElementById("polychromeQuantity")?.addEventListener("input",updatePolychromePrice);
+    updatePolychromePrice();
     resumeTask();
   </script></body></html>`;
 }
@@ -4197,7 +4298,7 @@ function renderLocalBank(data) {
         <select id="bankVaultAction" name="action"><option value="deposit">Depositar no cofre</option><option value="withdraw">Sacar para a carteira</option></select>
         <label for="bankVaultAmount">Valor em SatCoins</label>
         <input id="bankVaultAmount" name="amount" type="text" inputmode="decimal" placeholder="${(data.vaultConfig.minimumMovement / 100).toFixed(2)}" autocomplete="off" required>
-        <small>Mínimo: ${currency(data.vaultConfig.minimumMovement)}. Um depósito e um saque por dia local.</small>
+        <small>Mínimo: ${currency(data.vaultConfig.minimumMovement)}. Um depósito por dia; membros podem sacar uma vez e VIPs até ${data.communityVip.vaultWithdrawalsPerDay} vez(es) por dia local.</small>
         <div class="bank-vault-tax-paid" id="bankVaultTaxPaid" hidden>Imposto pago nesta operação: <strong></strong></div>
         <button type="submit">Confirmar operação</button>
         <p class="local-feedback" id="bankVaultFeedback" role="status" aria-live="polite"></p>
@@ -5000,7 +5101,7 @@ function renderSignalSearch(data) {
     <section class="signal-monochrome-card" aria-label="Saldo de moedas de busca">
       <span class="signal-monochrome-icon" aria-hidden="true">✦</span>
       <span class="signal-monochrome-copy">Monocromos: <strong id="signalMonochromes">${signalMonochromes}</strong><small>1 Monocromo = 1 Busca Especializada. Usados primeiro nas buscas x10.</small></span>
-      <span class="signal-monochrome-copy">Policromos: <strong id="signalPolychromes">${Number(data.account?.polychromes) || 0}</strong><small>Usados primeiro na Busca Local. Compre ou converta no <a href="/mercado-local?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">Mercado Local</a>.</small></span>
+      <span class="signal-monochrome-copy">Policromos: <strong id="signalPolychromes">${Number(data.account?.polychromes) || 0}</strong><small>Usados primeiro na Busca Local. Compre ou converta na <a href="/tarefas-economia?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">Loja de resets</a>.</small></span>
       <span class="signal-monochrome-unit"><strong>${currency(economy.SIGNAL_SEARCH_LEVELS.especializada.price)}</strong>por busca</span>
     </section>
     <header class="signal-section-title"><h2>Escolha sua busca</h2><p>Alterne entre os prêmios configurados pela comunidade e as recompensas exclusivas.</p></header>
@@ -6021,7 +6122,6 @@ function renderShopCatalog(data, shopType) {
   const botShop = shopType === "bot";
   const title = botShop ? "Loja do Bot" : data.store.title || "Mercado Local";
   const items = botShop ? data.items.filter(item => item.product) : data.store.items;
-  const polychromeMarket = botShop ? null : data.store.polychromeMarket;
   const account = data.account || {};
   const balance = Number(data.balance) || 0;
   const groups = new Map();
@@ -6049,7 +6149,7 @@ function renderShopCatalog(data, shopType) {
     shieldCharges: Number(data.shieldCharges) || 0
   };
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>${escapeHtml(title)} · ${escapeHtml(data.groupName)}</title><style>
-    :root{color-scheme:dark;font-family:Inter,Segoe UI,Arial,sans-serif;background:#10131c;color:#f5f7fb}*{box-sizing:border-box}body{margin:0;min-height:100vh;padding:24px;background:radial-gradient(circle at 15% 0,#252b48 0,#10131c 48%,#090b10 100%)}button,a{font:inherit}.catalog-page{width:min(1120px,100%);margin:0 auto}.catalog-topbar{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:12px;padding:12px 15px;border:1px solid #ffffff12;border-radius:18px;background:#111724e8;box-shadow:0 16px 45px #06091366;backdrop-filter:blur(16px)}.catalog-topbar>a,.catalog-refresh{display:grid;width:36px;height:36px;place-items:center;border:1px solid #ffffff12;border-radius:11px;background:#ffffff08;color:#b9c6ff;font:inherit;font-size:18px;text-decoration:none}.catalog-topbar-copy{text-align:center}.catalog-topbar-copy strong,.catalog-topbar-copy small{display:block}.catalog-topbar-copy strong{font-size:15px}.catalog-topbar-copy small{margin-top:3px;color:#8290aa;font-size:10px}.catalog-walletbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:14px 0 0;padding:11px 14px;border:1px solid #ffffff12;border-radius:14px;background:#111724cc}.catalog-walletbar span{display:flex;align-items:center;gap:7px;color:#aab5ca;font-size:11px}.catalog-walletbar strong{color:#f5f7fb;font-size:12px}.catalog-walletbar .wallet{color:#72e7b0}.catalog-walletbar .monochrome{color:#c6bdff}.catalog-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:10px;border-bottom:1px solid #ffffff12}.catalog-nav a{display:flex;align-items:center;justify-content:center;gap:7px;min-height:48px;padding:8px 5px;border-bottom:2px solid transparent;color:#8290aa;font-size:11px;font-weight:800;text-decoration:none}.catalog-nav a.active{border-bottom-color:#58d6a3;color:#9cf0cf}.catalog-nav a:hover{color:#dce2f3}.catalog-hero{margin:18px 0;padding:25px;border:1px solid #8797ff55;border-radius:20px;background:linear-gradient(120deg,#293454,#22263d 70%,#1b2435)}.catalog-hero h1{margin:0 0 9px;font-size:clamp(26px,5vw,38px)}.catalog-hero p{margin:0;color:#c1c9df;line-height:1.6}.catalog-hero-kicker{margin:0 0 7px!important;color:#9cf0cf!important;font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}.catalog-hero-link{display:inline-block;margin-top:14px;padding:9px 13px;border:1px solid #a99dff55;border-radius:10px;background:#a99dff14;color:#e3e7ff;text-decoration:none;font-size:12px;font-weight:750}.catalog-balance{display:none}.catalog-category{margin-top:16px;padding:21px;border:1px solid #ffffff14;border-radius:17px;background:linear-gradient(145deg,#191e2d,#131824)}.catalog-category h2{margin:0 0 13px;font-size:18px}.catalog-items{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.catalog-item{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:13px;border:1px solid #ffffff0f;border-radius:12px;background:#ffffff05}.catalog-item-main{display:flex;align-items:center;gap:10px;min-width:0}.catalog-item-icon{display:grid;width:30px;height:30px;flex:none;place-items:center;border:1px solid #48b9ea55;border-radius:9px;background:#48b9ea12;color:#80d7f7;font-size:14px}.catalog-item h3{margin:0;font-size:14px}.catalog-item p{margin:5px 0 0;color:#aab3c8;font-size:11px}.catalog-item-action{display:flex;align-items:center;gap:12px}.catalog-item-action strong{white-space:nowrap;color:#c6bdff;font-size:13px}.catalog-buy{min-height:36px;padding:7px 12px;border:1px solid #8797ff66;border-radius:9px;background:#8797ff1a;color:#e3e7ff;font-size:12px;font-weight:750;cursor:pointer}.catalog-buy:hover{background:#8797ff32}.catalog-buy:disabled{opacity:.55;cursor:not-allowed}.catalog-unavailable{color:#aab3c8;font-size:11px;font-weight:700;text-align:right}.catalog-feedback{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}.catalog-empty{padding:18px;border:1px dashed #ffffff25;border-radius:12px;color:#aab3c8}.catalog-footer{margin:18px 0;color:#8390a9;font-size:12px}.purchase-dialog{position:fixed;inset:50% auto auto 50%;transform:translate(-50%,-50%);margin:0;width:min(440px,calc(100% - 28px));max-height:calc(100vh - 32px);overflow:auto;padding:0;border:1px solid #8797ff55;border-radius:18px;background:#171c2a;color:#f5f7fb;box-shadow:0 24px 90px #000b}.purchase-dialog::backdrop{background:#05070bcc;backdrop-filter:blur(4px)}.purchase-dialog-content{padding:22px}.purchase-dialog h2{margin:0 0 10px}.purchase-dialog p{margin:0;color:#c1c9df;line-height:1.6;overflow-wrap:anywhere}.purchase-dialog.success h2{color:#9cf0cf}.purchase-dialog.error h2{color:#ff9caa}.purchase-dialog-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}.purchase-dialog-actions button{min-height:38px;padding:8px 14px;border:1px solid #ffffff30;border-radius:9px;background:#ffffff0b;color:#f5f7fb;font-weight:700;cursor:pointer}.purchase-quantity-input{width:100%;min-height:44px;margin:14px 0 10px;padding:10px;border:1px solid #626c8c;border-radius:9px;background:#0e1422;color:#fff;font:inherit;font-size:16px}.purchase-quantity-total{margin-top:8px!important}.purchase-dialog-actions .purchase-cancel{background:#ffffff08}@media(max-width:540px){body{padding:16px}.catalog-page{width:100%}.catalog-hero,.catalog-category{padding:18px}.catalog-items{grid-template-columns:1fr}.catalog-item{align-items:flex-start;flex-direction:column}.catalog-item-action{width:100%;justify-content:space-between}.catalog-nav a{font-size:10px}.catalog-walletbar{padding:10px}}
+    :root{color-scheme:dark;font-family:Inter,Segoe UI,Arial,sans-serif;background:#10131c;color:#f5f7fb}*{box-sizing:border-box}body{margin:0;min-height:100vh;padding:24px;background:radial-gradient(circle at 15% 0,#252b48 0,#10131c 48%,#090b10 100%)}button,a{font:inherit}.catalog-page{width:min(1120px,100%);margin:0 auto}.catalog-topbar{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:12px;padding:12px 15px;border:1px solid #ffffff12;border-radius:18px;background:#111724e8;box-shadow:0 16px 45px #06091366;backdrop-filter:blur(16px)}.catalog-topbar>a,.catalog-refresh{display:grid;width:36px;height:36px;place-items:center;border:1px solid #ffffff12;border-radius:11px;background:#ffffff08;color:#b9c6ff;font:inherit;font-size:18px;text-decoration:none}.catalog-topbar-copy{text-align:center}.catalog-topbar-copy strong,.catalog-topbar-copy small{display:block}.catalog-topbar-copy strong{font-size:15px}.catalog-topbar-copy small{margin-top:3px;color:#8290aa;font-size:10px}.catalog-walletbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:14px 0 0;padding:11px 14px;border:1px solid #ffffff12;border-radius:14px;background:#111724cc}.catalog-walletbar span{display:flex;align-items:center;gap:7px;color:#aab5ca;font-size:11px}.catalog-walletbar strong{color:#f5f7fb;font-size:12px}.catalog-walletbar .wallet{color:#72e7b0}.catalog-walletbar .monochrome{color:#c6bdff}.catalog-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:10px;border-bottom:1px solid #ffffff12}.catalog-nav a{display:flex;align-items:center;justify-content:center;gap:7px;min-height:48px;padding:8px 5px;border-bottom:2px solid transparent;color:#8290aa;font-size:11px;font-weight:800;text-decoration:none}.catalog-nav a.active{border-bottom-color:#58d6a3;color:#9cf0cf}.catalog-nav a:hover{color:#dce2f3}.catalog-hero{margin:18px 0;padding:25px;border:1px solid #8797ff55;border-radius:20px;background:linear-gradient(120deg,#293454,#22263d 70%,#1b2435)}.catalog-hero h1{margin:0 0 9px;font-size:clamp(26px,5vw,38px)}.catalog-hero p{margin:0;color:#c1c9df;line-height:1.6}.catalog-hero-kicker{margin:0 0 7px!important;color:#9cf0cf!important;font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}.catalog-hero-link{display:inline-block;margin-top:14px;padding:9px 13px;border:1px solid #a99dff55;border-radius:10px;background:#a99dff14;color:#e3e7ff;text-decoration:none;font-size:12px;font-weight:750}.catalog-balance{display:none}.catalog-category{margin-top:16px;padding:21px;border:1px solid #ffffff14;border-radius:17px;background:linear-gradient(145deg,#191e2d,#131824)}.catalog-category h2{margin:0 0 13px;font-size:18px}.catalog-items{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.catalog-item{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:13px;border:1px solid #ffffff0f;border-radius:12px;background:#ffffff05}.catalog-item-main{display:flex;align-items:center;gap:10px;min-width:0}.catalog-item-icon{display:grid;width:30px;height:30px;flex:none;place-items:center;border:1px solid #48b9ea55;border-radius:9px;background:#48b9ea12;color:#80d7f7;font-size:14px}.catalog-item h3{margin:0;font-size:14px}.catalog-item p{margin:5px 0 0;color:#aab3c8;font-size:11px}.catalog-item-action{display:flex;align-items:center;gap:12px}.catalog-item-action strong{white-space:nowrap;color:#c6bdff;font-size:13px}.catalog-poly-price{display:grid;gap:3px;justify-items:end;min-width:125px;color:#aab3c8;font-size:10px}.catalog-poly-price strong{color:#c6bdff;font-size:13px}.catalog-poly-price del{color:#8290aa}.catalog-poly-price .catalog-discount-tag{color:#ffcf77;font-size:10px}.catalog-buy{min-height:36px;padding:7px 12px;border:1px solid #8797ff66;border-radius:9px;background:#8797ff1a;color:#e3e7ff;font-size:12px;font-weight:750;cursor:pointer}.catalog-buy:hover{background:#8797ff32}.catalog-buy:disabled{opacity:.55;cursor:not-allowed}.catalog-unavailable{color:#aab3c8;font-size:11px;font-weight:700;text-align:right}.catalog-feedback{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}.catalog-empty{padding:18px;border:1px dashed #ffffff25;border-radius:12px;color:#aab3c8}.catalog-footer{margin:18px 0;color:#8390a9;font-size:12px}.purchase-dialog{position:fixed;inset:50% auto auto 50%;transform:translate(-50%,-50%);margin:0;width:min(440px,calc(100% - 28px));max-height:calc(100vh - 32px);overflow:auto;padding:0;border:1px solid #8797ff55;border-radius:18px;background:#171c2a;color:#f5f7fb;box-shadow:0 24px 90px #000b}.purchase-dialog::backdrop{background:#05070bcc;backdrop-filter:blur(4px)}.purchase-dialog-content{padding:22px}.purchase-dialog h2{margin:0 0 10px}.purchase-dialog p{margin:0;color:#c1c9df;line-height:1.6;overflow-wrap:anywhere}.purchase-dialog.success h2{color:#9cf0cf}.purchase-dialog.error h2{color:#ff9caa}.purchase-dialog-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}.purchase-dialog-actions button{min-height:38px;padding:8px 14px;border:1px solid #ffffff30;border-radius:9px;background:#ffffff0b;color:#f5f7fb;font-weight:700;cursor:pointer}.purchase-quantity-input{width:100%;min-height:44px;margin:14px 0 10px;padding:10px;border:1px solid #626c8c;border-radius:9px;background:#0e1422;color:#fff;font:inherit;font-size:16px}.purchase-quantity-total{margin-top:8px!important}.purchase-dialog-actions .purchase-cancel{background:#ffffff08}@media(max-width:540px){body{padding:16px}.catalog-page{width:100%}.catalog-hero,.catalog-category{padding:18px}.catalog-items{grid-template-columns:1fr}.catalog-item{align-items:flex-start;flex-direction:column}.catalog-item-action{width:100%;justify-content:space-between}.catalog-poly-price{justify-items:start}.catalog-nav a{font-size:10px}.catalog-walletbar{padding:10px}}
   </style></head><body><main class="catalog-page">
     <nav class="catalog-topbar"><a href="/painel-local?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}" aria-label="Voltar ao painel de membro">←</a><div class="catalog-topbar-copy"><strong>Lojas &amp; Sinais</strong><small>${escapeHtml(title)}</small></div><button class="catalog-refresh" type="button" aria-label="Atualizar página" onclick="location.reload()">↻</button></nav>
     <div class="catalog-walletbar" aria-label="Saldo e moedas"><span class="wallet">▣ Carteira <strong id="shopBalance">${escapeHtml(economy.formatMoney(data.balance))}</strong></span><span class="monochrome">◉ Monocromos <strong id="shopMonochromes">${Number(data.account?.monochromes) || 0}</strong></span><span class="polychrome">🎟️ Policromos <strong id="shopPolychromes">${Number(data.account?.polychromes) || 0}</strong></span></div>
@@ -6103,15 +6203,15 @@ function renderShopCatalog(data, shopType) {
           </article>`;
         }).join("")}</div>
       </section>`).join("") : `<section class="catalog-category"><p class="catalog-empty">${botShop ? "Não há itens disponíveis." : "O Mercado Local ainda não tem itens cadastrados."}</p></section>`}
-    ${!botShop && polychromeMarket?.unitPrice > 0 ? `<section class="catalog-category"><h2>🎟️ Policromos</h2><p class="muted">Compra virtual entregue na hora. Policromos são usados primeiro na Busca Local.</p><div class="catalog-items"><article class="catalog-item"><div class="catalog-item-main"><span class="catalog-item-icon" aria-hidden="true">🎟️</span><div><h3>Policromo</h3><p>Compre qualquer quantidade. ${polychromeMarket.quantityDiscounts.map(tier => `${tier.quantity}+ unidades: ${tier.percent}% de desconto`).join(" · ") || "Sem desconto por quantidade."}</p><label>Quantidade<input id="polychromeQuantity" class="purchase-quantity-input" type="number" min="1" max="10000" step="1" value="1"></label></div></div><div class="catalog-item-action">${(() => {const price=economy.getCommunityVipPurchasePrice(data.message,"community_market",polychromeMarket.unitPrice);return price.discountBasisPoints?`<span class="catalog-price-original"><del>${escapeHtml(economy.formatMoney(price.regularPrice))}</del></span><strong>${escapeHtml(economy.formatMoney(price.price))}</strong><span class="catalog-discount-tag">🏷️ -${(price.discountBasisPoints/100).toLocaleString("pt-BR")}%</span>`:`<strong>${escapeHtml(economy.formatMoney(polychromeMarket.unitPrice))}</strong>`})()}<button class="catalog-buy" type="button" data-shop-purchase="polychromes">Comprar</button></div></article></div></section>` : ""}
     <p id="shopFeedback" class="catalog-feedback" role="status" aria-live="polite"></p>
-    <p class="catalog-footer">${botShop ? "A compra é aplicada imediatamente à sua economia local." : "Após a compra, seu pedido ficará pendente até a entrega manual pela equipe deste grupo/servidor."}</p>
-  </main><dialog id="purchaseDialog" class="purchase-dialog" aria-labelledby="purchaseDialogTitle" aria-describedby="purchaseDialogMessage"><div class="purchase-dialog-content"><h2 id="purchaseDialogTitle"></h2><p id="purchaseDialogMessage"></p><footer class="purchase-dialog-actions"><button type="button" id="closePurchaseDialog">Fechar</button></footer></div></dialog>${botShop ? `<dialog id="monochromeQuantityDialog" class="purchase-dialog" aria-labelledby="monochromeQuantityTitle"><form id="monochromeQuantityForm" class="purchase-dialog-content"><h2 id="monochromeQuantityTitle">Quantos Monocromos deseja comprar?</h2><p>O preço é ${economy.formatMoney(items.find(item => item.key === "monocromo")?.price || 0)} por unidade. Comprando 10 ou mais, você ganha 10% de desconto.</p><input class="purchase-quantity-input" id="monochromeQuantityInput" name="quantity" type="number" min="1" step="1" value="1" required><p class="purchase-quantity-total">Total: <strong id="monochromeQuantityTotal"></strong></p><p id="monochromeQuantityError" role="status" aria-live="polite"></p><footer class="purchase-dialog-actions"><button type="button" class="purchase-cancel" id="cancelMonochromePurchase">Cancelar</button><button type="submit">Continuar compra</button></footer></form></dialog>` : ""}<script>
+    <p class="catalog-footer">${botShop ? "A compra é aplicada imediatamente à sua economia local." : "Os itens cadastrados ficam pendentes até a entrega manual."}</p>
+  </main><dialog id="purchaseDialog" class="purchase-dialog" aria-labelledby="purchaseDialogTitle" aria-describedby="purchaseDialogMessage"><div class="purchase-dialog-content"><h2 id="purchaseDialogTitle"></h2><p id="purchaseDialogMessage"></p><footer class="purchase-dialog-actions"><button type="button" id="closePurchaseDialog">Fechar</button></footer></div></dialog>${botShop ? `<dialog id="monochromeQuantityDialog" class="purchase-dialog" aria-labelledby="monochromeQuantityTitle"><form id="monochromeQuantityForm" class="purchase-dialog-content"><h2 id="monochromeQuantityTitle">Quantos Monocromos deseja comprar?</h2><p>O preço é ${economy.formatMoney(items.find(item => item.key === "monocromo")?.price || 0)} por unidade. Comprando 10 ou mais, você ganha 10% de desconto.</p><input class="purchase-quantity-input" id="monochromeQuantityInput" name="quantity" type="number" min="1" step="1" value="1" required><p>Preço normal: <del id="monochromeRegularPrice" hidden></del></p><p class="purchase-quantity-total">Preço final: <strong id="monochromeQuantityTotal"></strong></p><p>Desconto: <strong id="monochromeDiscount">Nenhum</strong></p><p id="monochromeQuantityError" role="status" aria-live="polite"></p><footer class="purchase-dialog-actions"><button type="button" class="purchase-cancel" id="cancelMonochromePurchase">Cancelar</button><button type="submit">Continuar compra</button></footer></form></dialog>` : ""}<script>
     const shopContext=${JSON.stringify(shopContext)};
     const feedback=document.getElementById("shopFeedback");
     const purchaseDialog=document.getElementById("purchaseDialog");
     let shopBalanceValue=${balance};
     const monochromePrice=${Number(items.find(item => item.key === "monocromo")?.price) || 0};
+    function formatCatalogMoney(amount){return (amount/100).toFixed(2).replace(/\\B(?=(\\d{3})+(?!\\d))/g," ")+"💷"}
     function showPurchaseResult(title,message,isError){
       purchaseDialog.classList.toggle("error",Boolean(isError));
       purchaseDialog.classList.toggle("success",!isError);
@@ -6172,7 +6272,11 @@ function renderShopCatalog(data, shopType) {
       const quantityInput=document.getElementById("monochromeQuantityInput");
       const updateQuantityTotal=()=>{
         const quantity=Number(quantityInput.value);const total=Math.round(quantity*monochromePrice*(quantity>=10?0.9:1));
-        document.getElementById("monochromeQuantityTotal").textContent=Number.isSafeInteger(quantity)&&quantity>0&&Number.isSafeInteger(total)?(total/100).toFixed(2).replace(/\\B(?=(\\d{3})+(?!\\d))/g," ")+"💷"+(quantity>=10?" (10% de desconto)":""):"—";
+        const valid=Number.isSafeInteger(quantity)&&quantity>0&&Number.isSafeInteger(total);
+        document.getElementById("monochromeQuantityTotal").textContent=valid?formatCatalogMoney(total):"—";
+        const regular=document.getElementById("monochromeRegularPrice"),discount=document.getElementById("monochromeDiscount");
+        regular.textContent=valid?formatCatalogMoney(quantity*monochromePrice):"";regular.hidden=!valid||quantity<10;
+        discount.textContent=valid&&quantity>=10?"10%":"Nenhum";
       };
       quantityInput.addEventListener("input",updateQuantityTotal);
       document.getElementById("cancelMonochromePurchase").addEventListener("click",()=>quantityDialog.close());
@@ -6193,15 +6297,9 @@ function renderShopCatalog(data, shopType) {
         const dialog=document.getElementById("monochromeQuantityDialog");
         document.getElementById("monochromeQuantityInput").value="1";
         document.getElementById("monochromeQuantityError").textContent="";
-        document.getElementById("monochromeQuantityTotal").textContent=(monochromePrice/100).toFixed(2).replace(/\\B(?=(\\d{3})+(?!\\d))/g," ")+"💷";
+        updateQuantityTotal();
         dialog.showModal();
         document.getElementById("monochromeQuantityInput").focus();
-        return;
-      }
-      if(shopContext.shop==="market"&&selection==="polychromes"){
-        const quantity=Number(document.getElementById("polychromeQuantity").value);
-        if(!Number.isSafeInteger(quantity)||quantity<1||quantity>10000){showShopFeedback("Informe uma quantidade entre 1 e 10.000 Policromos.",true);return}
-        submitShopPurchase(button,selection,quantity);
         return;
       }
       submitShopPurchase(button,selection);
@@ -6828,10 +6926,10 @@ function renderEconomyAdmin(data) {
         <label>Chance de o roubo atingir o cofre (%)<input name="robberyVaultChance" type="number" min="0" max="100" step="1" required><small class="muted">A chance restante será aplicada à carteira.</small></label>
         <div><button class="primary" type="submit">Salvar configurações do cofre</button></div>
       </form><p id="vaultConfigFeedback" class="feedback" role="status"></p>
-      <p class="muted">Cada pessoa pode fazer um depósito e um saque por dia local. Alterar as regras não altera a data da última movimentação de nenhum membro.</p>
+      <p class="muted">Cada pessoa pode fazer um depósito por dia; membros sem VIP podem sacar uma vez, e o limite de saques VIP é configurado nas configurações do VIP. Alterar as regras não altera as datas das movimentações.</p>
     </section>
     <section id="storePanel" class="panel" role="tabpanel" hidden><h2>Loja Local</h2><p class="muted">Gerencie itens do catálogo e pedidos do Mercado Local.</p>
-      <section class="panel"><div><h3>Policromos do Mercado Local</h3><p class="muted">Configure o preço de compra, descontos por quantidade e o conversor unidirecional (Monocromos → Policromos, taxa 1:1).</p></div>
+      <section class="panel"><div><h3>Policromos da Loja de resets</h3><p class="muted">Configure o preço de compra, descontos por quantidade e o conversor unidirecional (Monocromos → Policromos, taxa 1:1).</p></div>
         <form id="polychromeForm" class="grid"><label>Preço por Policromo em SatCoins<input name="unitPrice" inputmode="decimal" placeholder="0,00" required></label><label class="toggle"><input name="converterEnabled" type="checkbox"> Ativar conversor</label>
           <div><strong>Descontos por quantidade</strong><div id="polychromeDiscounts" class="list"></div><button id="addPolychromeDiscount" type="button">Adicionar faixa</button></div>
           <div><button class="primary" type="submit">Salvar Policromos</button></div>
@@ -7173,6 +7271,7 @@ function renderCommunityVipAdmin(data) {
     <section class="panel"><div><h2>Benefícios e metadados locais</h2><p class="muted">O VIPG global só conta como VIP local quando “Seguir VIPG” estiver ativado.</p></div><form id="vipSettingsForm" class="offer-form">
       <label class="toggle"><input name="followGlobalVip" type="checkbox"${data.communityVip.followGlobalVip ? " checked" : ""}> Seguir VIPG global e liberar os benefícios VIP locais</label>
       <div class="grid"><label>Desconto do imposto no cofre<select name="vaultTaxDiscountType"><option value="percent"${data.communityVip.vaultTaxDiscountType === "percent" ? " selected" : ""}>Percentual do imposto</option><option value="fixed"${data.communityVip.vaultTaxDiscountType === "fixed" ? " selected" : ""}>Valor fixo abatido</option></select></label><label id="vaultVipTaxValueLabel">${data.communityVip.vaultTaxDiscountType === "fixed" ? "Desconto fixo (SatCoins)" : "Desconto (%)"}<input name="vaultTaxDiscountValue" type="number" min="0" max="${data.communityVip.vaultTaxDiscountType === "fixed" ? "" : "100"}" step="0.01" value="${data.communityVip.vaultTaxDiscountType === "fixed" ? (data.communityVip.vaultTaxDiscountAmount / 100).toFixed(2) : data.communityVip.vaultTaxDiscountBasisPoints / 100}"></label></div>
+      <label>Saques do cofre por dia para VIPs<input name="vaultWithdrawalsPerDay" type="number" min="1" max="${economy.MAX_VIP_VAULT_WITHDRAWALS_PER_DAY}" step="1" value="${data.communityVip.vaultWithdrawalsPerDay}"><small>Não VIPs continuam limitados a um saque por dia. Limite VIP: 1–${economy.MAX_VIP_VAULT_WITHDRAWALS_PER_DAY}.</small></label>
       <label>Desconto de compras VIP (%)<input name="purchaseDiscountPercent" type="number" min="0" max="90" step="0.01" value="${data.communityVip.purchaseDiscountBasisPoints / 100}"></label>
       <div><strong>Lojas com desconto</strong><div class="grid">
         <label class="toggle"><input name="purchaseDiscountStores" type="checkbox" value="bot_store"${data.communityVip.purchaseDiscountStores.includes("bot_store") ? " checked" : ""}> Loja do Bot</label>
@@ -7194,7 +7293,7 @@ function renderCommunityVipAdmin(data) {
     function durationMs(value){const text=String(value||"").toLowerCase(),regex=/([0-9]+(?:[.,][0-9]+)?)\\s*(d|dia|dias|h|hora|horas|m|min|minuto|minutos|s|seg|segundo|segundos)/g;let total=0,match;const scale={d:86400000,dia:86400000,dias:86400000,h:3600000,hora:3600000,horas:3600000,m:60000,min:60000,minuto:60000,minutos:60000,s:1000,seg:1000,segundo:1000,segundos:1000};while((match=regex.exec(text)))total+=Number(match[1].replace(",","."))*scale[match[2]];return Math.round(total)}
     function parsePrice(value){const text=String(value||"").trim().replace(",",".");if(!/^\\d+(?:\\.\\d{1,2})?$/.test(text))return null;const [units,cents=""]=text.split(".");return Number(units)*100+Number(cents.padEnd(2,"0"))}
     function renderCommands(commands){const root=document.getElementById("commands");root.replaceChildren();if(!commands.length){root.textContent="Nenhum comando VIP configurado.";return}for(const command of commands){const row=document.createElement("div");row.className="vip-command";const name=document.createElement("span");name.textContent=command;const remove=document.createElement("button");remove.type="button";remove.textContent="Remover";remove.addEventListener("click",()=>saveCommand(command,false));row.append(name,remove);root.append(row)}}
-    function renderState(vip){renderCommands(vip.vipCommands||[]);const form=document.getElementById("vipSettingsForm");form.elements.followGlobalVip.checked=vip.followGlobalVip===true;form.elements.vaultTaxDiscountType.value=vip.vaultTaxDiscountType||"percent";form.elements.vaultTaxDiscountValue.value=vip.vaultTaxDiscountType==="fixed"?(Number(vip.vaultTaxDiscountAmount||0)/100).toFixed(2):(Number(vip.vaultTaxDiscountBasisPoints||0)/100);document.getElementById("vaultVipTaxValueLabel").firstChild.textContent=vip.vaultTaxDiscountType==="fixed"?"Desconto fixo (SatCoins)":"Desconto (%)";form.elements.purchaseDiscountPercent.value=Number(vip.purchaseDiscountBasisPoints||0)/100;form.elements.dailyBonusSatcoins.value=(Number(vip.dailyBonusSatcoins||0)/100).toFixed(2);form.elements.dailyBonusMonochromes.value=Number(vip.dailyBonusMonochromes||0);for(const checkbox of form.querySelectorAll('[name="purchaseDiscountStores"]'))checkbox.checked=(vip.purchaseDiscountStores||[]).includes(checkbox.value);if(form.elements.stickerDescription)form.elements.stickerDescription.value=vip.stickerDescription||"";if(form.elements.customStickerTagVipOnly)form.elements.customStickerTagVipOnly.checked=vip.customStickerTagVipOnly===true}
+    function renderState(vip){renderCommands(vip.vipCommands||[]);const form=document.getElementById("vipSettingsForm");form.elements.followGlobalVip.checked=vip.followGlobalVip===true;form.elements.vaultTaxDiscountType.value=vip.vaultTaxDiscountType||"percent";form.elements.vaultTaxDiscountValue.value=vip.vaultTaxDiscountType==="fixed"?(Number(vip.vaultTaxDiscountAmount||0)/100).toFixed(2):(Number(vip.vaultTaxDiscountBasisPoints||0)/100);form.elements.vaultWithdrawalsPerDay.value=Number(vip.vaultWithdrawalsPerDay||1);document.getElementById("vaultVipTaxValueLabel").firstChild.textContent=vip.vaultTaxDiscountType==="fixed"?"Desconto fixo (SatCoins)":"Desconto (%)";form.elements.purchaseDiscountPercent.value=Number(vip.purchaseDiscountBasisPoints||0)/100;form.elements.dailyBonusSatcoins.value=(Number(vip.dailyBonusSatcoins||0)/100).toFixed(2);form.elements.dailyBonusMonochromes.value=Number(vip.dailyBonusMonochromes||0);for(const checkbox of form.querySelectorAll('[name="purchaseDiscountStores"]'))checkbox.checked=(vip.purchaseDiscountStores||[]).includes(checkbox.value);if(form.elements.stickerDescription)form.elements.stickerDescription.value=vip.stickerDescription||"";if(form.elements.customStickerTagVipOnly)form.elements.customStickerTagVipOnly.checked=vip.customStickerTagVipOnly===true}
     async function run(action,payload){const result=await api(action,payload);renderState(result.communityVip);show(result.message||"VIP local atualizado.");if(action==="member-set"||action==="member-remove"||action==="order-resolve"||action==="offer-upsert"||action==="offer-remove")window.setTimeout(()=>window.location.reload(),500);return result}
     document.getElementById("memberForm").addEventListener("submit",async event=>{event.preventDefault();const form=event.currentTarget,userId=form.elements.userId.value.trim(),permanent=form.elements.permanent.checked,ms=durationMs(form.elements.duration.value);if(!permanent&&!ms){show("Informe uma duração válida.",true);return}try{await run("member-set",{userId,permanent,durationMs:ms})}catch(error){show(error.message,true)}});
     async function removeMember(userId){try{await run("member-remove",{userId})}catch(error){show(error.message,true)}}
@@ -7208,7 +7307,7 @@ function renderCommunityVipAdmin(data) {
     document.getElementById("orders").addEventListener("click",async event=>{const button=event.target.closest("[data-order-action]");if(!button)return;try{await run("order-resolve",{orderId:Number(button.dataset.id),status:button.dataset.orderAction})}catch(error){show(error.message,true)}});
     async function saveCommand(command,enabled){try{await run("command-set",{command,enabled})}catch(error){show(error.message,true)}}
     document.getElementById("commandForm").addEventListener("submit",async event=>{event.preventDefault();const form=event.currentTarget;await saveCommand(form.elements.command.value.trim(),form.elements.enabled.value==="true");form.reset()});
-    const vipSettingsForm=document.getElementById("vipSettingsForm");vipSettingsForm.elements.vaultTaxDiscountType.addEventListener("change",()=>{const fixed=vipSettingsForm.elements.vaultTaxDiscountType.value==="fixed";document.getElementById("vaultVipTaxValueLabel").firstChild.textContent=fixed?"Desconto fixo (SatCoins)":"Desconto (%)";vipSettingsForm.elements.vaultTaxDiscountValue.max=fixed?"": "100"});vipSettingsForm.addEventListener("submit",async event=>{event.preventDefault();const taxType=vipSettingsForm.elements.vaultTaxDiscountType.value,taxValue=parsePrice(vipSettingsForm.elements.vaultTaxDiscountValue.value),purchasePercent=parsePrice(vipSettingsForm.elements.purchaseDiscountPercent.value),dailySatcoins=parsePrice(vipSettingsForm.elements.dailyBonusSatcoins.value),dailyMonochromes=Number(vipSettingsForm.elements.dailyBonusMonochromes.value);if(taxValue===null||purchasePercent===null||dailySatcoins===null||!Number.isSafeInteger(dailyMonochromes)||dailyMonochromes<0||taxType==="percent"&&taxValue>10000||purchasePercent>9000){show("Informe valores válidos: imposto até 100%, desconto de compra até 90% e bônus diário não negativo.",true);return}const settings={followGlobalVip:vipSettingsForm.elements.followGlobalVip.checked,vaultTaxDiscountType:taxType,...(taxType==="percent"?{vaultTaxDiscountBasisPoints:taxValue}:{vaultTaxDiscountAmount:taxValue}),purchaseDiscountBasisPoints:purchasePercent,purchaseDiscountStores:Array.from(vipSettingsForm.querySelectorAll('[name="purchaseDiscountStores"]:checked')).map(input=>input.value),dailyBonusSatcoins:dailySatcoins,dailyBonusMonochromes:dailyMonochromes};if(vipSettingsForm.elements.stickerDescription){settings.stickerDescription=vipSettingsForm.elements.stickerDescription.value;settings.customStickerTagVipOnly=vipSettingsForm.elements.customStickerTagVipOnly.checked}try{await run("settings-set",settings)}catch(error){show(error.message,true)}});
+    const vipSettingsForm=document.getElementById("vipSettingsForm");vipSettingsForm.elements.vaultTaxDiscountType.addEventListener("change",()=>{const fixed=vipSettingsForm.elements.vaultTaxDiscountType.value==="fixed";document.getElementById("vaultVipTaxValueLabel").firstChild.textContent=fixed?"Desconto fixo (SatCoins)":"Desconto (%)";vipSettingsForm.elements.vaultTaxDiscountValue.max=fixed?"": "100"});vipSettingsForm.addEventListener("submit",async event=>{event.preventDefault();const taxType=vipSettingsForm.elements.vaultTaxDiscountType.value,taxValue=parsePrice(vipSettingsForm.elements.vaultTaxDiscountValue.value),purchasePercent=parsePrice(vipSettingsForm.elements.purchaseDiscountPercent.value),dailySatcoins=parsePrice(vipSettingsForm.elements.dailyBonusSatcoins.value),dailyMonochromes=Number(vipSettingsForm.elements.dailyBonusMonochromes.value),vaultWithdrawalsPerDay=Number(vipSettingsForm.elements.vaultWithdrawalsPerDay.value);if(taxValue===null||purchasePercent===null||dailySatcoins===null||!Number.isSafeInteger(dailyMonochromes)||dailyMonochromes<0||!Number.isSafeInteger(vaultWithdrawalsPerDay)||vaultWithdrawalsPerDay<1||vaultWithdrawalsPerDay>${economy.MAX_VIP_VAULT_WITHDRAWALS_PER_DAY}||taxType==="percent"&&taxValue>10000||purchasePercent>9000){show("Informe valores válidos: imposto até 100%, até ${economy.MAX_VIP_VAULT_WITHDRAWALS_PER_DAY} saques VIP por dia, desconto de compra até 90% e bônus diário não negativo.",true);return}const settings={followGlobalVip:vipSettingsForm.elements.followGlobalVip.checked,vaultTaxDiscountType:taxType,...(taxType==="percent"?{vaultTaxDiscountBasisPoints:taxValue}:{vaultTaxDiscountAmount:taxValue}),vaultWithdrawalsPerDay,purchaseDiscountBasisPoints:purchasePercent,purchaseDiscountStores:Array.from(vipSettingsForm.querySelectorAll('[name="purchaseDiscountStores"]:checked')).map(input=>input.value),dailyBonusSatcoins:dailySatcoins,dailyBonusMonochromes:dailyMonochromes};if(vipSettingsForm.elements.stickerDescription){settings.stickerDescription=vipSettingsForm.elements.stickerDescription.value;settings.customStickerTagVipOnly=vipSettingsForm.elements.customStickerTagVipOnly.checked}try{await run("settings-set",settings)}catch(error){show(error.message,true)}});
     const clearStickerDescription=document.getElementById("clearStickerDescription");if(clearStickerDescription)clearStickerDescription.addEventListener("click",()=>{vipSettingsForm.elements.stickerDescription.value="";vipSettingsForm.requestSubmit()});
     const roleForm=document.getElementById("roleForm");if(roleForm){roleForm.addEventListener("submit",async event=>{event.preventDefault();try{await run("role-set",{roleId:roleForm.elements.roleId.value.trim()})}catch(error){show(error.message,true)}});document.getElementById("clearRole").addEventListener("click",async()=>{try{await run("role-set",{roleId:null})}catch(error){show(error.message,true)}})}
     renderCommands(${initialCommands});
@@ -9139,7 +9238,8 @@ function buildBankApiPayload({
   vaultConfig,
   minimumVaultAmount,
   depositUsedToday,
-  withdrawalUsedToday,
+  withdrawalCountToday,
+  withdrawalsPerDay,
   statementEntries
 }) {
   const groupType = platform === "discord" ? "server" : "group";
@@ -9180,7 +9280,7 @@ function buildBankApiPayload({
       transferMinimumFormatted: economy.formatMoney(transferMinimum),
       transfersPerDay: economy.MAX_TRANSFERS_PER_DAY,
       depositsPerDay: 1,
-      withdrawalsPerDay: 1
+      withdrawalsPerDay
     },
     vault: {
       enabled: data.economyEnabled,
@@ -9191,8 +9291,8 @@ function buildBankApiPayload({
       minimumAmountFormatted: economy.formatMoney(minimumVaultAmount),
       depositUsedToday,
       depositsRemainingToday: depositUsedToday ? 0 : 1,
-      withdrawalUsedToday,
-      withdrawalsRemainingToday: withdrawalUsedToday ? 0 : 1
+      withdrawalUsedToday: withdrawalCountToday > 0,
+      withdrawalsRemainingToday: Math.max(0, withdrawalsPerDay - withdrawalCountToday)
     }
   };
 }
@@ -11224,6 +11324,21 @@ function start(options = {}) {
               battle: serializeRpgWebBattle(attack.battle, central.id),
               events: attack.events || []
             };
+          } else if (action === "battle.pass") {
+            const battleId = String(payload?.battleId || "");
+            const battle = rpgBattle.getWebBattleForPlayer(central.id);
+            if (!battle || battle.id !== battleId) {
+              sendJson(response, 404, { error: "Sua batalha web ativa não foi encontrada." });
+              return;
+            }
+            const passed = await rpgBattle.passTurn({ battleId, centralId: central.id });
+            result = {
+              success: true,
+              completed: passed.completed === true,
+              expired: passed.expired === true,
+              battle: serializeRpgWebBattle(passed.battle, central.id),
+              events: passed.events || []
+            };
           } else if (action === "battle.surrender") {
             const battleId = String(payload?.battleId || "");
             const battle = rpgBattle.getWebBattleForPlayer(central.id);
@@ -12018,12 +12133,13 @@ function start(options = {}) {
             if (payload?.vaultTaxDiscountType !== undefined) settings.vaultTaxDiscountType = payload.vaultTaxDiscountType;
             if (payload?.vaultTaxDiscountBasisPoints !== undefined) settings.vaultTaxDiscountBasisPoints = Number(payload.vaultTaxDiscountBasisPoints);
             if (payload?.vaultTaxDiscountAmount !== undefined) settings.vaultTaxDiscountAmount = Number(payload.vaultTaxDiscountAmount);
+            if (payload?.vaultWithdrawalsPerDay !== undefined) settings.vaultWithdrawalsPerDay = Number(payload.vaultWithdrawalsPerDay);
             if (payload?.purchaseDiscountBasisPoints !== undefined) settings.purchaseDiscountBasisPoints = Number(payload.purchaseDiscountBasisPoints);
             if (payload?.purchaseDiscountStores !== undefined) settings.purchaseDiscountStores = payload.purchaseDiscountStores;
             if (payload?.dailyBonusSatcoins !== undefined) settings.dailyBonusSatcoins = Number(payload.dailyBonusSatcoins);
             if (payload?.dailyBonusMonochromes !== undefined) settings.dailyBonusMonochromes = Number(payload.dailyBonusMonochromes);
             if (!economy.updateCommunityVipSettings(message, settings)) {
-              sendJson(response, 400, { error: "Informe configurações válidas: imposto VIP de 0 a 100%, desconto de compra de 0 a 90%, lojas permitidas e bônus diário não negativo. A descrição de figurinha aceita até 500 caracteres." });
+              sendJson(response, 400, { error: `Informe configurações válidas: imposto VIP de 0 a 100%, de 1 a ${economy.MAX_VIP_VAULT_WITHDRAWALS_PER_DAY} saques VIP por dia, desconto de compra de 0 a 90%, lojas permitidas e bônus diário não negativo. A descrição de figurinha aceita até 500 caracteres.` });
               return;
             }
             messageText = "Benefícios econômicos e configurações locais do VIP salvos.";
@@ -13221,11 +13337,11 @@ function start(options = {}) {
             return;
           }
 
-          if (shop === "market" && selection === "polychromes") {
+          if (shop === "bot" && selection === "polychromes") {
             const result = economy.buyPolychromes(message, quantity);
             if (!result.purchased) {
               const errorMessage = result.reason === "unavailable"
-                ? "A compra de Policromos não está configurada neste Mercado Local."
+                ? "A compra de Policromos não está configurada na Loja de resets."
                 : result.reason === "insufficient_balance"
                   ? `Saldo insuficiente. Você precisa de ${economy.formatMoney(result.price)}.`
                   : "Informe uma quantidade entre 1 e 10.000 Policromos.";
@@ -13241,6 +13357,8 @@ function start(options = {}) {
               price: economy.formatMoney(result.price),
               discount: result.discountBasisPoints / 100,
               polychromes: result.polychromes,
+              itemKey: "polychromes",
+              taskStatuses: economy.getDailyTaskStatuses(message),
               itemName: "Policromos"
             });
             return;
@@ -13582,7 +13700,9 @@ function start(options = {}) {
                   : `O valor mínimo por movimentação é de ${economy.formatMoney(result.minimumMovement)}.`,
                 insufficient_balance: "Sua carteira não tem saldo suficiente para esse depósito.",
                 insufficient_vault: "O cofre não tem saldo suficiente para esse saque.",
-                daily_limit: `Você já fez ${action === "deposit" ? "um depósito" : "um saque"} hoje. Tente novamente amanhã.`
+                daily_limit: action === "deposit"
+                  ? "Você já fez um depósito hoje. Tente novamente amanhã."
+                  : "Você atingiu o limite diário de saques do cofre. Tente novamente amanhã."
               };
               sendJson(response, 400, { error: errors[result.reason] || "Não foi possível movimentar o saldo do cofre." });
               return;
@@ -14696,7 +14816,14 @@ function start(options = {}) {
         const totalBalance = balance + vaultBalance;
         const transferMinimum = economy.MIN_TRANSFER_AMOUNT;
         const depositUsedToday = account?.vaultDepositDate === today;
-        const withdrawalUsedToday = account?.vaultWithdrawDate === today;
+        const withdrawalCountToday = account?.vaultWithdrawDate === today
+          ? Number.isSafeInteger(account.vaultWithdrawCount) && account.vaultWithdrawCount >= 0
+            ? account.vaultWithdrawCount
+            : 1
+          : 0;
+        const withdrawalsPerDay = data.communityVip.active
+          ? economy.getCommunityVip(message)?.vaultWithdrawalsPerDay || 1
+          : 1;
 
         sendJson(response, 200, buildBankApiPayload({
           platform,
@@ -14709,7 +14836,8 @@ function start(options = {}) {
           vaultConfig,
           minimumVaultAmount,
           depositUsedToday,
-          withdrawalUsedToday,
+          withdrawalCountToday,
+          withdrawalsPerDay,
           statementEntries
         }));
       } catch (error) {
@@ -15038,6 +15166,7 @@ function start(options = {}) {
         const data = await getLocalAccountData(central, platform, groupId, { allowOffline: true });
         if (requestUrl.pathname === "/tarefas-economia") {
           const message = getLocalGroupMessage(platform, groupId, data.platformId);
+          data.message = message;
           data.taskState = economy.getWebTaskState(message);
           data.taskStatuses = economy.getDailyTaskStatuses(message);
           data.storeItems = economy.getStoreItems();
@@ -15122,7 +15251,6 @@ function start(options = {}) {
         } else {
           pageData.store = economy.getCommunityMarket(message);
           if (!pageData.store) throw new Error("Mercado Local indisponível para este grupo ou servidor.");
-          pageData.store.polychromeMarket = economy.getCommunityStore(message).polychromeMarket;
           html = renderShopCatalog(pageData, shopType);
         }
         response.writeHead(200, {

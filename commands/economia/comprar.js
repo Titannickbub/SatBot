@@ -16,6 +16,7 @@ module.exports = {
 {prefix}comprar 1
 {prefix}comprar resetar trabalho
 {prefix}comprar monocromos 2
+{prefix}comprar ${economy.POLYCHROME_MARKET_ITEM_ID} 2
 {prefix}comprar 9 2
 {prefix}comprar escudo
 {prefix}comprar 2000
@@ -23,7 +24,8 @@ module.exports = {
 {prefix}comprar linha azul
 
 Consulte a {prefix}loja para verificar a lista de produtos, números e preços atuais. Compras de Monocromos permitem informar a quantidade e os botões oferecem 1x, 5x, 10x e a quantidade necessária para completar 10. Comprando 10 ou mais Monocromos de uma vez, você ganha 10% de desconto.
-Para comprar um item da loja configurada pelos administradores, use {prefix}loja2 e informe o ID (a partir de 1001) ou nome. Os pedidos aguardam entrega manual e podem ser cancelados pela equipe.
+Para comprar Policromos, consulte o ID na {prefix}loja e use {prefix}comprar <id> [quantidade]; o saldo é creditado na hora.
+Para comprar outro item da loja configurada pelos administradores, use {prefix}loja2 e informe o ID (a partir de 1001) ou nome. Esses pedidos aguardam entrega manual e podem ser cancelados pela equipe.
 Fundos cosméticos podem ser comprados pelo ID (a partir de 2000) ou com "fundo <cor>". Outlines das bolhas usam IDs a partir de 3000 ou "linha <cor>".
 Círculos de perfil usam IDs a partir de 4000 ou "circulo <cor>"; efeitos usam IDs a partir de 5000 ou "efeito <nome>".
 
@@ -508,6 +510,7 @@ Círculos de perfil usam IDs a partir de 4000 ou "circulo <cor>"; efeitos usam I
 
         const selection = message.args?.join(" ");
         const monochromePurchase = parseMonochromePurchase(selection);
+        const polychromePurchase = parsePolychromePurchase(selection);
         if (message.command !== "comprar2") {
             const cosmeticResult = economy.buyProfileCosmetic(message, selection);
             if (cosmeticResult.matched) {
@@ -534,6 +537,14 @@ Círculos de perfil usam IDs a partir de 4000 ou "circulo <cor>"; efeitos usam I
                     : `✅ ${cosmeticType} ${cosmeticName} aplicado. Você já tinha comprado esse cosmético, então não houve cobrança.`;
                 return message.reply({ text });
             }
+        }
+
+        if (polychromePurchase) {
+            if (!economy.isEnabled(message)) {
+                return message.reply({ text: "❌ A economia está desativada neste grupo/servidor." });
+            }
+            const result = economy.buyPolychromes(message, polychromePurchase.quantity);
+            return message.reply({ text: getPolychromePurchaseText(result, message) });
         }
 
         const communityMarket = economy.getCommunityMarket(message);
@@ -839,6 +850,18 @@ function parseMonochromePurchase(selection) {
     };
 }
 
+function parsePolychromePurchase(selection) {
+    const value = String(selection || "").trim();
+    const quantityMatch = value.match(/^(.+?)\s+(\d+)$/);
+    const itemSelection = normalizeStoreSelection(quantityMatch ? quantityMatch[1] : value);
+    if (![String(economy.POLYCHROME_MARKET_ITEM_ID), "policromo", "policromos"].includes(itemSelection)) {
+        return null;
+    }
+    return {
+        quantity: quantityMatch ? Number(quantityMatch[2]) : 1
+    };
+}
+
 function resolveStoreSelection(selection) {
     const value = normalizeStoreSelection(selection);
     const position = Number(value);
@@ -847,6 +870,29 @@ function resolveStoreSelection(selection) {
         [item.key, item.name, ...(item.aliases || [])]
             .some(candidate => normalizeStoreSelection(candidate) === value)
     ) || null;
+}
+
+function getPolychromePurchaseText(result, message) {
+    if (!result.purchased) {
+        if (result.reason === "unavailable") {
+            return "❌ A compra de Policromos ainda não está configurada na Loja de resets.";
+        }
+        if (result.reason === "insufficient_balance") {
+            const discount = result.discountBasisPoints
+                ? ` (${(result.discountBasisPoints / 100).toLocaleString("pt-BR")}% de desconto; preço normal ${economy.formatMoney(result.regularPrice)})`
+                : "";
+            return `❌ Saldo insuficiente. Preço final: ${economy.formatMoney(result.price)}${discount}. Saldo: ${economy.formatMoney(result.balance)}.`;
+        }
+        return `❌ Quantidade inválida. Escolha de 1 a 10.000 Policromos; consulte ${message.prefix || "!"}loja para ver o ID.`;
+    }
+    return [
+        `✅ ${result.quantity} Policromo(s) comprado(s) e creditado(s).`,
+        result.discountBasisPoints
+            ? `🏷️ Preço normal: ${economy.formatMoney(result.regularPrice)} · preço final: ${economy.formatMoney(result.price)} · desconto: ${(result.discountBasisPoints / 100).toLocaleString("pt-BR")}%`
+            : `💰 Preço final: ${economy.formatMoney(result.price)}`,
+        `🎟️ Policromos: ${result.polychromes}`,
+        `💳 Saldo: ${economy.formatMoney(result.balance)}`
+    ].join("\n");
 }
 
 function normalizeStoreSelection(value) {

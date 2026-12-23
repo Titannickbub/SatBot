@@ -48,48 +48,7 @@ No Discord e no Telegram, selecione um item e confirme o pedido; os comandos de 
             return `~~${economy.formatMoney(price.regularPrice)}~~ **${economy.formatMoney(price.price)}** 🏷️ -${discount}`;
         }
 
-        function createPolychromeListing(state, message, prefix) {
-            if (!state || state.unitPrice <= 0) return null;
-            const discountLabel = price => price.discountBasisPoints
-                ? ` 🏷️ -${(price.discountBasisPoints / 100).toLocaleString("pt-BR")}%`
-                : "";
-            const unitPrice = economy.getCommunityVipPurchasePrice(message, "community_market", state.unitPrice);
-            const markdown = unitPrice.discountBasisPoints
-                ? `1 Policromo: ~~${economy.formatMoney(unitPrice.regularPrice)}~~ **${economy.formatMoney(unitPrice.price)}**${discountLabel(unitPrice)}`
-                : `1 Policromo: ${economy.formatMoney(unitPrice.price)}`;
-            const html = unitPrice.discountBasisPoints
-                ? `1 Policromo: <s>${escapeHtml(economy.formatMoney(unitPrice.regularPrice))}</s> <b>${escapeHtml(economy.formatMoney(unitPrice.price))}</b>${discountLabel(unitPrice)}`
-                : `1 Policromo: ${escapeHtml(economy.formatMoney(unitPrice.price))}`;
-            const tiers = state.quantityDiscounts.map(tier => {
-                const total = state.unitPrice * tier.quantity;
-                const discounted = economy.getDiscountedPurchasePrice(
-                    message,
-                    "community_market",
-                    total,
-                    tier.percent
-                );
-                return {
-                    markdown: `${tier.quantity}+ Policromos: ~~${economy.formatMoney(total)}~~ **${economy.formatMoney(discounted.price)}**${discountLabel(discounted)}`,
-                    html: `${tier.quantity}+ Policromos: <s>${escapeHtml(economy.formatMoney(total))}</s> <b>${escapeHtml(economy.formatMoney(discounted.price))}</b>${discountLabel(discounted)}`
-                };
-            });
-            return {
-                markdown: [
-                    markdown,
-                    ...tiers.map(tier => tier.markdown),
-                    `Compre com \`${escapeMarkdown(prefix)}policromos comprar <quantidade>\`.`
-                ],
-                html: [
-                    html,
-                    ...tiers.map(tier => tier.html),
-                    `Compre com <code>${escapeHtml(prefix)}policromos comprar &lt;quantidade&gt;</code>.`
-                ]
-            };
-        }
-
         const prefix = message.prefix || "!";
-        const polychromeMarket = economy.getPolychromeMarket(message);
-        const polyListing = createPolychromeListing(polychromeMarket, message, prefix);
         const groupedItems = groupItemsByCategory(store.items);
         const lines = [
             `*${escapeMarkdown(store.title)}*`,
@@ -116,8 +75,6 @@ No Discord e no Telegram, selecione um item e confirme o pedido; os comandos de 
                 }
             }
         }
-        if (polyListing) lines.push("", "*🎟️ POLICROMOS*", ...polyListing.markdown);
-
         lines.push(
             "",
             "━━━━━━━━━━━━━━━━━━━━━━",
@@ -128,7 +85,7 @@ No Discord e no Telegram, selecione um item e confirme o pedido; os comandos de 
             "",
             "*📌 REGRAS DA LOJA LOCAL*",
             "📦 O valor é descontado automaticamente do seu saldo.",
-            "⏳ A compra gera um pedido para a equipe realizar a entrega manual.",
+            "⏳ Itens cadastrados geram um pedido para entrega manual.",
             "❌ Se o pedido for cancelado, o valor é devolvido."
         );
         if (message.platform === "discord") {
@@ -150,7 +107,6 @@ No Discord e no Telegram, selecione um item e confirme o pedido; os comandos de 
                                 ""
                             ])
                         ]),
-                        ...(polyListing ? ["", "**🎟️ POLICROMOS**", ...polyListing.markdown] : []),
                         ...(store.items.length === 0 ? ["A loja ainda não tem itens cadastrados."] : []),
                         "",
                         `Compre com \`${prefix}comprar <id|nome>\`.`
@@ -168,7 +124,7 @@ No Discord e no Telegram, selecione um item e confirme o pedido; os comandos de 
                         },
                         {
                             name: "📌 Regras",
-                            value: "O valor é descontado do saldo; a entrega é manual. Pedidos cancelados são reembolsados."
+                            value: "Itens cadastrados geram pedido para entrega manual. Pedidos cancelados são reembolsados."
                         }
                     ],
                     footer: { text: "Estoque e saldo locais deste servidor" }
@@ -197,7 +153,6 @@ No Discord e no Telegram, selecione um item e confirme o pedido; os comandos de 
                     "",
                     "<b>✨ ITENS DISPONÍVEIS</b>",
                     ...(store.items.length === 0 ? ["A loja ainda não tem itens cadastrados."] : htmlItems),
-                    ...(polyListing ? ["", "<b>🎟️ POLICROMOS</b>", ...polyListing.html] : []),
                     "",
                     "━━━━━━━━━━━━━━━━━━━━━━",
                     "<b>🧾 COMO COMPRAR</b>",
@@ -208,7 +163,7 @@ No Discord e no Telegram, selecione um item e confirme o pedido; os comandos de 
                     "",
                     "<b>📌 REGRAS DA LOJA LOCAL</b>",
                     "📦 O valor é descontado automaticamente do seu saldo.",
-                    "⏳ A compra gera um pedido para entrega manual.",
+                    "⏳ Itens cadastrados geram pedido para entrega manual.",
                     "❌ Se o pedido for cancelado, o valor é devolvido.",
                     ...(store.items.filter(isInStock).length > TELEGRAM_MAX_BUTTONS
                         ? [`A lista interativa mostra até ${TELEGRAM_MAX_BUTTONS} itens; use o comando por ID ou nome para os demais.`]

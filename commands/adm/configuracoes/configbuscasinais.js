@@ -73,7 +73,7 @@ Use {prefix}configbuscasinais itens para consultar os nomes e IDs disponíveis.
 👑 Definir o destaque da Busca Especializada (somente superusuário):
 {prefix}configbuscasinais destaque especializada <id-do-personagem|limpar>
 
-🎟️ Configurar compra de Policromos no Mercado Local:
+🎟️ Configurar compra de Policromos na Loja de resets:
 {prefix}configbuscasinais policromos preco <preço por unidade>
 {prefix}configbuscasinais policromos desconto add <quantidade mínima> <percentual>
 {prefix}configbuscasinais policromos desconto remover <quantidade mínima>
@@ -443,7 +443,7 @@ function updatePolychromeSettings(message, args, prefix) {
         const updated = economy.updatePolychromeConfig(message, { unitPrice });
         if (!updated) return usageError(message, "Não foi possível salvar o preço dos Policromos.");
         return message.reply({
-            text: `✅ Preço por Policromo no Mercado Local: ${unitPrice > 0 ? economy.formatMoney(unitPrice) : "oferta removida"}.`
+            text: `✅ Preço por Policromo na Loja de resets: ${unitPrice > 0 ? economy.formatMoney(unitPrice) : "oferta removida"}.`
         });
     }
     if (action === "desconto" || action === "descontos") {
