@@ -28,12 +28,6 @@ if /i not "%CURRENT_BRANCH%"=="main" if /i not "%CURRENT_BRANCH%"=="beta" (
     pause
     exit /b 1
 )
-if exist "node_modules\" if /i not "%CURRENT_BRANCH%"=="beta" (
-    echo ERRO: esta pasta contem node_modules e parece ser a pasta de desenvolvimento.
-    echo A publicacao da branch main deve continuar usando a pasta separada de upload.
-    pause
-    exit /b 1
-)
 if /i "%CURRENT_BRANCH%"=="beta" (
     powershell -NoProfile -Command "Write-Host 'ATENCAO: BETA INSTAVEL - esta publicacao pode conter bugs e recursos incompletos.' -ForegroundColor Red"
     echo.
@@ -79,12 +73,29 @@ git rm -r --cached .
 if errorlevel 1 goto :failed
 
 echo.
-echo [2/4] Preparando os arquivos presentes nesta pasta...
-git add .
-if errorlevel 1 goto :failed
+echo [2/4] Preparando apenas os arquivos necessarios para publicacao...
+for %%D in (assets commands docs functions middlewares platforms) do (
+    if exist "%%D\" (
+        git add -- "%%D"
+        if errorlevel 1 goto :failed
+    )
+)
+for %%F in (.gitattributes .gitignore core.js index.js package.json README.md sinal.mp3 sinal2.mp3 *.bat *.sh) do (
+    if exist "%%F" (
+        git add -- "%%F"
+        if errorlevel 1 goto :failed
+    )
+)
 
 echo.
 echo [3/4] Criando o commit...
+git diff --cached --quiet
+if not errorlevel 1 (
+    echo Nenhuma alteracao para publicar.
+    if exist "%COMMIT_FILE%" del "%COMMIT_FILE%"
+    pause
+    exit /b 0
+)
 git commit -F "%COMMIT_FILE%"
 if errorlevel 1 goto :failed
 

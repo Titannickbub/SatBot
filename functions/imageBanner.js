@@ -114,26 +114,29 @@ function frozenOutlinePreviewOverlay(color) {
     return `<svg width="1200" height="650" xmlns="http://www.w3.org/2000/svg">${iceLines.join("")}${flakes.join("")}</svg>`;
 }
 
-function card(x, y, width, label, value, detail, valueColor = "#f5f7fb", theme, outlineColor) {
+function card(x, y, width, label, value, detail, valueColor = "#f5f7fb", theme, outlineColor, hasWallpaper = false) {
     const outlineWidth = outlineColor === "url(#rainbow)" ? 8 : outlineColor ? 4 : 2;
+    const fillOpacity = hasWallpaper ? ' fill-opacity=".74"' : "";
     return [
-        `<rect x="${x}" y="${y}" width="${width}" height="130" rx="18" fill="${theme?.stops[1] || "#1b1424"}" stroke="${outlineColor || theme?.accent || "#4b315e"}" stroke-width="${outlineWidth}"/>`,
+        `<rect x="${x}" y="${y}" width="${width}" height="130" rx="18" fill="${theme?.stops[1] || "#1b1424"}"${fillOpacity} stroke="${outlineColor || theme?.accent || "#4b315e"}" stroke-width="${outlineWidth}"/>`,
         text(label, x + 22, y + 32, 14, "#9da8bd", 700),
         text(value, x + 22, y + 76, 28, valueColor, 800),
         text(detail, x + 22, y + 108, 14, "#b8c3d9")
     ].join("");
 }
 
-function walletCard(x, y, width, walletBalance, vaultBalance, position, theme, outlineColor) {
+function walletCard(x, y, width, walletBalance, vaultBalance, position, theme, outlineColor, hasWallpaper = false) {
     const fill = theme?.stops[1] || "#1b1424";
     const border = outlineColor || theme?.accent || "#4b315e";
     const cornerX = x + width - 190;
     const rainbowOutline = outlineColor === "url(#rainbow)";
+    const fillOpacity = hasWallpaper ? ' fill-opacity=".74"' : "";
+    const vaultOpacity = hasWallpaper ? ' fill-opacity=".86"' : "";
     return [
-        `<rect x="${x}" y="${y}" width="${width}" height="130" rx="18" fill="${fill}" stroke="${border}" stroke-width="${rainbowOutline ? 8 : 4}"/>`,
+        `<rect x="${x}" y="${y}" width="${width}" height="130" rx="18" fill="${fill}"${fillOpacity} stroke="${border}" stroke-width="${rainbowOutline ? 8 : 4}"/>`,
         text("CARTEIRA", x + 22, y + 34, 14, "#9da8bd", 700),
         text(formatMoney(walletBalance), x + 22, y + 82, 30, "#8ff0bf", 800),
-        `<rect x="${cornerX}" y="${y + 14}" width="174" height="102" rx="12" fill="#080b12" stroke="${outlineColor ? border : "#ffffff18"}" stroke-width="${rainbowOutline ? 4 : outlineColor ? 2 : 1}"/>`,
+        `<rect x="${cornerX}" y="${y + 14}" width="174" height="102" rx="12" fill="#080b12"${vaultOpacity} stroke="${outlineColor ? border : "#ffffff18"}" stroke-width="${rainbowOutline ? 4 : outlineColor ? 2 : 1}"/>`,
         text("COFRE", cornerX + 13, y + 37, 10, "#9da8bd", 700),
         text(formatMoney(vaultBalance), cornerX + 13, y + 58, 16, "#f5f7fb", 800),
         text("COLOCAÇÃO NO RANK", cornerX + 13, y + 81, 9, "#9da8bd", 700),
@@ -161,23 +164,49 @@ async function loadRpgCharacterArt(characterId) {
     }
 }
 
+async function loadRpgCharacterWallpaper(characterId) {
+    if (!Number.isSafeInteger(characterId)) return null;
+    const character = rpgMaker.readCatalog().personagens.find(item => item.id === characterId);
+    const wallpaperFile = character?.wallpaper;
+    if (!character || typeof wallpaperFile !== "string" || !wallpaperFile || path.basename(wallpaperFile) !== wallpaperFile) return null;
+
+    const mediaRoot = path.resolve(rpgMaker.MEDIA_DIR);
+    const imagePath = path.resolve(mediaRoot, wallpaperFile);
+    if (!imagePath.startsWith(`${mediaRoot}${path.sep}`) || !fs.existsSync(imagePath)) return null;
+    try {
+        return await sharp(await fs.promises.readFile(imagePath))
+            .resize(1144, 594, { fit: "cover", position: "center" })
+            .png()
+            .toBuffer();
+    } catch (error) {
+        console.warn(`[IMG_PERFIL] Não foi possível carregar o wallpaper do personagem RPG ${characterId}:`, error.message || error);
+        return null;
+    }
+}
+
 function rpgCharacterArtOverlay(imageBuffer) {
     if (!imageBuffer) return "";
     const image = imageBuffer.toString("base64");
     return `<defs><linearGradient id="rpg-character-fade" x1="1" y1="0" x2="0" y2="0"><stop offset="0" stop-color="white" stop-opacity=".85"/><stop offset=".58" stop-color="white" stop-opacity=".55"/><stop offset="1" stop-color="white" stop-opacity="0"/></linearGradient><mask id="rpg-character-mask"><rect x="900" y="185" width="230" height="400" fill="url(#rpg-character-fade)"/></mask></defs><image x="900" y="185" width="230" height="400" href="data:image/png;base64,${image}" preserveAspectRatio="xMidYMid meet" opacity=".22" mask="url(#rpg-character-mask)"/>`;
 }
 
-function baseSvg(width, height, title, subtitle, body, titleX = 70, theme, outlineColor) {
+function baseSvg(width, height, title, subtitle, body, titleX = 70, theme, outlineColor, wallpaperBuffer = null) {
     const botName = config.getBotName();
     const stops = theme?.stops || ["#421c5a", "#1a1223", "#09070f"];
     const panelFill = theme ? `${stops[2]}dd` : "#120d19dd";
     const rainbow = Boolean(theme?.rainbow);
     const panelStroke = outlineColor || theme?.accent || "#4b315e";
     const brandColor = rainbow ? "url(#rainbow)" : theme?.accent || "#d34df0";
+    const strokeWidth = outlineColor === "url(#rainbow)" ? 8 : outlineColor ? 4 : 1;
+    const panelWidth = width - 56;
+    const panelHeight = height - 56;
+    const panelLayer = wallpaperBuffer
+        ? `<defs><clipPath id="panel-wallpaper-clip"><rect x="28" y="28" width="${panelWidth}" height="${panelHeight}" rx="26"/></clipPath><linearGradient id="panel-wallpaper-scrim" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#09070f" stop-opacity=".62"/><stop offset=".55" stop-color="#09070f" stop-opacity=".42"/><stop offset="1" stop-color="#09070f" stop-opacity=".28"/></linearGradient></defs><image x="28" y="28" width="${panelWidth}" height="${panelHeight}" href="data:image/png;base64,${wallpaperBuffer.toString("base64")}" preserveAspectRatio="xMidYMid slice" clip-path="url(#panel-wallpaper-clip)"/><rect x="28" y="28" width="${panelWidth}" height="${panelHeight}" rx="26" fill="url(#panel-wallpaper-scrim)"/><rect x="28" y="28" width="${panelWidth}" height="${panelHeight}" rx="26" fill="none" stroke="${panelStroke}" stroke-width="${strokeWidth}"/>`
+        : `<rect x="28" y="28" width="${panelWidth}" height="${panelHeight}" rx="26" fill="${panelFill}" stroke="${panelStroke}" stroke-width="${strokeWidth}"/>`;
     return `<svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" xmlns="http://www.w3.org/2000/svg">
 <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${stops[0]}"/><stop offset="0.55" stop-color="${stops[1]}"/><stop offset="1" stop-color="${stops[2]}"/></linearGradient><linearGradient id="rainbow" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff1744"/><stop offset=".17" stop-color="#ff9100"/><stop offset=".34" stop-color="#ffea00"/><stop offset=".51" stop-color="#00e676"/><stop offset=".68" stop-color="#00b0ff"/><stop offset=".85" stop-color="#651fff"/><stop offset="1" stop-color="#ff1744"/></linearGradient></defs>
 <rect width="${width}" height="${height}" fill="${rainbow ? "url(#rainbow)" : "url(#bg)"}"/>
-<rect x="28" y="28" width="${width - 56}" height="${height - 56}" rx="26" fill="${panelFill}" stroke="${panelStroke}" stroke-width="${outlineColor === "url(#rainbow)" ? 8 : outlineColor ? 4 : 1}"/>
+${panelLayer}
 ${text(botName, 70, 88, 24, brandColor, 800)}
     ${text(title, titleX, 140, 38, "#f5f7fb", 800)}
     ${text(subtitle, titleX, 174, 16, "#9da8bd")}
@@ -290,7 +319,11 @@ async function renderProfile(message) {
     const marriageTheme = currentMarriage && !currentMarriage.selfMarriage
         ? partnerBackgroundTheme
         : backgroundTheme;
-    const rpgCharacterArt = profile.rpgCharacter
+    const rpgCharacterWallpaper = profile.rpgCharacter
+        ? await loadRpgCharacterWallpaper(profile.rpgCharacter.id)
+        : null;
+    const hasRpgWallpaper = Boolean(rpgCharacterWallpaper);
+    const rpgCharacterArt = !hasRpgWallpaper && profile.rpgCharacter
         ? rpgCharacterArtOverlay(await loadRpgCharacterArt(profile.rpgCharacter.id))
         : "";
     const marriageOutline = currentMarriage && !currentMarriage.selfMarriage && partnerOutline
@@ -301,28 +334,30 @@ async function renderProfile(message) {
         ? "SEM VIP LOCAL"
         : profile.communityVip.permanent ? "VIP LOCAL PERMANENTE" : "VIP LOCAL ATIVO";
     const communityVipColor = profile.communityVip?.active ? "#ffd37f" : "#9da8bd";
+    const cardOpacityAttr = hasRpgWallpaper ? ' fill-opacity=".74"' : "";
+    const infoBarOpacityAttr = hasRpgWallpaper ? ' fill-opacity=".76"' : "";
     const marriageCard = marriages.length > 1
         ? [
-            `<rect x="600" y="445" width="530" height="130" rx="18" fill="${backgroundTheme?.stops[1] || "#1b1424"}" stroke="${outlineColor || backgroundTheme?.accent || "#4b315e"}" stroke-width="${outlineColor === "url(#rainbow)" ? 8 : outlineColor ? 4 : 2}"/>`,
+            `<rect x="600" y="445" width="530" height="130" rx="18" fill="${backgroundTheme?.stops[1] || "#1b1424"}"${cardOpacityAttr} stroke="${outlineColor || backgroundTheme?.accent || "#4b315e"}" stroke-width="${outlineColor === "url(#rainbow)" ? 8 : outlineColor ? 4 : 2}"/>`,
             text("CASAMENTO", 622, 477, 14, "#9da8bd", 700)
         ].join("")
         : currentMarriage && !currentMarriage.selfMarriage
             ? [
-                `<rect x="600" y="445" width="530" height="130" rx="18" fill="${marriageTheme?.stops[1] || "#1b1424"}" stroke="${marriageOutlineColor || marriageTheme?.accent || "#4b315e"}" stroke-width="${marriageOutlineColor === "url(#rainbow)" ? 8 : marriageOutlineColor ? 4 : 2}"/>`,
+                `<rect x="600" y="445" width="530" height="130" rx="18" fill="${marriageTheme?.stops[1] || "#1b1424"}"${cardOpacityAttr} stroke="${marriageOutlineColor || marriageTheme?.accent || "#4b315e"}" stroke-width="${marriageOutlineColor === "url(#rainbow)" ? 8 : marriageOutlineColor ? 4 : 2}"/>`,
                 text("CASAMENTO", 622, 477, 14, "#9da8bd", 700),
                 `<circle cx="660" cy="526" r="42" fill="${marriageTheme?.stops[2] || "#100b17"}" ${partnerCircle ? `stroke="${partnerCircle.rainbow ? "url(#rainbow)" : partnerCircle.color}" stroke-width="3"` : 'stroke="none" stroke-width="0"'}/>`,
                 text(fitCoupleName(currentMarriage.partnerName, 22), 716, 530, 19, "#f5f7fb", 800),
                 text(marriageDetail, 716, 557, 12, "#b8c3d9")
             ].join("")
-            : card(600, 445, 530, "CASAMENTO", marriageValue, marriageDetail, "#f5f7fb", backgroundTheme, outlineColor);
+            : card(600, 445, 530, "CASAMENTO", marriageValue, marriageDetail, "#f5f7fb", backgroundTheme, outlineColor, hasRpgWallpaper);
     const body = [
-        `<rect x="850" y="106" width="280" height="46" rx="14" fill="#ffffff0b" stroke="${communityVipColor}66" stroke-width="2"/>`,
+        `<rect x="850" y="106" width="280" height="46" rx="14" fill="${hasRpgWallpaper ? "#09070f" : "#ffffff0b"}"${hasRpgWallpaper ? ' fill-opacity=".6"' : ""} stroke="${communityVipColor}66" stroke-width="2"/>`,
         text(communityVipLabel, 990, 135, 14, communityVipColor, 800, "middle"),
-        `<rect x="70" y="205" width="1060" height="64" rx="14" fill="${backgroundTheme?.stops[2] || "#100b17"}" stroke="${outlineColor || "none"}" stroke-width="${outlineColor === "url(#rainbow)" ? 6 : outlineColor ? 4 : 0}"/>`,
+        `<rect x="70" y="205" width="1060" height="64" rx="14" fill="${backgroundTheme?.stops[2] || "#100b17"}"${infoBarOpacityAttr} stroke="${outlineColor || "none"}" stroke-width="${outlineColor === "url(#rainbow)" ? 6 : outlineColor ? 4 : 0}"/>`,
         text(`${profile.groupName} • ${profile.platform} • ID ${profile.userId}`, 94, 245, 16, "#b7c5e7"),
-        walletCard(70, 295, 510, profile.economy.walletBalance, profile.economy.vaultBalance, profile.economy.position, backgroundTheme, outlineColor),
-        card(600, 295, 530, "XP • NÍVEL", `${profile.xp.value} XP • Nível ${profile.xp.level}`, `Posição no XP: ${xpPosition}`, "#f5f7fb", backgroundTheme, outlineColor),
-        card(70, 445, 510, "ATIVIDADE", profile.activity.total, `Posição no ranking: ${profile.activity.position ? `#${profile.activity.position}` : "Não classificado"}`, "#f5f7fb", backgroundTheme, outlineColor),
+        walletCard(70, 295, 510, profile.economy.walletBalance, profile.economy.vaultBalance, profile.economy.position, backgroundTheme, outlineColor, hasRpgWallpaper),
+        card(600, 295, 530, "XP • NÍVEL", `${profile.xp.value} XP • Nível ${profile.xp.level}`, `Posição no XP: ${xpPosition}`, "#f5f7fb", backgroundTheme, outlineColor, hasRpgWallpaper),
+        card(70, 445, 510, "ATIVIDADE", profile.activity.total, `Posição no ranking: ${profile.activity.position ? `#${profile.activity.position}` : "Não classificado"}`, "#f5f7fb", backgroundTheme, outlineColor, hasRpgWallpaper),
         marriageCard,
         rpgCharacterArt
     ].join("");
@@ -334,7 +369,8 @@ async function renderProfile(message) {
         body,
         avatarBuffer ? 190 : 70,
         backgroundTheme,
-        outlineColor
+        outlineColor,
+        rpgCharacterWallpaper
     )));
     const composites = [];
     if (avatarBuffer) composites.push({ input: avatarBuffer, left: 70, top: 102 });

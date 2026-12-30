@@ -14,6 +14,8 @@ function renderPage(platform) {
         <div class="grid"><label>Nome<input name="nome" maxlength="80" required></label><label>Base/obra de origem<input name="base" maxlength="80" placeholder="Ex.: Naruto, REZERO" required></label></div>
         <label>Sexo<select name="sexo" required><option value="">Selecione</option>${sexOptions}</select></label>
         <label>Imagem (opcional; PNG, JPEG, GIF ou WebP, até 8 MB)<input name="imagem" type="file" accept="image/png,image/jpeg,image/gif,image/webp"></label>
+        <label>Wallpaper (opcional; imagem retangular para o fundo inteiro do !perfil e painel web; PNG, JPEG, GIF ou WebP, até 8 MB)<input name="wallpaper" type="file" accept="image/png,image/jpeg,image/gif,image/webp"></label>
+        ${edit ? '<label class="check"><input name="removerWallpaper" type="checkbox"> Remover wallpaper atual</label><div class="hint" data-wallpaper-preview hidden></div>' : ""}
         <label>Raridade<select name="raridade" required>${rarityOptions}</select><span class="hint">Personagens comuns podem ser escolhidos como personagem inicial gratuito.</span></label>
         <div class="grid"><label>HP inicial<input name="hp" type="number" min="1" step="1" required></label><label>Mana inicial<input name="mana" type="number" min="0" step="1" required></label></div>
         <div class="grid"><label>Stamina inicial<input name="stamina" type="number" min="0" step="1" required></label><label>Agilidade inicial<input name="agilidade" type="number" min="0" step="1" required></label></div>
@@ -266,6 +268,27 @@ function movePayload(form){
     efeitos:selectedValues(form.elements.efeitos)
   };
 }
+function updateWallpaperPreview(form,item){
+  const preview=form.querySelector("[data-wallpaper-preview]");
+  const removeCheckbox=form.elements.removerWallpaper;
+  if(!preview)return;
+  preview.replaceChildren();
+  if(item?.wallpaper){
+    const label=document.createElement("span");
+    label.textContent="Wallpaper atual:";
+    const img=document.createElement("img");
+    img.src="/api/rpg/characters/"+encodeURIComponent(String(item.id))+"/wallpaper?v="+encodeURIComponent(item.wallpaper);
+    img.alt="Wallpaper atual de "+item.nome;
+    img.style.cssText="display:block;width:min(320px,100%);aspect-ratio:16/9;object-fit:cover;border-radius:10px;border:1px solid #485776;margin-top:6px";
+    preview.append(label,img);
+    preview.hidden=false;
+    if(removeCheckbox){removeCheckbox.checked=false;removeCheckbox.disabled=false;}
+  }else{
+    preview.textContent="Sem wallpaper definido. Os banners usam a foto normal do personagem.";
+    preview.hidden=false;
+    if(removeCheckbox){removeCheckbox.checked=false;removeCheckbox.disabled=true;}
+  }
+}
 function fillCharacterForm(form,item){
   form.elements.nome.value=item.nome;
   form.elements.base.value=item.base;
@@ -275,6 +298,8 @@ function fillCharacterForm(form,item){
   form.elements.mana.value=item.mana;
   form.elements.stamina.value=item.stamina;
   form.elements.agilidade.value=item.agilidade;
+  form.elements.imagem.value="";
+  form.elements.wallpaper.value="";
   form.elements.passivas.value=JSON.stringify(item.passivas||[],null,2);
   setSelected(form.elements.fraquezas,item.fraquezas);
   setSelected(form.elements.afinidades,item.afinidades||[]);
@@ -286,6 +311,7 @@ function fillCharacterForm(form,item){
   setSelected(form.elements.golpes,item.golpesPermanentes||[]);
   form.elements.ilimitado.checked=item.limiteGolpesAprendidos===null;
   form.elements.limite.value=item.limiteGolpesAprendidos===null?"":item.limiteGolpesAprendidos;
+  updateWallpaperPreview(form,item);
   syncCharacterOptions(form);
 }
 function syncCharacterOptions(form){
@@ -343,7 +369,8 @@ async function load(){
     " · Afinidades "+((item.afinidades||[]).map(weaknessName).join(", ")||"nenhuma")+
     " · Efeitos de presença "+((item.efeitosPresenca||[]).map(effectName).join(", ")||"nenhum")+
     " · "+(item.podeClonarGolpes?"clonador":"não clonador")+" · Respawn "+(item.respawnLevel===null?"desabilitado":(item.respawnName||"Respawn")+" nível "+item.respawnLevel)+
-    " · Limite "+(item.limiteGolpesAprendidos===null?"ilimitado":item.limiteGolpesAprendidos),
+    " · Limite "+(item.limiteGolpesAprendidos===null?"ilimitado":item.limiteGolpesAprendidos)+
+    " · Wallpaper "+(item.wallpaper?"sim":"não"),
     item=>{
       const form=document.getElementById("characterEditForm");selectForEdit(form.elements.id,item,()=>fillCharacterForm(form,item));
     });
@@ -410,8 +437,14 @@ async function submitCharacter(form,action){
       const payload=characterPayload(form);
       if(action==="character.update")payload.id=Number(form.elements.id.value);
       const file=form.elements.imagem.files[0];if(file)payload.imageData=await readImage(file);
+      const wallpaperFile=form.elements.wallpaper.files[0];if(wallpaperFile)payload.wallpaperData=await readImage(wallpaperFile);
+      if(action==="character.update"&&form.elements.removerWallpaper?.checked&&!wallpaperFile)payload.removeWallpaper=true;
       const result=await api("POST",{action,...payload});
-      setFeedback(result.message);form.reset();syncCharacterOptions(form);await load();
+      setFeedback(result.message);form.reset();
+      const preview=form.querySelector("[data-wallpaper-preview]");
+      if(preview){preview.replaceChildren();preview.hidden=true;}
+      if(form.elements.removerWallpaper)form.elements.removerWallpaper.disabled=true;
+      syncCharacterOptions(form);await load();
     }catch(error){setFeedback(error.message,true)}
     finally{button.disabled=false}
   });
@@ -422,10 +455,18 @@ document.querySelectorAll(".character-form").forEach(form=>{
   form.elements.clonador.addEventListener("change",()=>syncCharacterOptions(form));
   form.elements.ilimitado.addEventListener("change",()=>syncCharacterOptions(form));
   form.elements.respawn.addEventListener("change",()=>syncCharacterOptions(form));
+  form.elements.wallpaper?.addEventListener("change",()=>{
+    if(form.elements.wallpaper.files[0]&&form.elements.removerWallpaper)form.elements.removerWallpaper.checked=false;
+  });
+  form.elements.removerWallpaper?.addEventListener("change",()=>{
+    if(form.elements.removerWallpaper.checked)form.elements.wallpaper.value="";
+  });
   form.elements.id?.addEventListener("change",()=>{
     const item=catalog?.personagens.find(character=>character.id===Number(form.elements.id.value));
     if(item)fillCharacterForm(form,item);
+    else updateWallpaperPreview(form,null);
   });
+  if(form.elements.removerWallpaper)form.elements.removerWallpaper.disabled=true;
   syncCharacterOptions(form);
 });
 load().catch(error=>setFeedback(error.message,true));

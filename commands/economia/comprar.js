@@ -37,9 +37,10 @@ Círculos de perfil usam IDs a partir de 4000 ou "circulo <cor>"; efeitos usam I
         const message = isTelegram
             ? createTelegramPurchaseMessage(interaction)
             : createDiscordPurchaseMessage(interaction);
-        const item = getStoreItem(itemKey);
+        const isPolychromeSelection = ["policromo", "policromos", "polychromes"].includes(itemKey);
+        const item = isPolychromeSelection ? null : getStoreItem(itemKey);
 
-        if (!item) {
+        if (!isPolychromeSelection && !item) {
             return isTelegram
                 ? interaction.answerCbQuery("Esse item não está mais disponível.", { show_alert: true })
                 : interaction.reply({ content: "❌ Esse item não está mais disponível.", ephemeral: true });
@@ -56,6 +57,15 @@ Círculos de perfil usam IDs a partir de 4000 ou "circulo <cor>"; efeitos usam I
         }
 
         const ownerId = String(message.userId);
+        if (isPolychromeSelection) {
+            const market = economy.getPolychromeMarket(message);
+            if (!market || market.unitPrice <= 0) {
+                return isTelegram
+                    ? interaction.answerCbQuery("A compra de Policromos não está configurada na Loja de resets.", { show_alert: true })
+                    : interaction.reply({ content: "❌ A compra de Policromos ainda não está configurada na Loja de resets.", ephemeral: true });
+            }
+            return sendPolychromeQuantityPicker(interaction, message, market, ownerId);
+        }
         if (item.key === "monocromo") {
             return sendMonochromeQuantityPicker(interaction, message, item, ownerId);
         }
@@ -336,7 +346,10 @@ Círculos de perfil usam IDs a partir de 4000 ou "circulo <cor>"; efeitos usam I
             if (action === "monoqty") {
                 purchaseQuantity = Number(parts[4]);
                 itemId = "monocromo";
-            } else if (itemId === "monocromo" && parts[5] !== undefined) {
+            } else if (action === "polyqty") {
+                purchaseQuantity = Number(parts[4]);
+                itemId = "policromo";
+            } else if ((itemId === "monocromo" || itemId === "policromo") && parts[5] !== undefined) {
                 purchaseQuantity = Number(parts[5]);
             }
         }
@@ -373,6 +386,36 @@ Círculos de perfil usam IDs a partir de 4000 ou "circulo <cor>"; efeitos usam I
                 interaction,
                 ownerId,
                 item,
+                purchaseQuantity,
+                confirmation
+            );
+        }
+
+        if (action === "polyqty") {
+            const market = economy.getPolychromeMarket(message);
+            if (!market || market.unitPrice <= 0) {
+                const text = "❌ A compra de Policromos ainda não está configurada na Loja de resets.";
+                return isTelegram
+                    ? editTelegramPurchase(interaction, text)
+                    : interaction.update({ content: text, components: [] });
+            }
+            if (!Number.isSafeInteger(purchaseQuantity) ||
+                purchaseQuantity < 1 || purchaseQuantity > 10000) {
+                const text = "❌ Quantidade inválida. Escolha de 1 a 10.000 Policromos.";
+                return isTelegram
+                    ? editTelegramPurchase(interaction, text)
+                    : interaction.update({ content: text, components: [] });
+            }
+            if (!economy.isEnabled(message)) {
+                const text = "❌ A economia está desativada neste grupo/servidor.";
+                return isTelegram
+                    ? editTelegramPurchase(interaction, text)
+                    : interaction.update({ content: text, components: [] });
+            }
+            const confirmation = getPolychromeConfirmation(market, message, purchaseQuantity);
+            return editPolychromeConfirmation(
+                interaction,
+                ownerId,
                 purchaseQuantity,
                 confirmation
             );
@@ -476,6 +519,20 @@ Círculos de perfil usam IDs a partir de 4000 ou "circulo <cor>"; efeitos usam I
                 await interaction.reply({ content: "❌ Ação inválida.", ephemeral: true });
             }
             return true;
+        }
+
+        if (itemId === "policromo") {
+            if (!economy.isEnabled(message)) {
+                const text = "❌ A economia está desativada neste grupo/servidor.";
+                return isTelegram
+                    ? editTelegramPurchase(interaction, text)
+                    : interaction.update({ content: text, components: [] });
+            }
+            const result = economy.buyPolychromes(message, purchaseQuantity);
+            const text = getPolychromePurchaseText(result, message);
+            return isTelegram
+                ? editTelegramPurchase(interaction, text)
+                : interaction.update({ content: text, components: [] });
         }
 
         const item = getStoreItem(itemId);
@@ -985,6 +1042,154 @@ function editMonochromeConfirmation(
         },
         {
             id: `comprar:${platform}:cancel:${ownerId}:${item.key}:${quantity}`,
+            label: "Cancelar",
+            style: ButtonStyle.Secondary
+        }
+    ];
+    if (platform === "telegram") {
+        return interaction.answerCbQuery("Confirme a compra.").then(() =>
+            interaction.editMessageText(confirmation, {
+                reply_markup: {
+                    inline_keyboard: [buttons.map(button => ({
+                        text: button.label,
+                        callback_data: button.id
+                    }))]
+                }
+            })
+        );
+    }
+    const row = new ActionRowBuilder().addComponents(
+        ...buttons.map(button =>
+            new ButtonBuilder()
+                .setCustomId(button.id)
+                .setLabel(button.label)
+                .setStyle(button.style)
+        )
+    );
+    return interaction.update({ content: confirmation, components: [row] });
+}
+
+function getPolychromeQuantityOptions(market) {
+    const quantities = new Set([1, 5, 10]);
+    for (const tier of market?.quantityDiscounts || []) {
+        if (Number.isSafeInteger(tier.quantity) && tier.quantity >= 1 && tier.quantity <= 10000) {
+            quantities.add(tier.quantity);
+        }
+    }
+    return [...quantities]
+        .sort((a, b) => a - b)
+        .slice(0, 10)
+        .map(quantity => {
+            const bestTier = (market?.quantityDiscounts || [])
+                .filter(tier => quantity >= tier.quantity)
+                .reduce((highest, tier) => Math.max(highest, tier.percent), 0);
+            return {
+                quantity,
+                label: bestTier ? `${quantity}x (-${bestTier}%)` : `${quantity}x`
+            };
+        });
+}
+
+function getPolychromeConfirmation(market, message, quantity) {
+    const pricing = economy.getPolychromePurchasePrice(message, quantity);
+    return [
+        "🌈 Confirmar compra de Policromos",
+        `👤 Comprador: ${getPurchaseBuyer(message)}`,
+        `📦 Item: ${quantity} Policromo(s)`,
+        ...(pricing?.discountBasisPoints
+            ? [`🏷️ Desconto: ${(pricing.discountBasisPoints / 100).toLocaleString("pt-BR")}% · preço normal ${economy.formatMoney(pricing.regularPrice)}`]
+            : []),
+        `🎟️ Policromos atuais: ${market.polychromes}.`,
+        `💰 Valor: ${pricing ? economy.formatMoney(pricing.price) : "indisponível"}`,
+        "",
+        "A compra só será concluída após confirmar."
+    ].join("\n");
+}
+
+function sendPolychromeQuantityPicker(interaction, message, market, ownerId) {
+    const options = getPolychromeQuantityOptions(market);
+    const tierLines = (market.quantityDiscounts || []).map(tier =>
+        `🏷️ ${tier.quantity}+ unidades: ${tier.percent}% de desconto.`
+    );
+    const unitQuote = economy.getPolychromePurchasePrice(message, 1);
+    const text = [
+        "🌈 Comprar Policromos",
+        `Saldo: ${economy.formatMoney(economy.getBalance(message))}`,
+        `Policromos: ${market.polychromes}`,
+        `Preço unitário: ${unitQuote ? economy.formatMoney(unitQuote.price) : economy.formatMoney(market.unitPrice)}`,
+        ...tierLines,
+        "",
+        "Escolha a quantidade:"
+    ].join("\n");
+    if (interaction.callbackQuery) {
+        return interaction.answerCbQuery("Escolha a quantidade.").then(() =>
+            interaction.reply(text, {
+                reply_markup: {
+                    inline_keyboard: [
+                        ...options.map(option => [{
+                            text: `🌈 ${option.label}`,
+                            callback_data: `comprar:telegram:polyqty:${ownerId}:${option.quantity}`
+                        }]),
+                        [{
+                            text: "Cancelar",
+                            callback_data: `comprar:telegram:cancel:${ownerId}:policromo`
+                        }]
+                    ]
+                },
+                ...(message.threadId ? { message_thread_id: Number(message.threadId) } : {})
+            })
+        );
+    }
+
+    const rows = [];
+    if (options.length <= 4) {
+        rows.push(new ActionRowBuilder().addComponents(
+            ...options.map(option =>
+                new ButtonBuilder()
+                    .setCustomId(`comprar:discord:polyqty:${ownerId}:${option.quantity}`)
+                    .setLabel(option.label)
+                    .setStyle(ButtonStyle.Primary)
+            ),
+            new ButtonBuilder()
+                .setCustomId(`comprar:discord:cancel:${ownerId}:policromo`)
+                .setLabel("Cancelar")
+                .setStyle(ButtonStyle.Secondary)
+        ));
+    } else {
+        for (let i = 0; i < options.length; i += 5) {
+            rows.push(new ActionRowBuilder().addComponents(
+                ...options.slice(i, i + 5).map(option =>
+                    new ButtonBuilder()
+                        .setCustomId(`comprar:discord:polyqty:${ownerId}:${option.quantity}`)
+                        .setLabel(option.label)
+                        .setStyle(ButtonStyle.Primary)
+                )
+            ));
+        }
+        rows.push(new ActionRowBuilder().addComponents(
+            new ButtonBuilder()
+                .setCustomId(`comprar:discord:cancel:${ownerId}:policromo`)
+                .setLabel("Cancelar")
+                .setStyle(ButtonStyle.Secondary)
+        ));
+    }
+    return interaction.reply({
+        content: text,
+        components: rows,
+        ephemeral: true
+    });
+}
+
+function editPolychromeConfirmation(interaction, ownerId, quantity, confirmation) {
+    const platform = interaction.callbackQuery ? "telegram" : "discord";
+    const buttons = [
+        {
+            id: `comprar:${platform}:confirm:${ownerId}:policromo:${quantity}`,
+            label: "✅ Confirmar compra",
+            style: ButtonStyle.Success
+        },
+        {
+            id: `comprar:${platform}:cancel:${ownerId}:policromo:${quantity}`,
             label: "Cancelar",
             style: ButtonStyle.Secondary
         }

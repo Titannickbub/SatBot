@@ -35,7 +35,8 @@ function createZapoWhatsAppClient({ databasePath, sessionId, fetchBuffer }) {
     markOnlineOnConnect: false,
     recoverFromClientTooOld: true,
     media: {
-      processor: createMediaProcessor({ ffmpegPath, ffprobePath })
+      processor: createMediaProcessor({ ffmpegPath, ffprobePath }),
+      normalizeVoiceNote: true
     }
   }, new ConsoleLogger("warn"));
 

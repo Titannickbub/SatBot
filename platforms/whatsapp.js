@@ -1,6 +1,11 @@
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 const crypto = require("crypto");
+const { execFile } = require("child_process");
+const { promisify } = require("util");
+
+const execFileAsync = promisify(execFile);
 
 require("dotenv").config({
   path: path.join(__dirname, "..", "settings", ".env")
@@ -61,6 +66,67 @@ class MapTtlCache {
 }
 
 const msgRetryCounterCache = new MapTtlCache(15 * 60 * 1000, 3000);
+const viewOnceCache = new MapTtlCache(60 * 60 * 1000, 1000);
+
+function hasMediaDownloadCredentials(media) {
+  if (!media || typeof media !== "object") return false;
+  const key = media.mediaKey || media.mediaKeyBuffer;
+  const hasKey = Boolean(key && (typeof key === "string" ? key.length > 0 : key.byteLength > 0 || key.length > 0));
+  const hasLocation = Boolean(media.url || media.directPath);
+  return hasKey && hasLocation;
+}
+
+function unwrapWhatsAppLayer(rawMsg) {
+  if (!rawMsg || typeof rawMsg !== "object") return null;
+  return rawMsg.viewOnceMessage?.message ||
+    rawMsg.viewOnceMessageV2?.message ||
+    rawMsg.viewOnceMessageV2Extension?.message ||
+    rawMsg.ephemeralMessage?.message ||
+    rawMsg.documentWithCaptionMessage?.message ||
+    rawMsg.groupMentionedMessage?.message ||
+    rawMsg.botInvokeMessage?.message ||
+    rawMsg.deviceSentMessage?.message ||
+    rawMsg.groupStatusMessage?.message ||
+    rawMsg.groupStatusMessageV2?.message ||
+    rawMsg.botForwardedMessage?.message ||
+    rawMsg.lottieStickerMessage?.message ||
+    rawMsg.editedMessage?.message?.protocolMessage?.editedMessage ||
+    rawMsg.templateMessage?.hydratedTemplate ||
+    rawMsg.templateMessage?.hydratedFourRowTemplate ||
+    rawMsg.interactiveMessage?.header ||
+    rawMsg.audioStickerMessage?.message ||
+    null;
+}
+
+function unwrapMessage(rawMsg) {
+  if (!rawMsg || typeof rawMsg !== "object") return {};
+  let current = rawMsg;
+  for (let iterations = 0; iterations < 12; iterations += 1) {
+    const next = unwrapWhatsAppLayer(current);
+    if (!next) break;
+    current = next;
+  }
+  return current;
+}
+
+function isViewOnceMessage(rawMsg) {
+  let current = rawMsg;
+  for (let iterations = 0; iterations < 12 && current && typeof current === "object"; iterations += 1) {
+    if (
+      current.viewOnceMessage ||
+      current.viewOnceMessageV2 ||
+      current.viewOnceMessageV2Extension ||
+      current.imageMessage?.viewOnce === true ||
+      current.videoMessage?.viewOnce === true ||
+      current.ptvMessage?.viewOnce === true ||
+      current.audioMessage?.viewOnce === true
+    ) {
+      return true;
+    }
+    current = unwrapWhatsAppLayer(current);
+  }
+  return false;
+}
 
 const zapoAuthDatabase = path.join(__dirname, "..", "settings", "whatsapp-zapo.sqlite");
 const syncedGroups = new Set();
@@ -178,6 +244,121 @@ async function sendWhatsAppMedia(chatId, payload, options) {
     }
     throw error;
   }
+}
+
+function getAudioFfmpegPath() {
+  try {
+    return require("@ffmpeg-installer/ffmpeg").path;
+  } catch {
+    return "ffmpeg";
+  }
+}
+
+function normalizeWhatsAppAudioMime(mime) {
+  const value = String(mime || "").trim().toLowerCase().split(";")[0].trim();
+  if (!value) return null;
+  if (value === "audio/mpeg" || value === "audio/mp3") return "audio/mpeg";
+  if (value === "audio/mp4" || value === "audio/x-m4a" || value === "audio/m4a") return "audio/mp4";
+  if (value === "audio/ogg" || value === "audio/opus") return "audio/ogg; codecs=opus";
+  if (value === "audio/aac") return "audio/aac";
+  return null;
+}
+
+async function detectAudioMimeFromBuffer(buffer) {
+  try {
+    const fileType = await import("file-type");
+    const result = await fileType.fileTypeFromBuffer(buffer);
+    return result?.mime ? String(result.mime).toLowerCase() : null;
+  } catch {
+    return null;
+  }
+}
+
+async function transcodeAudioToMp3(inputBuffer) {
+  const tempId = `wa_audio_${process.pid}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const inputPath = path.join(os.tmpdir(), `${tempId}.input`);
+  const outputPath = path.join(os.tmpdir(), `${tempId}.mp3`);
+  try {
+    fs.writeFileSync(inputPath, inputBuffer);
+    await execFileAsync(getAudioFfmpegPath(), [
+      "-y",
+      "-v", "error",
+      "-i", inputPath,
+      "-vn",
+      "-c:a", "libmp3lame",
+      "-b:a", "192k",
+      "-ar", "44100",
+      "-map_metadata", "-1",
+      outputPath
+    ], { timeout: 120000, windowsHide: true });
+    const converted = fs.readFileSync(outputPath);
+    if (!converted.length) {
+      throw new Error("[WHATSAPP] O FFmpeg gerou um áudio vazio.");
+    }
+    return converted;
+  } finally {
+    for (const filePath of [inputPath, outputPath]) {
+      try {
+        if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+      } catch {}
+    }
+  }
+}
+
+async function prepareWhatsAppAudio(audio, options = {}) {
+  const ptt = options.ptt === true;
+  let buffer;
+
+  if (Buffer.isBuffer(audio)) {
+    buffer = audio;
+  } else if (typeof audio === "string" && /^https?:\/\//i.test(audio)) {
+    buffer = await fetchBuffer(audio);
+  } else if (typeof audio === "string") {
+    const resolvedPath = path.isAbsolute(audio)
+      ? audio
+      : path.join(process.cwd(), audio);
+
+    if (!fs.existsSync(resolvedPath)) {
+      throw new Error(`[WHATSAPP] Arquivo não encontrado: ${resolvedPath}`);
+    }
+
+    buffer = fs.readFileSync(resolvedPath);
+  } else {
+    throw new Error("[WHATSAPP] Formato de áudio inválido.");
+  }
+
+  if (!Buffer.isBuffer(buffer) || !buffer.length) {
+    throw new Error("[WHATSAPP] O áudio enviado está vazio.");
+  }
+
+  const detectedMime = await detectAudioMimeFromBuffer(buffer);
+  const nativeMime = detectedMime
+    ? normalizeWhatsAppAudioMime(detectedMime)
+    : normalizeWhatsAppAudioMime(options.mimetype);
+
+  if (ptt) {
+    return {
+      audio: buffer,
+      mimetype: nativeMime || detectedMime || "audio/ogg; codecs=opus",
+      ptt: true
+    };
+  }
+
+  if (nativeMime) {
+    return {
+      audio: buffer,
+      mimetype: nativeMime,
+      ptt: false
+    };
+  }
+
+  // Formatos não suportados diretamente pelo audioMessage do WhatsApp (ex.: webm, wav, flac ou vídeo)
+  const mp3Buffer = await transcodeAudioToMp3(buffer);
+  return {
+    audio: mp3Buffer,
+    mimetype: "audio/mpeg",
+    ptt: false
+  };
 }
 
 async function start(onMessage) {
@@ -403,20 +584,32 @@ async function start(onMessage) {
 async function processIncomingMessage(sock, msg, onMessage) {
   let text = "";
   const messageContent = msg.message;
+  const unwrappedDirect = unwrapMessage(messageContent);
+  const isDirectViewOnce = isViewOnceMessage(messageContent);
 
-        if (messageContent.conversation) {
-          text = messageContent.conversation;
-        } else if (messageContent.extendedTextMessage?.text) {
-          text = messageContent.extendedTextMessage.text;
-        } else if (messageContent.imageMessage?.caption) {
-          text = messageContent.imageMessage.caption;
-        } else if (messageContent.videoMessage?.caption) {
-          text = messageContent.videoMessage.caption;
+        if (unwrappedDirect.conversation) {
+          text = unwrappedDirect.conversation;
+        } else if (unwrappedDirect.extendedTextMessage?.text) {
+          text = unwrappedDirect.extendedTextMessage.text;
+        } else if (unwrappedDirect.imageMessage?.caption) {
+          text = unwrappedDirect.imageMessage.caption;
+        } else if (unwrappedDirect.videoMessage?.caption) {
+          text = unwrappedDirect.videoMessage.caption;
+        } else if (unwrappedDirect.ptvMessage?.caption) {
+          text = unwrappedDirect.ptvMessage.caption;
         }
 
         const hasMediaMessage = !!(
+          unwrappedDirect.imageMessage ||
+          unwrappedDirect.videoMessage ||
+          unwrappedDirect.ptvMessage ||
+          unwrappedDirect.audioMessage ||
+          unwrappedDirect.documentMessage ||
+          unwrappedDirect.stickerMessage ||
+          unwrappedDirect.audioStickerMessage ||
           messageContent.imageMessage ||
           messageContent.videoMessage ||
+          messageContent.ptvMessage ||
           messageContent.audioMessage ||
           messageContent.documentMessage ||
           messageContent.stickerMessage ||
@@ -428,6 +621,9 @@ async function processIncomingMessage(sock, msg, onMessage) {
           messageContent.ephemeralMessage
         );
         const reactionMessage =
+          unwrappedDirect.reactionMessage ||
+          unwrappedDirect.reaction?.reactionMessage ||
+          (unwrappedDirect.reaction && typeof unwrappedDirect.reaction === "object" ? unwrappedDirect.reaction : null) ||
           messageContent.reactionMessage ||
           messageContent.reaction?.reactionMessage ||
           (messageContent.reaction && typeof messageContent.reaction === "object" ? messageContent.reaction : null) ||
@@ -483,73 +679,13 @@ async function processIncomingMessage(sock, msg, onMessage) {
         const botLid = sock.user?.lid ? sock.user.lid.split(":")[0].replace(/[^0-9]/g, "") : "";
         const botJid = sock.user?.id ? sock.user.id.split(":")[0] + "@s.whatsapp.net" : null;
 
-        function isViewOnceMessage(raw) {
-          if (!raw || typeof raw !== "object") return false;
-          return Boolean(
-            raw.viewOnceMessage ||
-            raw.viewOnceMessageV2 ||
-            raw.viewOnceMessageV2Extension ||
-            raw.imageMessage?.viewOnce ||
-            raw.videoMessage?.viewOnce ||
-            raw.audioMessage?.viewOnce
-          );
-        }
-
-        function unwrapMessage(rawMsg) {
-          if (!rawMsg || typeof rawMsg !== "object") return {};
-          let current = rawMsg;
-          let iterations = 0;
-          while (
-            iterations < 10 &&
-            (current.viewOnceMessage?.message ||
-              current.viewOnceMessageV2?.message ||
-              current.viewOnceMessageV2Extension?.message ||
-              current.ephemeralMessage?.message ||
-              current.documentWithCaptionMessage?.message ||
-              current.editedMessage?.message?.protocolMessage?.editedMessage ||
-              current.templateMessage?.hydratedTemplate ||
-              current.templateMessage?.hydratedFourRowTemplate ||
-              current.interactiveMessage?.header ||
-              current.audioStickerMessage?.message)
-          ) {
-            current = current.viewOnceMessage?.message ||
-              current.viewOnceMessageV2?.message ||
-              current.viewOnceMessageV2Extension?.message ||
-              current.ephemeralMessage?.message ||
-              current.documentWithCaptionMessage?.message ||
-              current.editedMessage?.message?.protocolMessage?.editedMessage ||
-              current.templateMessage?.hydratedTemplate ||
-              current.templateMessage?.hydratedFourRowTemplate ||
-              current.interactiveMessage?.header ||
-              current.audioStickerMessage?.message;
-            iterations++;
-          }
-          return current;
-        }
-
-        const unwrappedDirect = unwrapMessage(msg.message);
-        const isDirectViewOnce = isViewOnceMessage(msg.message);
-        const directReactionMessage =
-          unwrappedDirect.reactionMessage ||
-          unwrappedDirect.reaction?.reactionMessage ||
-          (unwrappedDirect.reaction && typeof unwrappedDirect.reaction === "object" ? unwrappedDirect.reaction : null) ||
-          reactionMessage ||
-          null;
-
-        if (unwrappedDirect.conversation) {
-          text = unwrappedDirect.conversation;
-        } else if (unwrappedDirect.extendedTextMessage?.text) {
-          text = unwrappedDirect.extendedTextMessage.text;
-        } else if (unwrappedDirect.imageMessage?.caption) {
-          text = unwrappedDirect.imageMessage.caption;
-        } else if (unwrappedDirect.videoMessage?.caption) {
-          text = unwrappedDirect.videoMessage.caption;
-        }
+        const directReactionMessage = reactionMessage;
 
         let quoted = null;
         const contextInfo = unwrappedDirect.extendedTextMessage?.contextInfo ||
           unwrappedDirect.imageMessage?.contextInfo ||
           unwrappedDirect.videoMessage?.contextInfo ||
+          unwrappedDirect.ptvMessage?.contextInfo ||
           unwrappedDirect.documentMessage?.contextInfo ||
           unwrappedDirect.audioMessage?.contextInfo ||
           unwrappedDirect.stickerMessage?.contextInfo ||
@@ -564,12 +700,14 @@ async function processIncomingMessage(sock, msg, onMessage) {
             (botLid && cleanQuotedNum === botLid)
           );
 
+          const quotedStanzaId = String(contextInfo.stanzaId);
+          const cachedViewOnce = viewOnceCache.get(`${chatId}:${quotedStanzaId}`) || null;
           const rawQMsg = contextInfo.quotedMessage || {};
-          const isQuotedViewOnce = isViewOnceMessage(rawQMsg);
+          const isQuotedViewOnce = isViewOnceMessage(rawQMsg) || Boolean(cachedViewOnce?.isViewOnce);
           const qMsg = unwrapMessage(rawQMsg);
 
           const qImage = qMsg.imageMessage;
-          const qVideo = qMsg.videoMessage;
+          const qVideo = qMsg.videoMessage || qMsg.ptvMessage;
           const qAudio = qMsg.audioMessage;
           const qDocument = qMsg.documentMessage;
           const qSticker = qMsg.stickerMessage;
@@ -577,10 +715,11 @@ async function processIncomingMessage(sock, msg, onMessage) {
           let qMediaKey = null;
           let qMediaType = null;
           let qMimeType = null;
+          let qDownloadType = null;
 
-          if (qImage) { qMediaKey = qImage; qMediaType = "image"; qMimeType = qImage.mimetype; }
-          else if (qVideo) { qMediaKey = qVideo; qMediaType = "video"; qMimeType = qVideo.mimetype; }
-          else if (qAudio) { qMediaKey = qAudio; qMediaType = "audio"; qMimeType = qAudio.mimetype; }
+          if (qImage) { qMediaKey = qImage; qMediaType = "image"; qMimeType = qImage.mimetype; qDownloadType = "image"; }
+          else if (qVideo) { qMediaKey = qVideo; qMediaType = "video"; qMimeType = qVideo.mimetype; qDownloadType = "video"; }
+          else if (qAudio) { qMediaKey = qAudio; qMediaType = "audio"; qMimeType = qAudio.mimetype; qDownloadType = "audio"; }
           else if (qDocument) {
             const docMime = String(qDocument.mimetype || "").toLowerCase();
             const isAudioDocument = docMime.startsWith("audio/") || /(mp3|mpeg|ogg|opus|wav|m4a|aac|amr|mid|flac)/i.test(docMime);
@@ -589,8 +728,18 @@ async function processIncomingMessage(sock, msg, onMessage) {
             qMediaKey = qDocument;
             qMediaType = isAudioDocument ? "audio" : (isImageDocument ? "image" : (isVideoDocument ? "video" : "document"));
             qMimeType = qDocument.mimetype;
+            qDownloadType = "document";
           }
-          else if (qSticker) { qMediaKey = qSticker; qMediaType = "sticker"; qMimeType = qSticker.mimetype || "image/webp"; }
+          else if (qSticker) { qMediaKey = qSticker; qMediaType = "sticker"; qMimeType = qSticker.mimetype || "image/webp"; qDownloadType = "sticker"; }
+
+          // WhatsApp Android/iOS costuma remover mediaKey/url/directPath ao citar visualização única.
+          // Quando isso acontece, recuperamos o objeto original salvo em cache ao receber a mensagem.
+          if (cachedViewOnce && (!qMediaKey || !hasMediaDownloadCredentials(qMediaKey))) {
+            qMediaKey = cachedViewOnce.raw;
+            qMediaType = cachedViewOnce.type;
+            qMimeType = cachedViewOnce.mimeType;
+            qDownloadType = cachedViewOnce.dlType || cachedViewOnce.type;
+          }
 
           let qMedia = null;
           if (qMediaKey) {
@@ -612,7 +761,7 @@ async function processIncomingMessage(sock, msg, onMessage) {
               getBuffer: async () => {
                 if (_qCachedBuffer) return _qCachedBuffer;
                 const { getFileBuffer } = require("../functions/api");
-                const dlType = qDocument && qMediaKey === qDocument ? "document" : qMediaType;
+                const dlType = qDownloadType || qMediaType;
                 _qCachedBuffer = await getFileBuffer(qMediaKey, dlType);
                 return _qCachedBuffer;
               }
@@ -620,7 +769,7 @@ async function processIncomingMessage(sock, msg, onMessage) {
           }
 
           quoted = {
-            messageId: String(contextInfo.stanzaId),
+            messageId: quotedStanzaId,
             userId: quotedParticipant || userId,
             username: null,
             fromMe: isQuotedFromMe,
@@ -631,6 +780,8 @@ async function processIncomingMessage(sock, msg, onMessage) {
               qMsg.extendedTextMessage?.text ||
               qMsg.imageMessage?.caption ||
               qMsg.videoMessage?.caption ||
+              qMsg.ptvMessage?.caption ||
+              cachedViewOnce?.text ||
               ""
           };
         }
@@ -691,7 +842,7 @@ async function processIncomingMessage(sock, msg, onMessage) {
           },
           media: (() => {
             const imageMsg = unwrappedDirect.imageMessage;
-            const videoMsg = unwrappedDirect.videoMessage;
+            const videoMsg = unwrappedDirect.videoMessage || unwrappedDirect.ptvMessage;
             const audioMsg = unwrappedDirect.audioMessage;
             const documentMsg = unwrappedDirect.documentMessage;
             const stickerMsg = unwrappedDirect.stickerMessage;
@@ -716,16 +867,28 @@ async function processIncomingMessage(sock, msg, onMessage) {
 
             if (!mediaKey) return null;
 
+            const dlType = documentMsg && mediaKey === documentMsg ? "document" : mediaType;
+            const isMediaViewOnce = isDirectViewOnce || Boolean(mediaKey.viewOnce);
+            if (isMediaViewOnce && msg.key?.id && hasMediaDownloadCredentials(mediaKey)) {
+              viewOnceCache.set(`${chatId}:${msg.key.id}`, {
+                type: mediaType,
+                mimeType,
+                dlType,
+                isViewOnce: true,
+                text,
+                raw: { ...mediaKey }
+              });
+            }
+
             let _cachedBuffer = null;
             return {
               type: mediaType,
               mimeType,
-              isViewOnce: isDirectViewOnce || Boolean(mediaKey.viewOnce),
+              isViewOnce: isMediaViewOnce,
               raw: mediaKey,
               getBuffer: async () => {
                 if (_cachedBuffer) return _cachedBuffer;
                 const { getFileBuffer } = require("../functions/api");
-                const dlType = documentMsg && mediaKey === documentMsg ? "document" : mediaType;
                 _cachedBuffer = await getFileBuffer(mediaKey, dlType);
                 return _cachedBuffer;
               }
@@ -832,35 +995,16 @@ async function processIncomingMessage(sock, msg, onMessage) {
               );
             }
 
-            // CORREÇÃO: Forçando o tipo de mídia para formato de música e desativando o modo PTT (Push-to-Talk / Gravador de Voz)
+            const prepared = await prepareWhatsAppAudio(audio, {
+              ptt: data.ptt === true,
+              mimetype: data.mimetype
+            });
             const messagePayload = {
               caption,
-              mimetype: "audio/mp4",
-              ptt: false,
-              fileName: data.filename || "audio.mp3"
+              ...prepared
             };
             if (Array.isArray(data.mentions) && data.mentions.length) {
               messagePayload.mentions = data.mentions;
-            }
-
-            if (Buffer.isBuffer(audio)) {
-              messagePayload.audio = audio;
-            } else if (typeof audio === "string" && /^https?:\/\//i.test(audio)) {
-              messagePayload.audio = { url: audio };
-            } else if (typeof audio === "string") {
-              const resolvedPath = path.isAbsolute(audio)
-                ? audio
-                : path.join(process.cwd(), audio);
-
-              if (!fs.existsSync(resolvedPath)) {
-                throw new Error(
-                  `[WHATSAPP] Arquivo não encontrado: ${resolvedPath}`
-                );
-              }
-
-              messagePayload.audio = fs.readFileSync(resolvedPath);
-            } else {
-              throw new Error("[WHATSAPP] Formato de áudio inválido.");
             }
 
             await sendWhatsAppMedia(chatId, messagePayload, { quoted: msg });
@@ -1090,43 +1234,11 @@ async function sendAudio(
   audio,
   caption
 ) {
+  const prepared = await prepareWhatsAppAudio(audio, { ptt: false });
   const payload = {
     caption: caption || "Áudio recebido",
-    mimetype: "audio/mpeg",
-    ptt: false
+    ...prepared
   };
-
-  const isRemoteUrl =
-    typeof audio === "string" &&
-    /^https?:\/\//i.test(audio);
-
-  if (isRemoteUrl) {
-
-    payload.audio = {
-
-      url: audio
-
-    };
-
-  } else if (typeof audio === "string") {
-
-    const resolvedPath = path.isAbsolute(audio)
-      ? audio
-      : path.join(process.cwd(), audio);
-
-    if (!fs.existsSync(resolvedPath)) {
-      throw new Error(
-        `[WHATSAPP] Arquivo não encontrado: ${resolvedPath}`
-      );
-    }
-
-    payload.audio = fs.readFileSync(resolvedPath);
-
-  } else {
-
-    payload.audio = audio;
-
-  }
 
   const result = await sendWhatsAppMedia(
     chatId,

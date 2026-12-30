@@ -126,6 +126,78 @@ async function react(message, emoji, add) {
     }
 }
 
+function clearActiveTimer(executionKey, options = {}) {
+    const existingTimer = activeTimers.get(executionKey);
+    if (!existingTimer) return;
+    const cancel = options.clearSchedule || clearTimeout;
+    if (typeof cancel === "function") {
+        cancel(existingTimer);
+    }
+    activeTimers.delete(executionKey);
+}
+
+async function resolveExpiredTask(message, taskState, options = {}, now = getNow(options)) {
+    const executionKey = getTaskExecutionKey(message, taskState.id);
+    clearActiveTimer(executionKey, options);
+    const centralAccountId = options.centralAccountId !== undefined
+        ? options.centralAccountId
+        : message.centralAccountId;
+    try {
+        const resolved = await executeTask(
+            message,
+            centralAccountId,
+            taskState,
+            now
+        );
+        return { ok: true, ...resolved };
+    } catch (error) {
+        console.error("[ECONOMY_TASK] Falha ao concluir tarefa expirada:", error);
+        economy.clearWebTask(message, taskState.id);
+        return { ok: false, error };
+    }
+}
+
+function scheduleWebExecution(message, centralAccountId, taskState, options = {}) {
+    if (!taskState || taskState.status !== "pending") return;
+    const executionKey = getTaskExecutionKey(message, taskState.id);
+    if (activeTimers.has(executionKey)) return;
+    const schedule = options.schedule || setTimeout;
+    const delayMs = Math.max(0, taskState.completesAt - getNow(options));
+    let timer;
+    timer = schedule(async () => {
+        try {
+            const currentTask = economy.getWebTaskState(message);
+            if (!currentTask || currentTask.id !== taskState.id ||
+                currentTask.status === "completed") {
+                return;
+            }
+            const remainingMs = currentTask.completesAt - getNow(options);
+            if (remainingMs > 0) {
+                if (activeTimers.get(executionKey) === timer) {
+                    activeTimers.delete(executionKey);
+                }
+                scheduleWebExecution(message, centralAccountId, currentTask, options);
+                return;
+            }
+            await executeTask(
+                message,
+                centralAccountId,
+                currentTask,
+                getNow(options)
+            );
+        } catch (error) {
+            console.error("[ECONOMY_TASK] Falha ao concluir tarefa web agendada:", error);
+            economy.clearWebTask(message, taskState.id);
+        } finally {
+            if (activeTimers.get(executionKey) === timer) {
+                activeTimers.delete(executionKey);
+            }
+        }
+    }, delayMs);
+    if (typeof timer?.unref === "function") timer.unref();
+    activeTimers.set(executionKey, timer);
+}
+
 function scheduleExecution(message, taskState, options, delayMs) {
     const executionKey = getTaskExecutionKey(message, taskState.id);
     const schedule = options.schedule || setTimeout;
@@ -137,7 +209,7 @@ function scheduleExecution(message, taskState, options, delayMs) {
                 currentTask.status === "completed") {
                 return;
             }
-            const remainingMs = taskState.completesAt - getNow(options);
+            const remainingMs = currentTask.completesAt - getNow(options);
             if (remainingMs > 0) {
                 scheduleExecution(message, taskState, options, remainingMs);
                 return;
@@ -155,6 +227,7 @@ function scheduleExecution(message, taskState, options, delayMs) {
             }
         } catch (error) {
             console.error("[ECONOMY_TASK] Falha ao concluir tarefa:", error);
+            economy.clearWebTask(message, taskState.id);
             try {
                 await (options.reply || message.reply).call(message, {
                     text: "❌ Não foi possível concluir a tarefa. Tente iniciá-la novamente."
@@ -194,6 +267,33 @@ async function startTask(message, task, options = {}) {
             });
         }
         taskOptions = { bet: parsedBet.amount };
+    }
+
+    const now = getNow(options);
+    const existingTask = economy.getWebTaskState(message);
+    if (existingTask?.status === "pending" && now >= existingTask.completesAt) {
+        const resolved = await resolveExpiredTask(message, existingTask, options, now);
+        const replyFn = options.reply || message.reply;
+        if (resolved.ok) {
+            const payload = resolved.replyPayload || (
+                typeof resolved.state?.result === "string"
+                    ? { text: resolved.state.result }
+                    : null
+            );
+            if (payload) {
+                await replyFn.call(message, payload);
+            }
+            if (existingTask.task === task) {
+                if (!payload) {
+                    return replyFn.call(message, { text: "✅ Sua tarefa anterior foi concluída." });
+                }
+                return payload;
+            }
+        } else {
+            await replyFn.call(message, {
+                text: "⚠️ Uma tarefa anterior pendente expirou e não pôde ser concluída, então foi cancelada."
+            });
+        }
     }
 
     const status = economy.getDailyTaskStatuses(message).find(item => item.key === task);
@@ -240,6 +340,8 @@ module.exports = {
     taskCommands,
     getPlatformTaskDelayMs,
     executeTask,
+    resolveExpiredTask,
+    scheduleWebExecution,
     startTask,
     _internals: {
         activeExecutions,

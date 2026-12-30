@@ -4,6 +4,64 @@ const communityVip = require("../../../functions/communityVip");
 const globalVipService = require("../../../functions/globalVipService");
 const QRCode = require("qrcode");
 
+const VIP_STORE_LABELS = {
+    bot_store: "loja do bot",
+    resets: "resets",
+    community_market: "Mercado Local",
+    cosmetics: "cosméticos"
+};
+
+function formatPercent(basisPoints) {
+    return `${(basisPoints / 100).toLocaleString("pt-BR")}%`;
+}
+
+function localVipBenefitLines(message, vip, prefix) {
+    if (!vip || !economy.getScope(message)) return [];
+    const benefits = [];
+
+    if (vip.vaultTaxDiscountType === "percent" && vip.vaultTaxDiscountBasisPoints > 0) {
+        benefits.push(`• Desconto no imposto do cofre: ${formatPercent(vip.vaultTaxDiscountBasisPoints)}`);
+    } else if (vip.vaultTaxDiscountType === "fixed" && vip.vaultTaxDiscountAmount > 0) {
+        benefits.push(`• Desconto no imposto do cofre: até ${economy.formatMoney(vip.vaultTaxDiscountAmount)}`);
+    }
+
+    if (vip.vaultWithdrawalsPerDay > 1) {
+        benefits.push(`• Movimentações no cofre por dia: ${vip.vaultWithdrawalsPerDay} depósitos e ${vip.vaultWithdrawalsPerDay} saques`);
+    }
+
+    const discountStores = Array.isArray(vip.purchaseDiscountStores)
+        ? vip.purchaseDiscountStores.map(store => VIP_STORE_LABELS[store]).filter(Boolean)
+        : [];
+    if (vip.purchaseDiscountBasisPoints > 0 && discountStores.length) {
+        benefits.push(`• Desconto nas compras: ${formatPercent(vip.purchaseDiscountBasisPoints)} (${discountStores.join(", ")})`);
+    }
+
+    const dailyParts = [];
+    if (vip.dailyBonusSatcoins > 0) dailyParts.push(`+${economy.formatMoney(vip.dailyBonusSatcoins)}`);
+    if (vip.dailyBonusMonochromes > 0) {
+        dailyParts.push(`+${vip.dailyBonusMonochromes} ${vip.dailyBonusMonochromes === 1 ? "Monocromo" : "Monocromos"}`);
+    }
+    if (dailyParts.length) {
+        benefits.push(`• Bônus diário extra: ${dailyParts.join(" e ")}`);
+    }
+
+    if (Array.isArray(vip.vipCommands) && vip.vipCommands.length) {
+        benefits.push(`• Comandos exclusivos: ${vip.vipCommands.map(cmd => `${prefix}${cmd}`).join(", ")}`);
+    }
+
+    if (message.platform === "whatsapp" && vip.customStickerTagVipOnly) {
+        benefits.push("• Tag pessoal de figurinha exclusiva para VIPs");
+    }
+
+    if (message.platform === "discord" && vip.discordRoleId) {
+        const role = message.raw?.guild?.roles?.cache?.get?.(vip.discordRoleId);
+        const roleLabel = role?.name || `ID ${vip.discordRoleId}`;
+        benefits.push(`• Cargo exclusivo: ${roleLabel}`);
+    }
+
+    return benefits;
+}
+
 function localVipStatus(message, userId) {
     if (!economy.getScope(message)) return "Consulte em um grupo ou servidor para ver o VIP local.";
     const vip = economy.getCommunityVip(message);
@@ -331,6 +389,7 @@ O bot não envia avisos automáticos quando o VIP termina. Acompanhe a expiraç�
             : globalStatus.active
                 ? globalStatus.remainingText
                 : "Inativo";
+        const prefix = message.prefix || "!";
         const lines = [
             "👑 *RESUMO DO VIP*",
             `🌐 VIPG global (Conta Central): ${globalLabel}`,
@@ -339,7 +398,11 @@ O bot não envia avisos automáticos quando o VIP termina. Acompanhe a expiraç�
         if (central && globalStatus.expiresAt) {
             lines.push(`Expiração VIPG: ${vipHelper.formatDateTimeDetailed(globalStatus.expiresAt)}`);
         }
-        lines.push("", `Use ${message.prefix || "!"}vip ajuda para ver o tutorial e os comandos.`);
+        const benefitLines = localVipBenefitLines(message, local, prefix);
+        if (benefitLines.length) {
+            lines.push("", "✨ *Benefícios do VIP local:*", ...benefitLines);
+        }
+        lines.push("", `Use ${prefix}vip ajuda para ver o tutorial e os comandos.`);
         return message.reply({ text: lines.join("\n") });
     }
 };

@@ -89,6 +89,10 @@ function readCatalog() {
             character.passivas = [];
             migrated = true;
         }
+        if (character && character.wallpaper === undefined) {
+            character.wallpaper = null;
+            migrated = true;
+        }
     }
     for (const effect of Array.isArray(catalog?.efeitos) ? catalog.efeitos : []) {
         if (effect && typeof effect === "object" && effect.afinidadeId === undefined) {
@@ -320,6 +324,7 @@ function validateCatalog(catalog) {
             }
         }
         validateCharacterImageReference(character.media, character.id);
+        validateCharacterWallpaperReference(character.wallpaper, character.id);
         const cloneEnabled = character.podeClonarGolpes === true;
         if (cloneEnabled) {
             const cloneMove = catalog.golpes.find(move => move.id === character.golpeClonagemId);
@@ -332,6 +337,14 @@ function validateCatalog(catalog) {
         if (Array.isArray(character.golpesPermanentes) &&
             character.golpesPermanentes.some(id => !moveIds.has(id))) {
             throw new Error(`O personagem ${character.id} referencia golpes permanentes inexistentes.`);
+        }
+        if (character.fraseMarcante !== undefined && character.fraseMarcante !== null) {
+            if (typeof character.fraseMarcante !== "string") {
+                throw new Error(`A frase marcante do personagem ${character.id} precisa ser texto.`);
+            }
+            if (character.fraseMarcante.length > 300) {
+                throw new Error(`A frase marcante do personagem ${character.id} deve ter até 300 caracteres.`);
+            }
         }
         if (!Number.isInteger(character.limiteGolpesAprendidos) &&
             character.limiteGolpesAprendidos !== null) {
@@ -369,6 +382,13 @@ function validateCharacterImageReference(media, characterId) {
     if (image?.type !== "photo" || typeof image.file !== "string" ||
         !image.file || path.basename(image.file) !== image.file) {
         throw new Error(`A referência de imagem do personagem ${characterId} é inválida.`);
+    }
+}
+
+function validateCharacterWallpaperReference(wallpaper, characterId) {
+    if (wallpaper === undefined || wallpaper === null) return;
+    if (typeof wallpaper !== "string" || !wallpaper || path.basename(wallpaper) !== wallpaper) {
+        throw new Error(`A referência de wallpaper do personagem ${characterId} é inválida.`);
     }
 }
 
@@ -601,7 +621,7 @@ function writeCharacterImageFile(file, buffer) {
     fs.writeFileSync(path.join(MEDIA_DIR, file), buffer);
 }
 
-function buildCharacter(catalog, id, input, media) {
+function buildCharacter(catalog, id, input, media, wallpaper = null) {
     const presenceEffects = input.efeitosPresenca ?? [];
     if (!Array.isArray(presenceEffects)) {
         throw new Error("Os efeitos de presença do personagem precisam ser uma lista.");
@@ -613,6 +633,7 @@ function buildCharacter(catalog, id, input, media) {
         sexo: String(input.sexo || "").trim().toLocaleLowerCase(),
         raridade: String(input.raridade || ""),
         media,
+        wallpaper: wallpaper ?? null,
         passivas: Array.isArray(input.passivas) ? input.passivas.map(passive => ({ ...passive })) : [],
         hp: Number(input.hp),
         mana: Number(input.mana),
@@ -639,6 +660,11 @@ function buildCharacter(catalog, id, input, media) {
         throw new Error("Selecione uma raridade válida para o personagem.");
     }
     if (input.afinidades?.length) character.afinidades = [...new Set(input.afinidades.map(Number))];
+    if (typeof input.fraseMarcante === "string" && input.fraseMarcante.trim()) {
+        const quote = input.fraseMarcante.trim();
+        if (quote.length > 300) throw new Error("A frase marcante do personagem deve ter até 300 caracteres.");
+        character.fraseMarcante = quote;
+    }
     if (input.passivas !== undefined && !Array.isArray(input.passivas)) {
         throw new Error("As passivas do personagem precisam ser uma lista.");
     }
@@ -650,12 +676,13 @@ function buildCharacter(catalog, id, input, media) {
     return character;
 }
 
-function saveCharacter(catalog, input, imageBuffer = null) {
+function saveCharacter(catalog, input, imageBuffer = null, wallpaperBuffer = null) {
     const id = nextId(catalog.personagens);
     const previousMoveCount = catalog.golpes.length;
     let imagePath;
+    let wallpaperPath;
     try {
-        const character = buildCharacter(catalog, id, input, []);
+        const character = buildCharacter(catalog, id, input, [], null);
         catalog.personagens.push(character);
         validateCatalog(catalog);
         if (imageBuffer) {
@@ -664,17 +691,26 @@ function saveCharacter(catalog, input, imageBuffer = null) {
             imagePath = path.join(MEDIA_DIR, image.file);
             validateCatalog(catalog);
         }
+        if (wallpaperBuffer) {
+            const format = detectImageFormat(wallpaperBuffer);
+            const file = `${id}-wallpaper-${Date.now()}-${crypto.randomBytes(4).toString("hex")}.${format.ext}`;
+            writeCharacterImageFile(file, wallpaperBuffer);
+            character.wallpaper = file;
+            wallpaperPath = path.join(MEDIA_DIR, file);
+            validateCatalog(catalog);
+        }
         writeCatalog(catalog);
         return character;
     } catch (error) {
         if (catalog.personagens.at(-1)?.id === id) catalog.personagens.pop();
         catalog.golpes.length = previousMoveCount;
         if (imagePath && fs.existsSync(imagePath)) fs.unlinkSync(imagePath);
+        if (wallpaperPath && fs.existsSync(wallpaperPath)) fs.unlinkSync(wallpaperPath);
         throw error;
     }
 }
 
-function updateCharacter(catalog, id, input, imageBuffer = null) {
+function updateCharacter(catalog, id, input, imageBuffer = null, wallpaperBuffer = null, options = {}) {
     const numericId = Number(id);
     const index = catalog.personagens.findIndex(character => character.id === numericId);
     if (!Number.isInteger(numericId) || numericId < 0 || index < 0) {
@@ -683,19 +719,27 @@ function updateCharacter(catalog, id, input, imageBuffer = null) {
 
     const original = catalog.personagens[index];
     const previousMoveCount = catalog.golpes.length;
+    const removeWallpaper = options?.removeWallpaper === true && !wallpaperBuffer;
     let newImagePath = null;
+    let newWallpaperPath = null;
     let candidate;
     try {
         candidate = buildCharacter(
             catalog,
             numericId,
             { ...input, passivas: input.passivas ?? original.passivas ?? [] },
-            original.media || []
+            original.media || [],
+            removeWallpaper ? null : (original.wallpaper ?? null)
         );
         if (imageBuffer) {
             const format = detectImageFormat(imageBuffer);
             const file = `${numericId}-${Date.now()}-${crypto.randomBytes(4).toString("hex")}.${format.ext}`;
             candidate.media = [{ type: "photo", file }];
+        }
+        if (wallpaperBuffer) {
+            const format = detectImageFormat(wallpaperBuffer);
+            const file = `${numericId}-wallpaper-${Date.now()}-${crypto.randomBytes(4).toString("hex")}.${format.ext}`;
+            candidate.wallpaper = file;
         }
         catalog.personagens[index] = candidate;
         validateCatalog(catalog);
@@ -703,11 +747,16 @@ function updateCharacter(catalog, id, input, imageBuffer = null) {
             newImagePath = path.join(MEDIA_DIR, candidate.media[0].file);
             writeCharacterImageFile(candidate.media[0].file, imageBuffer);
         }
+        if (wallpaperBuffer) {
+            newWallpaperPath = path.join(MEDIA_DIR, candidate.wallpaper);
+            writeCharacterImageFile(candidate.wallpaper, wallpaperBuffer);
+        }
         writeCatalog(catalog);
     } catch (error) {
         catalog.personagens[index] = original;
         catalog.golpes.length = previousMoveCount;
         if (newImagePath && fs.existsSync(newImagePath)) fs.unlinkSync(newImagePath);
+        if (newWallpaperPath && fs.existsSync(newWallpaperPath)) fs.unlinkSync(newWallpaperPath);
         throw error;
     }
 
@@ -715,10 +764,25 @@ function updateCharacter(catalog, id, input, imageBuffer = null) {
     const newImage = candidate.media?.[0]?.file;
     if (oldImage && oldImage !== newImage &&
         !catalog.personagens.some(character =>
-            character.id !== numericId && character.media.some(image => image.file === oldImage)
+            character.id !== numericId && (
+                character.media.some(image => image.file === oldImage) ||
+                character.wallpaper === oldImage
+            )
         )) {
         const oldImagePath = path.join(MEDIA_DIR, oldImage);
         if (fs.existsSync(oldImagePath)) fs.unlinkSync(oldImagePath);
+    }
+    const oldWallpaper = original.wallpaper;
+    const newWallpaper = candidate.wallpaper;
+    if (oldWallpaper && oldWallpaper !== newWallpaper &&
+        !catalog.personagens.some(character =>
+            character.id !== numericId && (
+                character.wallpaper === oldWallpaper ||
+                character.media.some(image => image.file === oldWallpaper)
+            )
+        )) {
+        const oldWallpaperPath = path.join(MEDIA_DIR, oldWallpaper);
+        if (fs.existsSync(oldWallpaperPath)) fs.unlinkSync(oldWallpaperPath);
     }
     return candidate;
 }

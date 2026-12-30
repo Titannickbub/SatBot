@@ -796,6 +796,18 @@ function makeMoveManagementPayload(message, profile, characterId, catalog, optio
     };
 }
 
+function formatCharacterQuote(platform, character) {
+    const quote = typeof character?.fraseMarcante === "string" ? character.fraseMarcante.trim() : "";
+    if (!quote) return "";
+    if (platform === "discord") {
+        return `\n> *“${escapeMarkdown(quote)}”*`;
+    }
+    if (platform === "telegram") {
+        return `\n<blockquote><i>“${escapeHtml(quote)}”</i></blockquote>`;
+    }
+    return `\n> _“${quote}”_`;
+}
+
 function formatCharacterCaption(platform, character, ownedCharacter = null, ascensao = 0) {
     const rarity = catalogStore.RARITY_LABELS[character.raridade] || character.raridade;
     const sex = catalogStore.SEX_LABELS[character.sexo] || character.sexo;
@@ -803,13 +815,14 @@ function formatCharacterCaption(platform, character, ownedCharacter = null, asce
     const ownership = ownedCharacter
         ? `\n🆙 Seu nível: ${ownedCharacter.level} · ✨ Ascensão disponível: ${ascensao}`
         : "";
+    const quote = formatCharacterQuote(platform, character);
     if (platform === "discord") {
-        return `🎴 **${escapeMarkdown(character.nome)}**\n✨ **${escapeMarkdown(rarity)}** · 🎬 ${escapeMarkdown(base)} · ⚧️ ${escapeMarkdown(sex)} · 🆔 \`${character.id}\`${ownership}`;
+        return `🎴 **${escapeMarkdown(character.nome)}**\n✨ **${escapeMarkdown(rarity)}** · 🎬 ${escapeMarkdown(base)} · ⚧️ ${escapeMarkdown(sex)} · 🆔 \`${character.id}\`${ownership}${quote}`;
     }
     if (platform === "telegram") {
-        return `🎴 <b>${escapeHtml(character.nome)}</b>\n✨ <b>${escapeHtml(rarity)}</b> · 🎬 ${escapeHtml(base)} · ⚧️ ${escapeHtml(sex)} · 🆔 <code>${character.id}</code>${ownership}`;
+        return `🎴 <b>${escapeHtml(character.nome)}</b>\n✨ <b>${escapeHtml(rarity)}</b> · 🎬 ${escapeHtml(base)} · ⚧️ ${escapeHtml(sex)} · 🆔 <code>${character.id}</code>${ownership}${quote}`;
     }
-    return `🎴 *Personagem:* ${character.nome}\n✨ *Raridade:* ${rarity} · 🎬 *Base:* ${base} · ⚧️ *Sexo:* ${sex} · 🆔 ${character.id}${ownership}`;
+    return `🎴 *Personagem:* ${character.nome}\n✨ *Raridade:* ${rarity} · 🎬 *Base:* ${base} · ⚧️ *Sexo:* ${sex} · 🆔 ${character.id}${ownership}${quote}`;
 }
 
 function sortCharactersByBase(characters) {
@@ -1388,10 +1401,11 @@ async function showCardFromInteraction(
     }
 
     const fileName = `rpg-personagem-${character.id}.png`;
+    const quote = formatCharacterQuote("discord", character);
     const embed = new EmbedBuilder()
         .setColor(Number.parseInt((RARITY_COLORS[character.raridade] || RARITY_COLORS.comum).slice(1), 16))
         .setTitle(character.nome)
-        .setDescription(`✨ **${escapeMarkdown(catalogStore.RARITY_LABELS[character.raridade] || character.raridade)}** · 🎬 **Base:** ${escapeMarkdown(character.base || "Sem base")} · ⚧️ **Sexo:** ${escapeMarkdown(catalogStore.SEX_LABELS[character.sexo] || character.sexo)}`)
+        .setDescription(`✨ **${escapeMarkdown(catalogStore.RARITY_LABELS[character.raridade] || character.raridade)}** · 🎬 **Base:** ${escapeMarkdown(character.base || "Sem base")} · ⚧️ **Sexo:** ${escapeMarkdown(catalogStore.SEX_LABELS[character.sexo] || character.sexo)}${quote}`)
         .setImage(`attachment://${fileName}`)
         .setFooter({ text: `ID ${character.id} · Catálogo RPG global` });
     return interaction.reply({

@@ -34,6 +34,8 @@ function normalizeUserId(platform, userId) {
 }
 
 function createMarriageService({ store = defaultStore, now = () => Date.now() } = {}) {
+    let cleanupHandle = null;
+
     function readFresh(scope, data) {
         const timestamp = now();
         const pending = data.pending.filter(request => {
@@ -47,6 +49,36 @@ function createMarriageService({ store = defaultStore, now = () => Date.now() } 
         return data;
     }
 
+    function cleanupExpired() {
+        if (typeof store.listAll !== "function") return 0;
+        let removed = 0;
+        for (const { scope, data } of store.listAll()) {
+            const before = data.pending.length;
+            readFresh(scope, data);
+            removed += before - data.pending.length;
+        }
+        return removed;
+    }
+
+    function startCleanup(intervalMs = REQUEST_TTL_MS) {
+        if (cleanupHandle) return;
+        cleanupExpired();
+        cleanupHandle = setInterval(() => {
+            try {
+                cleanupExpired();
+            } catch (error) {
+                console.error("[CASAMENTO] Falha ao limpar pedidos expirados:", error);
+            }
+        }, intervalMs);
+        if (typeof cleanupHandle.unref === "function") cleanupHandle.unref();
+    }
+
+    function stopCleanup() {
+        if (!cleanupHandle) return;
+        clearInterval(cleanupHandle);
+        cleanupHandle = null;
+    }
+
     function getMarriage(message, userId = message?.userId) {
         return getMarriages(message, userId)[0] || null;
     }
@@ -56,7 +88,7 @@ function createMarriageService({ store = defaultStore, now = () => Date.now() } 
         if (!scope) return [];
         const targetId = normalizeUserId(scope.platform, userId);
         if (!targetId) return [];
-        const data = store.load(scope);
+        const data = readFresh(scope, store.load(scope));
         if (deduplicateMarriages(data, scope.platform)) store.save(scope, data);
         return data.marriages
             .filter(item => item && (
@@ -201,7 +233,7 @@ function createMarriageService({ store = defaultStore, now = () => Date.now() } 
         const scope = getScope(message);
         if (!scope) return { error: "O casamento só pode ser usado em grupos do WhatsApp/Telegram ou em servidores do Discord." };
         const normalizedUser = normalizeUserId(scope.platform, userId);
-        const data = store.load(scope);
+        const data = readFresh(scope, store.load(scope));
         if (deduplicateMarriages(data, scope.platform)) store.save(scope, data);
         const marriages = data.marriages.filter(item =>
             normalizeUserId(scope.platform, item.firstId) === normalizedUser ||
@@ -224,7 +256,7 @@ function createMarriageService({ store = defaultStore, now = () => Date.now() } 
         const normalizedPartnerId = normalizeUserId(scope.platform, partnerId);
         if (!normalizedPartnerId) return { error: "Marque seu parceiro ou responda a uma mensagem dele para confirmar o divórcio." };
 
-        const data = store.load(scope);
+        const data = readFresh(scope, store.load(scope));
         if (deduplicateMarriages(data, scope.platform)) store.save(scope, data);
         const existing = data.marriages.find(item =>
             item && pairKey(scope.platform, item.firstId, item.secondId) ===
@@ -240,7 +272,21 @@ function createMarriageService({ store = defaultStore, now = () => Date.now() } 
         return { marriage: existing };
     }
 
-    return { getScope, getMarriage, getMarriages, getMarriageWithPartner, getPending, request, accept, reject, divorce, divorceWithPartner };
+    return {
+        getScope,
+        getMarriage,
+        getMarriages,
+        getMarriageWithPartner,
+        getPending,
+        request,
+        accept,
+        reject,
+        divorce,
+        divorceWithPartner,
+        cleanupExpired,
+        startCleanup,
+        stopCleanup
+    };
 }
 
 function formatMarriageForUser(marriage, platform, userId) {

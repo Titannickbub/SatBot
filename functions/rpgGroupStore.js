@@ -1,7 +1,8 @@
 const fs = require("fs");
 const path = require("path");
 
-const DEFAULT_FILE = path.join(__dirname, "..", "settings", "rpg", "grupos.json");
+const DEFAULT_DIR = path.join(__dirname, "..", "settings", "rpg", "grupos");
+const DEFAULT_LEGACY_FILE = path.join(__dirname, "..", "settings", "rpg", "grupos.json");
 
 function emptyProfile() {
     return {
@@ -15,6 +16,32 @@ function emptyProfile() {
 
 function clone(value) {
     return JSON.parse(JSON.stringify(value));
+}
+
+function sanitizeGroupFileName(groupKey) {
+    const raw = String(groupKey || "").trim();
+    if (!raw) throw new Error("Grupo RPG não identificado.");
+    const safe = raw.replace(/[\\/:*?"<>|]/g, "_");
+    if (!safe || safe === "." || safe === "..") {
+        throw new Error("Identificador de arquivo de grupo RPG inválido.");
+    }
+    return `${safe}.json`;
+}
+
+function resolveGroupFile(dirPath, groupKey) {
+    const resolvedDir = path.resolve(dirPath);
+    const resolvedFile = path.resolve(resolvedDir, sanitizeGroupFileName(groupKey));
+    if (path.dirname(resolvedFile) !== resolvedDir) {
+        throw new Error("Caminho de arquivo de grupo RPG inválido.");
+    }
+    return resolvedFile;
+}
+
+function writeJsonAtomic(filePath, payload) {
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    const temporaryPath = `${filePath}.${process.pid}.tmp`;
+    fs.writeFileSync(temporaryPath, `${JSON.stringify(payload, null, 2)}\n`, "utf8");
+    fs.renameSync(temporaryPath, filePath);
 }
 
 function normalizeProfile(profile) {
@@ -81,16 +108,66 @@ function normalizeProfile(profile) {
     return value;
 }
 
-function createRpgGroupStore({ filePath = DEFAULT_FILE } = {}) {
+function normalizeGroup(group) {
+    if (!group || typeof group !== "object" || Array.isArray(group)) {
+        throw new Error("Dados RPG de grupo inválidos.");
+    }
+    const normalized = {
+        enabled: typeof group.enabled === "boolean" ? group.enabled : false,
+        users: {}
+    };
+    const rawUsers = group.users && typeof group.users === "object" && !Array.isArray(group.users)
+        ? group.users
+        : {};
+    for (const [centralId, profile] of Object.entries(rawUsers)) {
+        normalized.users[centralId] = normalizeProfile(clone(profile));
+    }
+    return normalized;
+}
+
+function resolvePaths(nextPath, explicitLegacyPath = null) {
+    if (!nextPath) {
+        return {
+            dirPath: DEFAULT_DIR,
+            legacyFilePath: explicitLegacyPath || DEFAULT_LEGACY_FILE
+        };
+    }
+    if (String(nextPath).toLowerCase().endsWith(".json")) {
+        const legacy = explicitLegacyPath || nextPath;
+        return {
+            dirPath: path.join(path.dirname(nextPath), path.basename(nextPath, ".json")),
+            legacyFilePath: legacy
+        };
+    }
+    return {
+        dirPath: nextPath,
+        legacyFilePath: explicitLegacyPath || path.join(path.dirname(nextPath), "grupos.json")
+    };
+}
+
+function createRpgGroupStore({ dirPath = DEFAULT_DIR, filePath = null, legacyFilePath = null } = {}) {
+    const initialPaths = resolvePaths(filePath || dirPath, legacyFilePath);
+    let currentDir = initialPaths.dirPath;
+    let currentLegacyFile = initialPaths.legacyFilePath;
     let data = { groups: {} };
+    let groupFiles = new Map();
     let initialized = false;
 
-    function save() {
-        if (!filePath) throw new Error("Caminho dos dados RPG dos grupos não configurado.");
-        fs.mkdirSync(path.dirname(filePath), { recursive: true });
-        const temporaryPath = `${filePath}.${process.pid}.tmp`;
-        fs.writeFileSync(temporaryPath, `${JSON.stringify(data, null, 2)}\n`, "utf8");
-        fs.renameSync(temporaryPath, filePath);
+    function getGroupFilePath(groupKey) {
+        if (groupFiles.has(groupKey)) return groupFiles.get(groupKey);
+        return resolveGroupFile(currentDir, groupKey);
+    }
+
+    function saveGroup(groupKey) {
+        if (!currentDir) throw new Error("Diretório dos dados RPG dos grupos não configurado.");
+        const group = data.groups[groupKey] || { enabled: false, users: {} };
+        const targetFile = getGroupFilePath(groupKey);
+        writeJsonAtomic(targetFile, {
+            groupKey,
+            enabled: Boolean(group.enabled),
+            users: group.users
+        });
+        groupFiles.set(groupKey, targetFile);
     }
 
     function ensureInitialized() {
@@ -131,7 +208,7 @@ function createRpgGroupStore({ filePath = DEFAULT_FILE } = {}) {
         const profile = normalizeProfile(clone(group.users[centralId] || emptyProfile()));
         const updatedProfile = normalizeProfile(update(profile));
         group.users[centralId] = clone(updatedProfile);
-        save();
+        saveGroup(groupKey);
         return clone(updatedProfile);
     }
 
@@ -147,49 +224,108 @@ function createRpgGroupStore({ filePath = DEFAULT_FILE } = {}) {
     }
 
     function setEnabled(message, enabled) {
-        const group = getGroup(getGroupKey(message));
+        const groupKey = getGroupKey(message);
+        const group = getGroup(groupKey);
         group.enabled = Boolean(enabled);
-        save();
+        saveGroup(groupKey);
         return group.enabled;
     }
 
-    async function init(nextFilePath = filePath) {
-        if (!nextFilePath) throw new Error("Caminho dos dados RPG dos grupos não configurado.");
-        filePath = nextFilePath;
+    function migrateLegacyFile() {
+        if (!currentLegacyFile || !fs.existsSync(currentLegacyFile)) return { migrated: 0, skipped: 0 };
+        let parsed;
         try {
-            const parsed = JSON.parse(fs.readFileSync(filePath, "utf8"));
+            parsed = JSON.parse(fs.readFileSync(currentLegacyFile, "utf8"));
             if (!parsed || typeof parsed !== "object" ||
                 !parsed.groups || typeof parsed.groups !== "object" || Array.isArray(parsed.groups)) {
-                throw new Error("Arquivo de dados RPG dos grupos inválido.");
+                throw new Error("Arquivo legado grupos.json inválido.");
             }
-            data = parsed;
         } catch (error) {
-            if (error.code !== "ENOENT") throw error;
-            data = { groups: {} };
-            fs.mkdirSync(path.dirname(filePath), { recursive: true });
-            save();
+            console.error("[RPG_GROUP_STORE] Falha ao ler arquivo legado grupos.json:", error.message || error);
+            return { migrated: 0, skipped: 0, error };
         }
+
+        let migrated = 0;
+        let skipped = 0;
+        let errors = 0;
+        for (const [groupKey, rawGroup] of Object.entries(parsed.groups)) {
+            try {
+                const targetFile = resolveGroupFile(currentDir, groupKey);
+                if (data.groups[groupKey] || fs.existsSync(targetFile)) {
+                    skipped += 1;
+                    continue;
+                }
+                const normalized = normalizeGroup(rawGroup);
+                data.groups[groupKey] = normalized;
+                groupFiles.set(groupKey, targetFile);
+                saveGroup(groupKey);
+                migrated += 1;
+            } catch (error) {
+                errors += 1;
+                console.error(`[RPG_GROUP_STORE] Falha ao migrar grupo "${groupKey}":`, error.message || error);
+            }
+        }
+
+        if (errors === 0) {
+            let backupPath = `${currentLegacyFile}.migrated.bak`;
+            if (fs.existsSync(backupPath)) {
+                backupPath = `${currentLegacyFile}.migrated.${Date.now()}.bak`;
+            }
+            fs.renameSync(currentLegacyFile, backupPath);
+            console.log(`[RPG_GROUP_STORE] Migração concluída: ${migrated} grupo(s) migrado(s), ${skipped} já existente(s). Backup legado salvo em ${path.basename(backupPath)}.`);
+        }
+
+        return { migrated, skipped, errors };
+    }
+
+    async function init(nextPath = currentDir, options = {}) {
+        const explicitLegacy = nextPath !== currentDir
+            ? (options.legacyFilePath || null)
+            : (options.legacyFilePath || currentLegacyFile);
+        const resolved = resolvePaths(nextPath, explicitLegacy);
+        currentDir = resolved.dirPath;
+        currentLegacyFile = resolved.legacyFilePath;
+        data = { groups: {} };
+        groupFiles = new Map();
+
+        fs.mkdirSync(currentDir, { recursive: true });
         initialized = true;
-        const originalData = JSON.stringify(data);
-        for (const group of Object.values(data.groups)) {
-            if (!group || typeof group !== "object" || Array.isArray(group)) {
-                throw new Error("Dados RPG de grupo inválidos.");
-            }
-            if (typeof group.enabled !== "boolean") group.enabled = false;
-            if (!group.users || typeof group.users !== "object" || Array.isArray(group.users)) {
-                group.users = {};
-            }
-            for (const [centralId, profile] of Object.entries(group.users)) {
-                group.users[centralId] = normalizeProfile(profile);
+
+        const entries = fs.readdirSync(currentDir, { withFileTypes: true });
+        for (const entry of entries) {
+            if (!entry.isFile() || !entry.name.toLowerCase().endsWith(".json")) continue;
+            const entryPath = path.join(currentDir, entry.name);
+            try {
+                const rawText = fs.readFileSync(entryPath, "utf8");
+                const parsed = JSON.parse(rawText);
+                const groupKey = typeof parsed?.groupKey === "string" && parsed.groupKey.trim()
+                    ? parsed.groupKey.trim()
+                    : path.basename(entry.name, ".json");
+                const normalized = normalizeGroup(parsed);
+                data.groups[groupKey] = normalized;
+                groupFiles.set(groupKey, entryPath);
+
+                const expectedPayload = {
+                    groupKey,
+                    enabled: normalized.enabled,
+                    users: normalized.users
+                };
+                if (JSON.stringify(parsed) !== JSON.stringify(expectedPayload)) {
+                    writeJsonAtomic(entryPath, expectedPayload);
+                }
+            } catch (error) {
+                console.error(`[RPG_GROUP_STORE] Ignorando arquivo de grupo inválido/corrompido (${entry.name}):`, error.message || error);
             }
         }
-        if (JSON.stringify(data) !== originalData) save();
+
+        migrateLegacyFile();
         return data;
     }
 
     return {
         init,
         getGroupKey,
+        getGroupFilePath,
         getRpgProfile,
         updateRpgProfile,
         forScope,
@@ -198,8 +334,11 @@ function createRpgGroupStore({ filePath = DEFAULT_FILE } = {}) {
         get data() {
             return clone(data);
         },
+        get dirPath() {
+            return currentDir;
+        },
         get filePath() {
-            return filePath;
+            return currentDir;
         }
     };
 }

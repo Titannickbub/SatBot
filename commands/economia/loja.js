@@ -46,8 +46,9 @@ O bot lista resets de atividades e batalhas RPG, além de itens de proteção co
 
         const prefix = message.prefix || "!";
         const items = economy.getStoreItems();
+        const polychromeMarket = economy.getPolychromeMarket(message);
         const polychromeListing = createPolychromeListing(
-            economy.getPolychromeMarket(message),
+            polychromeMarket,
             message,
             prefix
         );
@@ -107,7 +108,7 @@ O bot lista resets de atividades e batalhas RPG, além de itens de proteção co
                     ],
                     footer: { text: "Preços e saldo são locais deste servidor" }
                 },
-                components: createDiscordStoreComponents(items, message)
+                components: createDiscordStoreComponents(items, message, polychromeMarket)
             });
         }
 
@@ -142,7 +143,7 @@ O bot lista resets de atividades e batalhas RPG, além de itens de proteção co
             ...(message.platform === "telegram"
                 ? {
                     parse_mode: "HTML",
-                    reply_markup: createTelegramStoreKeyboard(items, message)
+                    reply_markup: createTelegramStoreKeyboard(items, message, polychromeMarket)
                 }
                 : {})
         });
@@ -168,26 +169,47 @@ O bot lista resets de atividades e batalhas RPG, além de itens de proteção co
     }
 };
 
-function createDiscordStoreComponents(items, message) {
+function createDiscordStoreComponents(items, message, polychromeMarket) {
+    const options = items.map(item => ({
+        label: item.name,
+        description: `Preço: ${plainStorePrice(item, message)}`.slice(0, 100),
+        value: item.key
+    }));
+    if (polychromeMarket?.unitPrice > 0) {
+        options.push({
+            label: "Policromos",
+            description: `Preço: ${plainPolychromePrice(message)}`.slice(0, 100),
+            value: "policromo"
+        });
+    }
     const menu = new StringSelectMenuBuilder()
         .setCustomId("loja:select")
         .setPlaceholder("Selecione um item para comprar")
-        .addOptions(items.map(item => ({
-            label: item.name,
-            description: `Preço: ${plainStorePrice(item, message)}`,
-            value: item.key
-        })));
+        .addOptions(options);
 
     return [new ActionRowBuilder().addComponents(menu)];
 }
 
-function createTelegramStoreKeyboard(items, message) {
-    return {
-        inline_keyboard: items.map(item => [{
-            text: `${ITEM_EMOJIS[item.key] || "🔹"} ${item.name} — ${plainStorePrice(item, message)}`,
-            callback_data: `loja:choose:${item.key}`
-        }])
-    };
+function createTelegramStoreKeyboard(items, message, polychromeMarket) {
+    const rows = items.map(item => [{
+        text: `${ITEM_EMOJIS[item.key] || "🔹"} ${item.name} — ${plainStorePrice(item, message)}`,
+        callback_data: `loja:choose:${item.key}`
+    }]);
+    if (polychromeMarket?.unitPrice > 0) {
+        rows.push([{
+            text: `🌈 Policromos — ${plainPolychromePrice(message)}`,
+            callback_data: "loja:choose:policromo"
+        }]);
+    }
+    return { inline_keyboard: rows };
+}
+
+function plainPolychromePrice(message) {
+    const quote = economy.getPolychromePurchasePrice(message, 1);
+    if (!quote) return "indisponível";
+    return quote.discountBasisPoints
+        ? `${economy.formatMoney(quote.price)} (-${(quote.discountBasisPoints / 100).toLocaleString("pt-BR")}%; normal ${economy.formatMoney(quote.regularPrice)})`
+        : economy.formatMoney(quote.price);
 }
 
 function getStorePrice(item, message) {

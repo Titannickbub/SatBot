@@ -734,6 +734,7 @@ async function start() {
             const saveAndExit = async () => {
                 try {
                     functions.rpgBattle?.stop?.();
+                    functions.marriageService?.stopCleanup?.();
                     await functions.centralAccounts.stop();
                     process.exit(0);
                 } catch (err) {
@@ -747,10 +748,18 @@ async function start() {
         }
     }
 
+    if (functions.marriageService && typeof functions.marriageService.startCleanup === "function") {
+        try {
+            functions.marriageService.startCleanup();
+        } catch (err) {
+            console.error(`${_ts()} ❌[CORE] Falha ao iniciar limpeza de pedidos de casamento:`, err);
+        }
+    }
+
     if (functions.rpgGroupStore && typeof functions.rpgGroupStore.init === "function") {
         try {
             await functions.rpgGroupStore.init(
-                path.join(__dirname, "settings", "rpg", "grupos.json")
+                path.join(__dirname, "settings", "rpg", "grupos")
             );
             global.rpgGroupStore = functions.rpgGroupStore;
         } catch (error) {

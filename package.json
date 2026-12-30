@@ -1,7 +1,7 @@
 {
   "name": "SatBot",
-  "version": "1.4.10",
-  "description": "busca & rpg fix & cosmeticos",
+  "version": "1.4.16",
+  "description": "wallpaper engine",
   "main": "index.js",
   "scripts": {
     "test": "node --test",

@@ -112,6 +112,7 @@ module.exports = {
             ? countItems(crossplay.data.crossplayGroups)
             : 0;
         const onlyChatsWhitelist = onlyChats.whitelist || {};
+        const vipWhitelist = vip.vipOnly?.whitelist || {};
         const vipPvBypassPlatforms = Object.entries(vip.pvBypass || {})
             .filter(([, enabled]) => enabled === true)
             .map(([platform]) => platform);

@@ -185,6 +185,7 @@ a{color:inherit}button{font:inherit}
 .rpg-flip-properties span{color:#edf4ff;font-size:8px;line-height:1.3;overflow-wrap:anywhere}
 .rpg-flip-moves{display:grid;gap:5px;max-height:125px;overflow:auto;margin:0;padding:0;list-style:none}
 .rpg-flip-moves li{display:flex;justify-content:space-between;gap:7px;color:#f4eaff;font-size:8px;line-height:1.3}
+.rpg-flip-quote{margin:2px 0;padding:6px 9px;border-left:2px solid #c99eff99;border-radius:0 8px 8px 0;background:#ffffff0a;color:#e6dcff;font-size:8.5px;font-style:italic;line-height:1.38;overflow-wrap:anywhere}
 .rpg-flip-hint{margin-top:auto;color:#bc9fe7;font-size:7px;font-weight:850;letter-spacing:.13em;text-align:center}
 .character-dialog-actions{display:flex;justify-content:center;gap:9px;margin-top:12px}
 .character-dialog-actions .button{min-width:150px}
@@ -748,7 +749,10 @@ ${content}
     const weaknesses = (character.fraquezas || []).map(attributeName).join(", ") || "Nenhuma";
     const affinities = (character.afinidades || []).map(attributeName).join(", ") || "Nenhuma";
     front.innerHTML = \`<div class="rpg-flip-rarity"><span>\${escapeHtml(rarity)}</span><span>✦ ✦ ✦</span></div><div class="rpg-flip-art"><img src="\${image}" alt="Arte de \${escapeHtml(character.nome)}" onerror="this.remove()"></div><div class="rpg-flip-copy"><small>\${escapeHtml(character.base || "Sem base")} · ID \${Number(character.id)}\${details.save ? \` · NÍVEL \${details.level}\` : ""}</small><strong>\${escapeHtml(character.nome)}</strong></div><span class="rpg-flip-index">RPG · ARQUIVO DE PERSONAGENS</span>\`;
-    back.innerHTML = \`<h3>FICHA DO PERSONAGEM · Nv. \${details.level}</h3><strong>\${escapeHtml(character.nome)}</strong><small>\${escapeHtml(character.base || "Sem base")} · ID \${Number(character.id)}</small><div class="rpg-flip-stats">\${statDetails}</div><div class="rpg-flip-properties"><div><strong>FRAQUEZAS</strong><span>\${escapeHtml(weaknesses)}</span></div><div><strong>AFINIDADES</strong><span>\${escapeHtml(affinities)}</span></div></div><strong class="detail-move-group-title">GOLPES APRENDIDOS</strong><ul class="rpg-flip-moves">\${learned}</ul><strong class="detail-move-group-title">PRÓXIMOS GOLPES</strong><ul class="rpg-flip-moves">\${upcoming}</ul><span class="rpg-flip-hint">CLIQUE NA CARTA PARA VOLTAR</span>\`;
+    const quote = typeof character.fraseMarcante === "string" && character.fraseMarcante.trim()
+      ? \`<blockquote class="rpg-flip-quote">“\${escapeHtml(character.fraseMarcante.trim())}”</blockquote>\`
+      : "";
+    back.innerHTML = \`<h3>FICHA DO PERSONAGEM · Nv. \${details.level}</h3><strong>\${escapeHtml(character.nome)}</strong><small>\${escapeHtml(character.base || "Sem base")} · ID \${Number(character.id)}</small><div class="rpg-flip-stats">\${statDetails}</div><div class="rpg-flip-properties"><div><strong>FRAQUEZAS</strong><span>\${escapeHtml(weaknesses)}</span></div><div><strong>AFINIDADES</strong><span>\${escapeHtml(affinities)}</span></div></div><strong class="detail-move-group-title">GOLPES APRENDIDOS</strong><ul class="rpg-flip-moves">\${learned}</ul><strong class="detail-move-group-title">PRÓXIMOS GOLPES</strong><ul class="rpg-flip-moves">\${upcoming}</ul>\${quote}<span class="rpg-flip-hint">CLIQUE NA CARTA PARA VOLTAR</span>\`;
     card.className = \`rpg-flip-card\${rarityClass ? \` \${rarityClass}\` : ""}\`;
     card.setAttribute("aria-pressed", "false");
     card.setAttribute("aria-label", \`Carta de \${character.nome}. Clique para ver os detalhes.\`);

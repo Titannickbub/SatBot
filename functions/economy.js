@@ -741,6 +741,7 @@ function getAccount(message) {
             robberyReceivedDate: null,
             robbedByUserIds: [],
             vaultDepositDate: null,
+            vaultDepositCount: 0,
             vaultWithdrawDate: null,
             vaultWithdrawCount: 0,
             vaultLastOperationAt: null,
@@ -856,6 +857,14 @@ function getAccount(message) {
             saveScope(scope, store);
         }
     }
+    if (!Object.prototype.hasOwnProperty.call(store.accounts[accountKey], "vaultDepositCount")) {
+        store.accounts[accountKey].vaultDepositCount =
+            store.accounts[accountKey].vaultDepositDate === getLocalDate() ? 1 : 0;
+        saveScope(scope, store);
+    } else if (!Number.isSafeInteger(store.accounts[accountKey].vaultDepositCount) ||
+        store.accounts[accountKey].vaultDepositCount < 0) {
+        throw new Error("A contagem diária de depósitos do cofre desta conta está inválida.");
+    }
     if (!Object.prototype.hasOwnProperty.call(store.accounts[accountKey], "vaultWithdrawCount")) {
         store.accounts[accountKey].vaultWithdrawCount =
             store.accounts[accountKey].vaultWithdrawDate === getLocalDate() ? 1 : 0;
@@ -887,6 +896,7 @@ function moveToVault(message, amount, operation) {
     const config = normalizeVaultConfig(store.vaultConfig);
     const today = getLocalDate();
     const dateField = operation === "deposit" ? "vaultDepositDate" : "vaultWithdrawDate";
+    const countField = operation === "deposit" ? "vaultDepositCount" : "vaultWithdrawCount";
     const result = {
         moved: false,
         reason: null,
@@ -906,17 +916,14 @@ function moveToVault(message, amount, operation) {
         result.reason = "invalid_amount";
         return result;
     }
-    const vip = operation === "withdraw" && isCommunityVipActive(message, message.userId)
+    const vip = isCommunityVipActive(message, message.userId)
         ? store.communityVip
         : null;
-    const dailyLimit = operation === "withdraw"
-        ? vip?.vaultWithdrawalsPerDay || 1
-        : 1;
-    const withdrawalsToday = account.vaultWithdrawDate === today
-        ? account.vaultWithdrawCount
+    const dailyLimit = vip?.vaultWithdrawalsPerDay || 1;
+    const usedToday = account[dateField] === today
+        ? account[countField]
         : 0;
-    if ((operation === "deposit" && account[dateField] === today) ||
-        (operation === "withdraw" && withdrawalsToday >= dailyLimit)) {
+    if (usedToday >= dailyLimit) {
         result.reason = "daily_limit";
         return result;
     }
@@ -962,12 +969,8 @@ function moveToVault(message, amount, operation) {
         result.shortfall = amount - withdrawn;
     }
 
-    if (operation === "withdraw") {
-        account.vaultWithdrawDate = today;
-        account.vaultWithdrawCount = withdrawalsToday + 1;
-    } else {
-        account[dateField] = today;
-    }
+    account[dateField] = today;
+    account[countField] = usedToday + 1;
     account.vaultLastOperationAt = now;
     if (tax.amount > 0) recordDailyProfit(account, "impostoCofre", -tax.amount);
     saveScope(scope, loadScope(scope));
@@ -1833,7 +1836,7 @@ function getDailyTaskStatuses(message) {
     const vip = isCommunityVipActive(message, message.userId)
         ? store.communityVip
         : null;
-    const vaultWithdrawLimit = vip?.vaultWithdrawalsPerDay || 1;
+    const vaultDailyLimit = vip?.vaultWithdrawalsPerDay || 1;
     const tasks = [
         { key: "resgate", name: "Resgate diário", emoji: "🎁", command: "resgatar", date: account.lastClaimDate, count: account.lastClaimDate === today ? 1 : 0, limit: 1 },
         { key: "trabalho", name: "Trabalho", emoji: "💼", command: "trabalhar", date: account.workDate, count: account.workCount, limit: MAX_WORKS_PER_DAY },
@@ -1842,8 +1845,8 @@ function getDailyTaskStatuses(message) {
         { key: "cassino", name: "Cassino", emoji: "🎰", command: "cassino", date: account.casinoDate, count: account.casinoCount, limit: MAX_CASINO_PER_DAY },
         { key: "transferencia", name: "Transferências", emoji: "📤", command: "transferir", date: account.transferDate, count: account.transferCount, limit: MAX_TRANSFERS_PER_DAY },
         { key: "roubo", name: "Roubos", emoji: "🥷", command: "roubar", date: account.robberyDate, count: account.robberyCount, limit: MAX_ROBBERIES_PER_DAY },
-        { key: "depositoCofre", name: "Depósito no cofre", emoji: "🏦", command: "cofre depositar", date: account.vaultDepositDate, count: account.vaultDepositDate === today ? 1 : 0, limit: 1 },
-        { key: "saqueCofre", name: "Saque do cofre", emoji: "🏧", command: "cofre sacar", date: account.vaultWithdrawDate, count: account.vaultWithdrawCount, limit: vaultWithdrawLimit }
+        { key: "depositoCofre", name: "Depósito no cofre", emoji: "🏦", command: "cofre depositar", date: account.vaultDepositDate, count: account.vaultDepositCount, limit: vaultDailyLimit },
+        { key: "saqueCofre", name: "Saque do cofre", emoji: "🏧", command: "cofre sacar", date: account.vaultWithdrawDate, count: account.vaultWithdrawCount, limit: vaultDailyLimit }
     ];
     if (isRpgEnabled(message)) {
         const remaining = Number.isSafeInteger(account.rpgBattleRewardRemaining)
@@ -2274,6 +2277,23 @@ function completeWebTask(message, taskId, result, now = Date.now()) {
     };
     saveScope(scope, loadScope(scope));
     return { completed: true, replayed: false, state: { ...account.webTask } };
+}
+
+function clearWebTask(message, taskId) {
+    if (typeof taskId !== "string" || !taskId) {
+        return { cleared: false, reason: "invalid_id" };
+    }
+    const { account, scope } = getAccount(message);
+    const task = account.webTask;
+    if (!task || task.id !== taskId) {
+        return { cleared: false, reason: "not_found", state: task ? { ...task } : null };
+    }
+    if (task.status === "completed") {
+        return { cleared: false, reason: "already_completed", state: { ...task } };
+    }
+    account.webTask = null;
+    saveScope(scope, loadScope(scope));
+    return { cleared: true, state: null };
 }
 
 function transfer(message, recipientId, amount) {
@@ -4512,6 +4532,7 @@ module.exports = {
     getWebTaskState,
     startWebTask,
     completeWebTask,
+    clearWebTask,
     formatMoney,
     getAccount,
     listAccounts,

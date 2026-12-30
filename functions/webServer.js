@@ -3080,9 +3080,18 @@ function renderEconomyTasks(data) {
   const accountBalance = Number(data.account?.balance) || 0;
   const monochromeCount = Number(data.account?.monochromes) || 0;
   const polychromeCount = Number(data.account?.polychromes) || 0;
+  const monochromeItem = storeItems.find(item => item.key === "monocromo");
+  const monochromeUnitPrice = Number(monochromeItem?.price) || 0;
+  const monochromeVipDiscountBasisPoints = data.message && monochromeUnitPrice > 0
+    ? economy.getCommunityVipPurchasePrice(data.message, "bot_store", monochromeUnitPrice).discountBasisPoints
+    : 0;
+  const initialMonochromePrice = data.message && monochromeUnitPrice > 0
+    ? economy.getDiscountedPurchasePrice(data.message, "bot_store", monochromeUnitPrice, 0)
+    : null;
   const polychromeMarket = data.message
     ? economy.getPolychromeMarket(data.message)
     : null;
+  const polychromeConverterEnabled = polychromeMarket?.converterEnabled === true;
   const initialPolychromePrice = polychromeMarket?.unitPrice > 0
     ? economy.getPolychromePurchasePrice(data.message, 1)
     : null;
@@ -3185,8 +3194,22 @@ function renderEconomyTasks(data) {
     const purchaseAttribute = !item.product ? `data-reset-purchase="${escapeHtml(item.key)}"` : "";
     const buttonLabel = item.product ? "Comprar" : "Comprar reset";
     const icon = isShield ? "🛡️" : isMonochrome ? "🎟️" : isRpgBattle ? "⚔️" : "🔄";
+    if (isMonochrome) {
+      const priceText = initialMonochromePrice
+        ? initialMonochromePrice.discountBasisPoints
+          ? `${economy.formatMoney(initialMonochromePrice.price)} · -${(initialMonochromePrice.discountBasisPoints / 100).toLocaleString("pt-BR")}% (normal ${economy.formatMoney(initialMonochromePrice.regularPrice)})`
+          : economy.formatMoney(initialMonochromePrice.price)
+        : economy.formatMoney(item.price);
+      const monoDiscountText = monochromeVipDiscountBasisPoints
+        ? "10+ unidades: 10% de desconto · desconto VIP aplicado."
+        : "10+ unidades: 10% de desconto";
+      return `<article class="reset-card ${canPurchase ? "is-ready" : "is-unavailable"}" id="${cardId}" data-store-item="${escapeHtml(item.key)}" data-store-price="${Number(initialMonochromePrice?.price ?? item.price) || 0}">
+      <div class="reset-card-copy"><h3><span aria-hidden="true">${icon}</span> ${escapeHtml(item.name)}</h3><small class="task-status ${statusClass}" id="store-status-${escapeHtml(item.key)}">${escapeHtml(statusText)}</small><small class="store-item-detail" id="monochromeCount">Você possui ${monochromeCount} Monocromo(s)</small><small class="store-item-detail">${monoDiscountText}</small><label for="monochromeQuantity">Quantidade</label><input class="casino-bet-input" id="monochromeQuantity" type="number" min="1" step="1" value="1"><small class="store-item-detail" id="monochromePrice">Total para 1: ${escapeHtml(priceText)}</small></div>
+      <div class="reset-card-action"><button class="task-button reset-button" type="button" data-economy-purchase="${escapeHtml(item.key)}" ${canPurchase ? "" : "disabled"}>${buttonLabel}</button></div>
+    </article>`;
+    }
     return `<article class="reset-card ${canPurchase ? "is-ready" : "is-unavailable"}" id="${cardId}" data-store-item="${escapeHtml(item.key)}" data-store-price="${Number(item.price) || 0}">
-      <div class="reset-card-copy"><h3><span aria-hidden="true">${icon}</span> ${escapeHtml(item.name)}</h3><small class="task-status ${statusClass}" id="store-status-${escapeHtml(item.key)}">${escapeHtml(statusText)}</small>${isShield && shieldCharges > 0 ? `<small class="store-item-detail">Cargas restantes: ${shieldCharges}</small>` : ""}${isMonochrome ? `<small class="store-item-detail" id="monochromeCount">Você possui ${monochromeCount} Monocromo(s)</small>` : ""}</div>
+      <div class="reset-card-copy"><h3><span aria-hidden="true">${icon}</span> ${escapeHtml(item.name)}</h3><small class="task-status ${statusClass}" id="store-status-${escapeHtml(item.key)}">${escapeHtml(statusText)}</small>${isShield && shieldCharges > 0 ? `<small class="store-item-detail">Cargas restantes: ${shieldCharges}</small>` : ""}</div>
       <div class="reset-card-action"><strong>${escapeHtml(economy.formatMoney(item.price))}</strong><button class="task-button reset-button" type="button" data-economy-purchase="${escapeHtml(item.key)}" ${purchaseAttribute} ${canPurchase ? "" : "disabled"}>${buttonLabel}</button></div>
     </article>`;
   }).join("");
@@ -3217,6 +3240,30 @@ function renderEconomyTasks(data) {
       </article>`;
     })()
     : "";
+  const polychromeConverterCard = polychromeConverterEnabled
+    ? (() => {
+      const available = taskActionsAvailable && !hasPendingTask && monochromeCount > 0;
+      const status = available
+        ? "Disponível para conversão · taxa 1:1"
+        : !taskActionsAvailable
+          ? "Economia indisponível"
+          : hasPendingTask
+            ? "Aguarde a tarefa em andamento"
+            : "Sem Monocromos disponíveis";
+      const preview = monochromeCount > 0
+        ? "1 Monocromo → 1 Policromo"
+        : "Você precisa de pelo menos 1 Monocromo para converter.";
+      const maxAttr = monochromeCount > 0 ? ` max="${monochromeCount}"` : "";
+      return `<article class="reset-card ${available ? "is-ready" : "is-unavailable"}" id="convert-monochromes" data-converter="monochrome-to-polychrome">
+        <div class="reset-card-copy"><h3><span aria-hidden="true">🔄</span> Converter Monocromos em Policromos</h3><small class="task-status ${available ? "ready" : "exhausted"}" id="converter-status-monochromes">${status}</small><small class="store-item-detail" id="converterBalances">Você possui ${monochromeCount} Monocromo(s) e ${polychromeCount} Policromo(s) · taxa 1:1</small><small class="store-item-detail">Conversão unidirecional: Monocromos → Policromos.</small><label for="convertMonochromeQuantity">Quantidade</label><input class="casino-bet-input" id="convertMonochromeQuantity" type="number" min="1"${maxAttr} step="1" value="1"${available ? "" : " disabled"}><small class="store-item-detail" id="convertMonochromePreview">${preview}</small></div>
+        <div class="reset-card-action"><button class="task-button reset-button" type="button" id="convertMonochromeButton" ${available ? "" : "disabled"}>Converter</button></div>
+      </article>`;
+    })()
+    : "";
+  const monochromePricing = JSON.stringify({
+    unitPrice: monochromeUnitPrice,
+    vipDiscountBasisPoints: monochromeVipDiscountBasisPoints
+  }).replace(/</g, "\\u003c");
   const polychromePricing = JSON.stringify({
     unitPrice: polychromeMarket?.unitPrice || 0,
     quantityDiscounts: polychromeMarket?.quantityDiscounts || [],
@@ -3395,8 +3442,8 @@ function renderEconomyTasks(data) {
     </dialog>
     <p class="task-feedback" id="taskFeedback" role="status" aria-live="polite"></p>
     <section class="reset-store" id="reset-store" aria-labelledby="resetStoreTitle">
-      <header class="reset-store-heading"><h2 id="resetStoreTitle">Loja de resets</h2><p>Resets de atividades e recompensas, Escudo Anti-Roubo, Monocromos e Policromos.</p></header>
-      <div class="reset-list">${storeCards}${polychromeCard}${storeCards || polychromeCard ? "" : '<p class="reset-empty">Nenhum item disponível.</p>'}</div>
+      <header class="reset-store-heading"><h2 id="resetStoreTitle">Loja de resets</h2><p>Resets de atividades e recompensas, Escudo Anti-Roubo, Monocromos, Policromos${polychromeConverterEnabled ? " e conversor 1:1" : ""}.</p></header>
+      <div class="reset-list">${storeCards}${polychromeCard}${polychromeConverterCard}${storeCards || polychromeCard || polychromeConverterCard ? "" : '<p class="reset-empty">Nenhum item disponível.</p>'}</div>
     </section>
     <p class="tasks-note">${data.platformOffline ? "A plataforma está offline. Você pode consultar suas tarefas e uma espera pendente, mas precisa reconectar para iniciar ou concluir ações." : "Cada tarefa mantém os limites diários já usados pelos comandos do bot. A economia precisa estar ativada neste grupo ou servidor."}</p>
     <dialog class="task-result-dialog" id="taskResultDialog" aria-labelledby="taskResultTitle" aria-describedby="taskResultMessage">
@@ -3443,21 +3490,6 @@ function renderEconomyTasks(data) {
         <div class="casino-bet-actions"><button class="casino-bet-cancel" type="button" id="robberyCancel">Cancelar</button><button class="task-result-continue" type="submit">Iniciar roubo</button></div>
       </form>
     </dialog>
-    <dialog class="task-result-dialog monochrome-purchase-dialog" id="monochromePurchaseDialog" aria-labelledby="monochromePurchaseTitle">
-      <button type="button" class="task-result-close" id="monochromePurchaseClose" aria-label="Fechar compra">×</button>
-      <div class="task-result-emblem" aria-hidden="true">🎟️</div>
-      <div class="task-result-kicker">Loja da economia</div>
-      <h2 id="monochromePurchaseTitle">Quantos Monocromos deseja comprar?</h2>
-      <p class="task-result-message">O preço é ${escapeHtml(economy.formatMoney(storeItems.find(item => item.key === "monocromo")?.price || 0))} por unidade. Comprando 10 ou mais, você ganha 10% de desconto.</p>
-      <form class="casino-bet-form" id="monochromePurchaseForm">
-        <label for="monochromePurchaseInput">Quantidade</label>
-        <input class="casino-bet-input" id="monochromePurchaseInput" name="quantity" type="number" inputmode="numeric" min="1" step="1" value="1" required>
-        <p class="monochrome-purchase-summary">Total: <strong id="monochromePurchaseTotal"></strong></p>
-        <p class="casino-bet-help">O total precisa caber no seu saldo disponível.</p>
-        <p class="casino-bet-error" id="monochromePurchaseError" role="status" aria-live="polite"></p>
-        <div class="casino-bet-actions"><button class="casino-bet-cancel" type="button" id="monochromePurchaseCancel">Cancelar</button><button class="task-result-continue" type="submit">Comprar</button></div>
-      </form>
-    </dialog>
   </main><script>
     const taskContext=${contextJson};
     const defaultCasinoBet=${JSON.stringify(defaultCasinoBet)};
@@ -3466,7 +3498,7 @@ function renderEconomyTasks(data) {
     const storeItems=${storeItemsJson};
     const taskActionsAvailable=${taskActionsAvailable ? "true" : "false"};
     const minimumShieldBalance=${minimumShieldBalance};
-    const monochromePrice=${Number(storeItems.find(item => item.key === "monocromo")?.price) || 0};
+    const monochromePricing=${monochromePricing};
     const polychromePricing=${polychromePricing};
     let balanceValue=${accountBalance};
     let monochromeCount=${monochromeCount};
@@ -3506,49 +3538,144 @@ function renderEconomyTasks(data) {
         }
       });
       storeItems.forEach(item=>{
+        if(item.key==="monocromo")return;
         const button=document.querySelector('[data-economy-purchase="'+item.key+'"]');
         const label=document.getElementById("store-status-"+item.key);
         if(!button||!label)return;
         const byKey=new Map(statuses.map(status=>[status.key,status]));
-        const isMonochrome=item.key==="monocromo";
         const isShield=item.key==="shield";
         const isRpgBattle=item.key==="rpg_battle";
-        const eligible=isMonochrome
-          ?monochromeCount<Number.MAX_SAFE_INTEGER
-          :isShield
-            ?shieldCharges===0&&balanceValue>=minimumShieldBalance
-            :isRpgBattle
-              ?rpgBattleRewardRemaining===0
-              :item.requirements.length>0&&item.requirements.every(key=>Number(byKey.get(key)?.remaining)===0);
+        const eligible=isShield
+          ?shieldCharges===0&&balanceValue>=minimumShieldBalance
+          :isRpgBattle
+            ?rpgBattleRewardRemaining===0
+            :item.requirements.length>0&&item.requirements.every(key=>Number(byKey.get(key)?.remaining)===0);
         const canPurchase=taskActionsAvailable&&taskState?.status!=="pending"&&eligible&&balanceValue>=item.price;
         button.disabled=!canPurchase;
         label.textContent=canPurchase
-          ?isMonochrome||isShield?"Disponível para compra":"Limite esgotado · disponível para compra"
+          ?isShield?"Disponível para compra":"Limite esgotado · disponível para compra"
           :isShield&&shieldCharges>0
             ?"Escudo ativo · "+shieldCharges+" carga(s)"
             :isShield&&balanceValue<minimumShieldBalance
               ?"Saldo mínimo: "+formatMoney(minimumShieldBalance)
               :isRpgBattle&&!eligible
                 ?"Recompensas disponíveis: "+rpgBattleRewardRemaining+"/"+${economy.RPG_BATTLE_REWARD_STOCK}
-              :!isMonochrome&&!isShield&&!eligible
+              :!isShield&&!eligible
                 ?item.key==="all"?"Disponível quando trabalho, pesca, mineração e roubo esgotarem":"Disponível quando o limite diário acabar"
                 :balanceValue<item.price
-                  ?isMonochrome||isShield?"Saldo insuficiente":"Limite esgotado · saldo insuficiente"
+                  ?isShield?"Saldo insuficiente":"Limite esgotado · saldo insuficiente"
                   :!taskActionsAvailable
                     ?"Indisponível enquanto a plataforma estiver offline ou a economia desativada"
                     :taskState?.status==="pending"
                       ?"Aguarde a tarefa em andamento"
-                      :isMonochrome&&!eligible
-                        ?"Limite de Monocromos atingido"
-                        :"Indisponível";
+                      :"Indisponível";
         label.className="task-status "+(canPurchase?"ready":"exhausted");
         const card=button.closest(".reset-card");
         card?.classList.toggle("is-ready",canPurchase);
         card?.classList.toggle("is-unavailable",!canPurchase);
       });
+      updateMonochromePrice();
       updatePolychromePrice();
+      updateMonochromeConverter();
+    }
+    function updateCurrencyDisplays(){
+      document.getElementById("taskPageMonochromes").textContent=String(monochromeCount);
+      document.getElementById("taskPagePolychromes").textContent=String(polychromeCount);
+      const monochromeLabel=document.getElementById("monochromeCount");
+      if(monochromeLabel)monochromeLabel.textContent="Você possui "+monochromeCount+" Monocromo(s)";
+      const polychromeLabel=document.getElementById("polychromeCount");
+      if(polychromeLabel)polychromeLabel.textContent="Você possui "+polychromeCount+" Policromo(s)";
+      const converterBalances=document.getElementById("converterBalances");
+      if(converterBalances)converterBalances.textContent="Você possui "+monochromeCount+" Monocromo(s) e "+polychromeCount+" Policromo(s) · taxa 1:1";
+    }
+    function updateMonochromeConverter(){
+      const input=document.getElementById("convertMonochromeQuantity");
+      const button=document.getElementById("convertMonochromeButton");
+      const preview=document.getElementById("convertMonochromePreview");
+      const status=document.getElementById("converter-status-monochromes");
+      if(!input||!button||!preview)return null;
+      if(monochromeCount>0)input.max=String(monochromeCount);
+      else input.removeAttribute("max");
+      const canUseConverter=taskActionsAvailable&&taskState?.status!=="pending"&&monochromeCount>0;
+      input.disabled=!canUseConverter;
+      const rawValue=String(input.value||"").trim();
+      const quantity=/^\\d+$/.test(rawValue)?Number(rawValue):NaN;
+      const valid=Number.isSafeInteger(quantity)&&quantity>=1&&quantity<=monochromeCount&&Number.isSafeInteger(polychromeCount+quantity);
+      const available=canUseConverter&&valid;
+      button.disabled=!available;
+      if(monochromeCount<=0){
+        preview.textContent="Você precisa de pelo menos 1 Monocromo para converter.";
+      }else if(!Number.isSafeInteger(quantity)||quantity<1){
+        preview.textContent="Informe uma quantidade inteira maior que zero.";
+      }else if(quantity>monochromeCount){
+        preview.textContent="Você possui apenas "+monochromeCount+" Monocromo(s) disponível(is).";
+      }else if(!Number.isSafeInteger(polychromeCount+quantity)){
+        preview.textContent="Quantidade inválida para conversão.";
+      }else{
+        preview.textContent=quantity+" Monocromo(s) → "+quantity+" Policromo(s)";
+      }
+      if(status){
+        status.textContent=canUseConverter
+          ?"Disponível para conversão · taxa 1:1"
+          :!taskActionsAvailable
+            ?"Economia indisponível"
+            :taskState?.status==="pending"
+              ?"Aguarde a tarefa em andamento"
+              :"Sem Monocromos disponíveis";
+        status.className="task-status "+(canUseConverter?"ready":"exhausted");
+      }
+      const card=button.closest(".reset-card");
+      card?.classList.toggle("is-ready",available);
+      card?.classList.toggle("is-unavailable",!available);
+      return valid?quantity:null;
     }
     function formatMoney(value){return (Number(value)/100).toFixed(2).replace(/\\B(?=(\\d{3})+(?!\\d))/g," ")+"💷"}
+    function getMonochromeQuote(quantity){
+      if(!Number.isSafeInteger(quantity)||quantity<1)return null;
+      const regularPrice=monochromePricing.unitPrice*quantity;
+      if(!Number.isSafeInteger(regularPrice))return null;
+      const volumeDiscount=quantity>=10?1000:0;
+      const discountBasisPoints=Math.max(monochromePricing.vipDiscountBasisPoints,volumeDiscount);
+      const price=discountBasisPoints
+        ?Math.max(regularPrice>0?1:0,Math.round(regularPrice*(10000-discountBasisPoints)/10000))
+        :regularPrice;
+      if(!Number.isSafeInteger(price))return null;
+      return {regularPrice,price,discountBasisPoints:regularPrice>0?Math.round((regularPrice-price)*10000/regularPrice):0};
+    }
+    function updateMonochromePrice(){
+      const input=document.getElementById("monochromeQuantity");
+      const button=document.querySelector('[data-economy-purchase="monocromo"]');
+      const label=document.getElementById("monochromePrice");
+      if(!input||!button||!label)return null;
+      const rawValue=String(input.value||"").trim();
+      const quantity=/^\\d+$/.test(rawValue)?Number(rawValue):NaN;
+      const quote=getMonochromeQuote(quantity);
+      const withinLimit=Boolean(quote)&&Number.isSafeInteger(monochromeCount+quantity);
+      label.textContent=withinLimit
+        ?"Total para "+quantity+": "+formatMoney(quote.price)+(quote.discountBasisPoints?" · -"+(quote.discountBasisPoints/100).toLocaleString("pt-BR")+"% (normal "+formatMoney(quote.regularPrice)+")":"")
+        :"Informe uma quantidade inteira válida.";
+      const available=withinLimit&&taskActionsAvailable&&taskState?.status!=="pending"&&balanceValue>=quote.price;
+      button.disabled=!available;
+      const status=document.getElementById("store-status-monocromo");
+      if(status){
+        status.textContent=available
+          ?"Disponível para compra"
+          :!taskActionsAvailable
+            ?"Indisponível enquanto a plataforma estiver offline ou a economia desativada"
+            :taskState?.status==="pending"
+              ?"Aguarde a tarefa em andamento"
+              :!withinLimit
+                ?"Quantidade inválida"
+                :balanceValue<quote.price
+                  ?"Saldo insuficiente"
+                  :"Indisponível";
+        status.className="task-status "+(available?"ready":"exhausted");
+      }
+      const card=button.closest(".reset-card");
+      card?.classList.toggle("is-ready",available);
+      card?.classList.toggle("is-unavailable",!available);
+      return withinLimit?quote:null;
+    }
     function getPolychromeQuote(quantity){
       if(!Number.isSafeInteger(quantity)||quantity<1||quantity>10000)return null;
       const regularPrice=polychromePricing.unitPrice*quantity;
@@ -3858,10 +3985,7 @@ function renderEconomyTasks(data) {
         if(result.polychromes!==undefined)polychromeCount=Number(result.polychromes)||0;
         shieldCharges=Number(result.shieldCharges)||0;
         if(Number.isSafeInteger(result.rpgBattleRewardRemaining))rpgBattleRewardRemaining=result.rpgBattleRewardRemaining;
-        document.getElementById("taskPageMonochromes").textContent=String(monochromeCount);
-        document.getElementById("taskPagePolychromes").textContent=String(polychromeCount);
-        const monochromeLabel=document.getElementById("monochromeCount");
-        if(monochromeLabel)monochromeLabel.textContent="Você possui "+monochromeCount+" Monocromo(s)";
+        updateCurrencyDisplays();
         applyStatuses(result.taskStatuses||taskStatuses);
         const isMonochrome=result.itemKey==="monocromo";
         const isPolychrome=result.itemKey==="polychromes";
@@ -3887,35 +4011,6 @@ function renderEconomyTasks(data) {
         showResult({kicker:"Loja & tarefas",title:"Compra não concluída",icon:"⚠️",success:false,message:error.message},"purchase-error-"+Date.now());
       }
     }
-    const monochromePurchaseDialog=document.getElementById("monochromePurchaseDialog");
-    const monochromePurchaseInput=document.getElementById("monochromePurchaseInput");
-    function updateMonochromePurchaseTotal(){
-      const quantity=Number(monochromePurchaseInput.value);
-      const totalPrice=quantity*monochromePrice*(quantity>=10?0.9:1);
-      document.getElementById("monochromePurchaseTotal").textContent=Number.isSafeInteger(quantity)&&quantity>0&&Number.isSafeInteger(totalPrice)
-        ?formatMoney(Math.round(totalPrice))+(quantity>=10?" (10% de desconto)":"")
-        :"—";
-    }
-    monochromePurchaseInput.addEventListener("input",updateMonochromePurchaseTotal);
-    document.getElementById("monochromePurchaseClose").addEventListener("click",()=>monochromePurchaseDialog.close());
-    document.getElementById("monochromePurchaseCancel").addEventListener("click",()=>monochromePurchaseDialog.close());
-    document.getElementById("monochromePurchaseForm").addEventListener("submit",event=>{
-      event.preventDefault();
-      const quantity=Number(monochromePurchaseInput.value);
-      const totalPrice=Math.round(quantity*monochromePrice*(quantity>=10?0.9:1));
-      const error=document.getElementById("monochromePurchaseError");
-      if(!Number.isSafeInteger(quantity)||quantity<1||!Number.isSafeInteger(totalPrice)){
-        error.textContent="Informe uma quantidade inteira válida.";
-        return;
-      }
-      if(totalPrice>balanceValue){
-        error.textContent="Saldo insuficiente para essa quantidade.";
-        return;
-      }
-      error.textContent="";
-      monochromePurchaseDialog.close();
-      purchaseEconomyItem(document.querySelector('[data-economy-purchase="monocromo"]'),quantity);
-    });
     document.querySelectorAll("[data-economy-purchase]").forEach(button=>button.addEventListener("click",()=>{
       if(button.disabled)return;
       if(button.dataset.economyPurchase==="polychromes"){
@@ -3933,17 +4028,64 @@ function renderEconomyTasks(data) {
         return;
       }
       if(button.dataset.economyPurchase==="monocromo"){
-        monochromePurchaseInput.value="1";
-        document.getElementById("monochromePurchaseError").textContent="";
-        updateMonochromePurchaseTotal();
-        monochromePurchaseDialog.showModal();
-        monochromePurchaseInput.focus();
+        const rawValue=String(document.getElementById("monochromeQuantity").value||"").trim();
+        const quantity=/^\\d+$/.test(rawValue)?Number(rawValue):NaN;
+        const quote=getMonochromeQuote(quantity);
+        if(!quote||!Number.isSafeInteger(monochromeCount+quantity)){
+          document.getElementById("monochromePrice").textContent="Informe uma quantidade inteira válida.";
+          return;
+        }
+        if(quote.price>balanceValue){
+          document.getElementById("monochromePrice").textContent="Saldo insuficiente para essa quantidade.";
+          return;
+        }
+        purchaseEconomyItem(button,quantity);
         return;
       }
       purchaseEconomyItem(button);
     }));
+    document.getElementById("monochromeQuantity")?.addEventListener("input",updateMonochromePrice);
     document.getElementById("polychromeQuantity")?.addEventListener("input",updatePolychromePrice);
+    document.getElementById("convertMonochromeQuantity")?.addEventListener("input",updateMonochromeConverter);
+    document.getElementById("convertMonochromeButton")?.addEventListener("click",async()=>{
+      const button=document.getElementById("convertMonochromeButton");
+      if(!button||button.disabled||taskState?.status==="pending")return;
+      const quantity=updateMonochromeConverter();
+      if(!quantity)return;
+      button.disabled=true;
+      try{
+        const result=await taskRequest("/api/account/local/convert-monochromes",{quantity});
+        if(result.monochromes!==undefined)monochromeCount=Number(result.monochromes)||0;
+        if(result.polychromes!==undefined)polychromeCount=Number(result.polychromes)||0;
+        if(Number.isFinite(result.balanceValue)){
+          balanceValue=result.balanceValue;
+          document.getElementById("taskPageBalance").textContent=result.balance;
+        }
+        updateCurrencyDisplays();
+        const convertInput=document.getElementById("convertMonochromeQuantity");
+        if(convertInput)convertInput.value="1";
+        applyStatuses(result.taskStatuses||taskStatuses);
+        showResult({
+          kicker:"Loja & tarefas",
+          title:"Conversão concluída",
+          icon:"🔄",
+          message:result.monochromesConverted+" Monocromo(s) convertido(s) em "+result.polychromesGained+" Policromo(s) na taxa 1:1.",
+          amountLabel:"Convertido",
+          amountFormatted:result.monochromesConverted+" → "+result.polychromesGained,
+          extraLabel:"Monocromos restantes",
+          extraValue:result.monochromes,
+          resultLabel:"Policromos atuais",
+          resultValue:result.polychromes,
+          balanceFormatted:result.balance
+        },"convert-"+Date.now());
+      }catch(error){
+        applyStatuses(taskStatuses);
+        showResult({kicker:"Loja & tarefas",title:"Conversão não concluída",icon:"⚠️",success:false,message:error.message},"convert-error-"+Date.now());
+      }
+    });
+    updateMonochromePrice();
     updatePolychromePrice();
+    updateMonochromeConverter();
     resumeTask();
   </script></body></html>`;
 }
@@ -3965,7 +4107,8 @@ function renderLocalAccount(data) {
     ? `<span class="local-avatar-frost-marks" aria-hidden="true">${["top", "upper-right", "right", "lower-right", "bottom", "lower-left", "left", "upper-left"].map(position => `<span class="local-avatar-frost-mark local-avatar-frost-${position}">❄</span>`).join("")}</span>`
     : "";
   const pageClass = data.profileEffect ? "profile-frozen" : "";
-  const localHeroClasses = ["local-hero", "profile-card", "profile-themed-background", hasProfileOutline ? "profile-outline" : "", pageClass].filter(Boolean).join(" ");
+  const hasRpgWallpaper = Boolean(data.rpgCharacter?.wallpaperUrl);
+  const localHeroClasses = ["local-hero", "profile-card", "profile-themed-background", hasProfileOutline ? "profile-outline" : "", hasRpgWallpaper ? "has-rpg-wallpaper" : "", pageClass].filter(Boolean).join(" ");
   const groupType = data.platform === "discord" ? "Servidor" : "Grupo";
   const currency = amount => economy.formatMoney(Number(amount) || 0);
   const accountStats = `<article class="economy-card">
@@ -4010,9 +4153,11 @@ function renderLocalAccount(data) {
     ? `<a class="admin-panel-button" href="/painel-admin?plataforma=${encodeURIComponent(data.platform)}&grupo=${encodeURIComponent(data.groupId)}">⚙ Painel de administração</a>`
     : "";
   const offlineNotice = renderLocalConnectionNotice(data);
-  const rpgCharacterArt = data.rpgCharacter
-    ? `<img class="rpg-character-art" src="${escapeHtml(data.rpgCharacter.imageUrl)}" alt="" aria-hidden="true">`
-    : "";
+  const rpgCharacterArt = hasRpgWallpaper
+    ? `<img class="rpg-character-wallpaper" src="${escapeHtml(data.rpgCharacter.wallpaperUrl)}" alt="" aria-hidden="true"><span class="rpg-character-wallpaper-scrim" aria-hidden="true"></span>`
+    : data.rpgCharacter?.imageUrl
+      ? `<img class="rpg-character-art" src="${escapeHtml(data.rpgCharacter.imageUrl)}" alt="" aria-hidden="true">`
+      : "";
 
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>${escapeHtml(data.groupName)} · ${safeBotName}</title><style>
     ${homeStyles()}
@@ -4129,6 +4274,9 @@ function renderLocalAccount(data) {
     .profile-card .local-avatar-frame{width:84px;height:84px;border-radius:26px;border-color:#72e7b0aa;box-shadow:0 0 0 3px #58d6a31f,0 0 22px #58d6a344}
     .profile-card .local-avatar{width:72px;height:72px;border-radius:18px}
     .profile-card .rpg-character-art{position:absolute;z-index:0;inset:0 0 0 auto;width:min(34%,260px);height:100%;object-fit:contain;object-position:right center;opacity:.2;pointer-events:none;mask-image:linear-gradient(to left,#000 0%,transparent 100%);-webkit-mask-image:linear-gradient(to left,#000 0%,transparent 100%)}
+    .profile-card .rpg-character-wallpaper{position:absolute;z-index:0;inset:0;display:block;width:100%;height:100%;max-width:none;object-fit:cover;object-position:center;border-radius:0;pointer-events:none}
+    .profile-card .rpg-character-wallpaper-scrim{position:absolute;z-index:0;inset:0;background:linear-gradient(90deg,rgba(7,10,18,.78) 0%,rgba(7,10,18,.48) 52%,rgba(7,10,18,.22) 100%);pointer-events:none}
+    .profile-card.has-rpg-wallpaper:not(.profile-outline):after{display:none}
     .local-hero-actions{margin-left:auto}
     .local-hero-action-links{gap:8px}
     .local-offline-notice{border-radius:14px}
@@ -4298,7 +4446,7 @@ function renderLocalBank(data) {
         <select id="bankVaultAction" name="action"><option value="deposit">Depositar no cofre</option><option value="withdraw">Sacar para a carteira</option></select>
         <label for="bankVaultAmount">Valor em SatCoins</label>
         <input id="bankVaultAmount" name="amount" type="text" inputmode="decimal" placeholder="${(data.vaultConfig.minimumMovement / 100).toFixed(2)}" autocomplete="off" required>
-        <small>Mínimo: ${currency(data.vaultConfig.minimumMovement)}. Um depósito por dia; membros podem sacar uma vez e VIPs até ${data.communityVip.vaultWithdrawalsPerDay} vez(es) por dia local.</small>
+        <small>Mínimo: ${currency(data.vaultConfig.minimumMovement)}. Membros podem depositar e sacar uma vez e VIPs até ${data.communityVip.vaultWithdrawalsPerDay} vez(es) por dia local.</small>
         <div class="bank-vault-tax-paid" id="bankVaultTaxPaid" hidden>Imposto pago nesta operação: <strong></strong></div>
         <button type="submit">Confirmar operação</button>
         <p class="local-feedback" id="bankVaultFeedback" role="status" aria-live="polite"></p>
@@ -7183,43 +7331,57 @@ function renderEconomyAdmin(data) {
     storeItemCreateForm.addEventListener("submit",async event=>{event.preventDefault();const form=event.currentTarget;const saved=await saveStore({action:"add",item:{name:form.elements.name.value,category:form.elements.category.value,price:form.elements.price.value,quantity:form.elements.quantity.value,rarity:form.elements.rarity.value||null}},"Item adicionado.");if(saved)form.reset()});
     storeItemEditForm.addEventListener("submit",async event=>{event.preventDefault();const form=event.currentTarget,id=form.elements.id.value;const saved=await saveStore({action:"edit",itemId:Number(id),item:{name:form.elements.name.value,category:form.elements.category.value,price:form.elements.price.value,quantity:form.elements.quantity.value,rarity:form.elements.rarity.value||null}},"Item atualizado.");if(saved)clearStoreForm()});
     document.getElementById("cancelStoreEdit").addEventListener("click",clearStoreForm);
-    const tiersNode=document.getElementById("signalTiers"),featuredNode=document.getElementById("signalFeatured"),rarityTabs=document.getElementById("signalRarityTabs");let activeRarity=rarities[0].key;
+    const tiersNode=document.getElementById("signalTiers"),featuredNode=document.getElementById("signalFeatured"),rarityTabs=document.getElementById("signalRarityTabs"),signalForm=document.getElementById("signalForm"),signalSubmit=signalForm.querySelector('[type="submit"]');let activeRarity=rarities[0].key,signalState=null,signalLoaded=false;
     function checkboxGroup(parent,title,items,selected,type){
       const group=document.createElement("div"),heading=document.createElement("strong"),list=document.createElement("div");group.className="prize-group";heading.textContent=title;list.className="checks";group.append(heading,list);
       if(!items.length){const empty=document.createElement("small");empty.className="empty";empty.textContent="Nenhum item disponível.";list.append(empty)}
-      for(const item of items){const label=document.createElement("label"),input=document.createElement("input"),text=document.createElement("span");label.className="check";input.type="checkbox";input.dataset.prizeType=type;input.value=String(item.key??item.id);input.checked=selected.includes(input.value);text.textContent=(item.name||item.label)+(item.price===undefined?"":" · "+formatMoney(item.price));label.append(input,text);list.append(label)}
+      const selectedSet=new Set((Array.isArray(selected)?selected:[]).map(String));
+      for(const item of items){const label=document.createElement("label"),input=document.createElement("input"),text=document.createElement("span");label.className="check";input.type="checkbox";input.dataset.prizeType=type;input.value=String(item.key??item.id);input.checked=selectedSet.has(input.value);const itemLabel=(item.name||item.label)+(item.price===undefined?"":" · "+formatMoney(item.price));input.dataset.prizeLabel=type==="background"?"Fundo "+(item.name||item.label):type==="outline"?"Outline "+(item.name||item.label):(item.name||item.label);text.textContent=itemLabel;label.append(input,text);list.append(label)}
       parent.append(group);
     }
+    function syncSignalFeatured(preferredValues=null){
+      const selected=new Set((preferredValues!==null?preferredValues:[...featuredNode.selectedOptions].map(option=>option.value)).map(String));
+      const seen=new Set();
+      featuredNode.replaceChildren();
+      for(const input of tiersNode.querySelectorAll('input[type="checkbox"][data-prize-type]:checked')){
+        const type=input.dataset.prizeType,value=type+":"+input.value;
+        if(seen.has(value))continue;
+        seen.add(value);
+        const node=new Option(input.dataset.prizeLabel||value,value);
+        node.selected=selected.has(value);
+        featuredNode.append(node);
+      }
+    }
+    tiersNode.addEventListener("change",event=>{if(event.target.matches('input[type="checkbox"][data-prize-type]'))syncSignalFeatured()});
     function renderSignal(state){
-      signalState=state;const cfg=state.localSignalSearch||state;document.getElementById("signalForm").elements.enabled.checked=cfg.enabled;document.getElementById("signalForm").elements.specializedEnabled.checked=cfg.specializedEnabled;document.getElementById("signalForm").elements.price.value=money(cfg.price);tiersNode.replaceChildren();
+      signalState=state;signalLoaded=true;signalSubmit.disabled=false;
+      const cfg=state.localSignalSearch||state;signalForm.elements.enabled.checked=Boolean(cfg.enabled);signalForm.elements.specializedEnabled.checked=cfg.specializedEnabled!==false;signalForm.elements.price.value=money(cfg.price);tiersNode.replaceChildren();
       rarityTabs.replaceChildren();
       for(const rarity of rarities){const tab=document.createElement("button");tab.type="button";tab.id="signalRarityTab-"+rarity.key;tab.setAttribute("role","tab");tab.setAttribute("aria-controls","signalRarityPanel-"+rarity.key);tab.setAttribute("aria-selected",String(rarity.key===activeRarity));tab.textContent=rarity.label;tab.addEventListener("click",()=>{activeRarity=rarity.key;renderSignalVisibility()});rarityTabs.append(tab)}
-      for(const rarity of rarities){const tier=cfg.tiers[rarity.key],fieldset=document.createElement("fieldset"),legend=document.createElement("legend"),grid=document.createElement("div");fieldset.className="tier";fieldset.id="signalRarityPanel-"+rarity.key;fieldset.setAttribute("role","tabpanel");fieldset.setAttribute("aria-labelledby","signalRarityTab-"+rarity.key);fieldset.dataset.rarity=rarity.key;fieldset.hidden=rarity.key!==activeRarity;legend.textContent=rarity.label;grid.className="grid";
+      for(const rarity of rarities){const tier=cfg.tiers?.[rarity.key]||{chance:0,guaranteeAfter:null,cashMin:null,cashMax:null,botItems:[],marketItems:[],backgrounds:[],outlines:[],characters:[]},fieldset=document.createElement("fieldset"),legend=document.createElement("legend"),grid=document.createElement("div");fieldset.className="tier";fieldset.id="signalRarityPanel-"+rarity.key;fieldset.setAttribute("role","tabpanel");fieldset.setAttribute("aria-labelledby","signalRarityTab-"+rarity.key);fieldset.dataset.rarity=rarity.key;fieldset.hidden=rarity.key!==activeRarity;legend.textContent=rarity.label;grid.className="grid";
         const field=(labelText,name,type,value,min,max,required=true)=>{const label=document.createElement("label"),input=document.createElement("input");label.textContent=labelText;input.name=name;input.type=type;input.value=value;if(min!==undefined)input.min=min;if(max!==undefined)input.max=max;input.required=required;label.append(input);grid.append(label)};
         field("Chance (%)","chance","number",tier.chance,0,100);field("Garantir após buscas (0 = sem garantia)","guaranteeAfter","number",tier.guaranteeAfter||0,0,10000);
-        field("SatCoins mínimo (opcional)","cashMin","text",tier.cashMin===null?"":money(tier.cashMin),undefined,undefined,false);field("SatCoins máximo (opcional)","cashMax","text",tier.cashMax===null?"":money(tier.cashMax),undefined,undefined,false);
+        field("SatCoins mínimo (opcional)","cashMin","text",tier.cashMin===null||tier.cashMin===undefined?"":money(tier.cashMin),undefined,undefined,false);field("SatCoins máximo (opcional)","cashMax","text",tier.cashMax===null||tier.cashMax===undefined?"":money(tier.cashMax),undefined,undefined,false);
         fieldset.append(legend,grid);
-        checkboxGroup(fieldset,"Itens da Loja do Bot",cfg.botItems,tier.botItems,"bot");
-        checkboxGroup(fieldset,"Itens do Mercado Local",cfg.marketItems,tier.marketItems.map(String),"market");
-        checkboxGroup(fieldset,"Fundos de perfil",cfg.backgrounds,tier.backgrounds,"background");
-        checkboxGroup(fieldset,"Outlines de perfil",cfg.outlines,tier.outlines,"outline");
-        checkboxGroup(fieldset,"Personagens RPG",cfg.characters.filter(item=>item.rarity===rarity.key),tier.characters,"character");tiersNode.append(fieldset);
+        checkboxGroup(fieldset,"Itens da Loja do Bot",cfg.botItems||[],tier.botItems||[],"bot");
+        checkboxGroup(fieldset,"Itens do Mercado Local",cfg.marketItems||[],(tier.marketItems||[]).map(String),"market");
+        checkboxGroup(fieldset,"Fundos de perfil",cfg.backgrounds||[],tier.backgrounds||[],"background");
+        checkboxGroup(fieldset,"Outlines de perfil",cfg.outlines||[],tier.outlines||[],"outline");
+        checkboxGroup(fieldset,"Personagens RPG",(cfg.characters||[]).filter(item=>item.rarity===rarity.key),(tier.characters||[]).map(String),"character");tiersNode.append(fieldset);
       }
-      featuredNode.replaceChildren();const selected=cfg.featured.map(item=>item.type==="market"||item.type==="character"?item.type+":"+item.id:item.type+":"+item.key),options=[];
-      for(const rarity of rarities){const tier=cfg.tiers[rarity.key];for(const key of tier.botItems)options.push({type:"bot",key,label:cfg.botItems.find(item=>item.key===key)?.name});
-        for(const id of tier.marketItems)options.push({type:"market",key:id,label:cfg.marketItems.find(item=>item.id===id)?.name});
-        for(const key of tier.backgrounds)options.push({type:"background",key,label:"Fundo "+cfg.backgrounds.find(item=>item.key===key)?.name});
-        for(const key of tier.outlines)options.push({type:"outline",key,label:"Outline "+cfg.outlines.find(item=>item.key===key)?.name});
-        for(const id of tier.characters)options.push({type:"character",key:id,label:cfg.characters.find(item=>item.id===id)?.name});
-      }
-      const seen=new Set();for(const option of options){const value=option.type+":"+option.key;if(seen.has(value))continue;seen.add(value);const node=new Option(option.label||value,value);node.selected=selected.includes(value);featuredNode.add(node)}
+      const selected=(Array.isArray(cfg.featured)?cfg.featured:[]).map(item=>item.type==="market"||item.type==="character"?item.type+":"+item.id:item.type+":"+item.key);
+      syncSignalFeatured(selected);
     }
     function renderSignalVisibility(){
       for(const tab of rarityTabs.querySelectorAll('[role="tab"]'))tab.setAttribute("aria-selected",String(tab.id==="signalRarityTab-"+activeRarity));
       for(const panel of tiersNode.querySelectorAll('[role="tabpanel"]'))panel.hidden=panel.dataset.rarity!==activeRarity;
     }
-    async function loadSignal(){try{renderSignal(await api("/api/account/local/admin-local-signal-search-state"))}catch(error){show("signalFeedback",error.message,true)}}
-    document.getElementById("signalForm").addEventListener("submit",async event=>{event.preventDefault();const form=event.currentTarget,tiers={};
+    async function loadSignal(){
+      signalLoaded=false;signalSubmit.disabled=true;show("signalFeedback","Carregando configuração atual...");
+      try{renderSignal(await api("/api/account/local/admin-local-signal-search-state"));show("signalFeedback","")}
+      catch(error){show("signalFeedback","Não foi possível carregar a configuração atual: "+error.message,true)}
+    }
+    signalForm.addEventListener("submit",async event=>{event.preventDefault();if(!signalLoaded){const message="A configuração atual ainda não foi carregada. Recarregue a página antes de salvar para não sobrescrever seus dados.";show("signalFeedback",message,true);showSignalSaveResult("Não foi possível salvar",message,true);return}const form=event.currentTarget,tiers={};
       const priceInput=form.elements.price;
       if(!priceInput.value.trim()||!priceInput.checkValidity()){
         const message="Informe um preço válido para cada busca.";
@@ -7230,9 +7392,9 @@ function renderEconomyAdmin(data) {
         const selected=type=>[...fieldset.querySelectorAll('[data-prize-type="'+type+'"]:checked')].map(input=>input.value);
         tiers[rarity]={chance:Number(fieldset.elements.chance.value),guaranteeAfter:Number(fieldset.elements.guaranteeAfter.value)||null,cashMin:cashMin||null,cashMax:cashMax||null,botItems:selected("bot"),marketItems:selected("market").map(Number),backgrounds:selected("background"),outlines:selected("outline"),characters:selected("character").map(Number)};
       }
-      const featured=[...featuredNode.selectedOptions].map(option=>{const [type,value]=option.value.split(":");return type==="market"||type==="character"?{type,id:Number(value)}:{type,key:value}});
+      const featured=[...featuredNode.selectedOptions].map(option=>{const sep=option.value.indexOf(":"),type=option.value.slice(0,sep),value=option.value.slice(sep+1);return type==="market"||type==="character"?{type,id:Number(value)}:{type,key:value}});
       if(featured.length>1){const message="Escolha somente um destaque.";show("signalFeedback",message,true);showSignalSaveResult("Não foi possível salvar",message,true);return}
-      const button=form.querySelector('[type="submit"]');button.disabled=true;show("signalFeedback","Salvando...");
+      const button=signalSubmit;button.disabled=true;show("signalFeedback","Salvando...");
       try{
         const result=await api("/api/account/local/admin-local-signal-search",{config:{enabled:form.elements.enabled.checked,specializedEnabled:form.elements.specializedEnabled.checked,price:form.elements.price.value,tiers,featured}});
         renderSignal(result);show("signalFeedback","Busca Local salva.");showSignalSaveResult("Busca Local salva","As configurações e os itens selecionados foram salvos com sucesso.");
@@ -7271,7 +7433,7 @@ function renderCommunityVipAdmin(data) {
     <section class="panel"><div><h2>Benefícios e metadados locais</h2><p class="muted">O VIPG global só conta como VIP local quando “Seguir VIPG” estiver ativado.</p></div><form id="vipSettingsForm" class="offer-form">
       <label class="toggle"><input name="followGlobalVip" type="checkbox"${data.communityVip.followGlobalVip ? " checked" : ""}> Seguir VIPG global e liberar os benefícios VIP locais</label>
       <div class="grid"><label>Desconto do imposto no cofre<select name="vaultTaxDiscountType"><option value="percent"${data.communityVip.vaultTaxDiscountType === "percent" ? " selected" : ""}>Percentual do imposto</option><option value="fixed"${data.communityVip.vaultTaxDiscountType === "fixed" ? " selected" : ""}>Valor fixo abatido</option></select></label><label id="vaultVipTaxValueLabel">${data.communityVip.vaultTaxDiscountType === "fixed" ? "Desconto fixo (SatCoins)" : "Desconto (%)"}<input name="vaultTaxDiscountValue" type="number" min="0" max="${data.communityVip.vaultTaxDiscountType === "fixed" ? "" : "100"}" step="0.01" value="${data.communityVip.vaultTaxDiscountType === "fixed" ? (data.communityVip.vaultTaxDiscountAmount / 100).toFixed(2) : data.communityVip.vaultTaxDiscountBasisPoints / 100}"></label></div>
-      <label>Saques do cofre por dia para VIPs<input name="vaultWithdrawalsPerDay" type="number" min="1" max="${economy.MAX_VIP_VAULT_WITHDRAWALS_PER_DAY}" step="1" value="${data.communityVip.vaultWithdrawalsPerDay}"><small>Não VIPs continuam limitados a um saque por dia. Limite VIP: 1–${economy.MAX_VIP_VAULT_WITHDRAWALS_PER_DAY}.</small></label>
+      <label>Movimentações do cofre por dia para VIPs (saques e depósitos)<input name="vaultWithdrawalsPerDay" type="number" min="1" max="${economy.MAX_VIP_VAULT_WITHDRAWALS_PER_DAY}" step="1" value="${data.communityVip.vaultWithdrawalsPerDay}"><small>Não VIPs continuam limitados a um depósito e um saque por dia. Limite VIP: 1–${economy.MAX_VIP_VAULT_WITHDRAWALS_PER_DAY} de cada.</small></label>
       <label>Desconto de compras VIP (%)<input name="purchaseDiscountPercent" type="number" min="0" max="90" step="0.01" value="${data.communityVip.purchaseDiscountBasisPoints / 100}"></label>
       <div><strong>Lojas com desconto</strong><div class="grid">
         <label class="toggle"><input name="purchaseDiscountStores" type="checkbox" value="bot_store"${data.communityVip.purchaseDiscountStores.includes("bot_store") ? " checked" : ""}> Loja do Bot</label>
@@ -7307,7 +7469,7 @@ function renderCommunityVipAdmin(data) {
     document.getElementById("orders").addEventListener("click",async event=>{const button=event.target.closest("[data-order-action]");if(!button)return;try{await run("order-resolve",{orderId:Number(button.dataset.id),status:button.dataset.orderAction})}catch(error){show(error.message,true)}});
     async function saveCommand(command,enabled){try{await run("command-set",{command,enabled})}catch(error){show(error.message,true)}}
     document.getElementById("commandForm").addEventListener("submit",async event=>{event.preventDefault();const form=event.currentTarget;await saveCommand(form.elements.command.value.trim(),form.elements.enabled.value==="true");form.reset()});
-    const vipSettingsForm=document.getElementById("vipSettingsForm");vipSettingsForm.elements.vaultTaxDiscountType.addEventListener("change",()=>{const fixed=vipSettingsForm.elements.vaultTaxDiscountType.value==="fixed";document.getElementById("vaultVipTaxValueLabel").firstChild.textContent=fixed?"Desconto fixo (SatCoins)":"Desconto (%)";vipSettingsForm.elements.vaultTaxDiscountValue.max=fixed?"": "100"});vipSettingsForm.addEventListener("submit",async event=>{event.preventDefault();const taxType=vipSettingsForm.elements.vaultTaxDiscountType.value,taxValue=parsePrice(vipSettingsForm.elements.vaultTaxDiscountValue.value),purchasePercent=parsePrice(vipSettingsForm.elements.purchaseDiscountPercent.value),dailySatcoins=parsePrice(vipSettingsForm.elements.dailyBonusSatcoins.value),dailyMonochromes=Number(vipSettingsForm.elements.dailyBonusMonochromes.value),vaultWithdrawalsPerDay=Number(vipSettingsForm.elements.vaultWithdrawalsPerDay.value);if(taxValue===null||purchasePercent===null||dailySatcoins===null||!Number.isSafeInteger(dailyMonochromes)||dailyMonochromes<0||!Number.isSafeInteger(vaultWithdrawalsPerDay)||vaultWithdrawalsPerDay<1||vaultWithdrawalsPerDay>${economy.MAX_VIP_VAULT_WITHDRAWALS_PER_DAY}||taxType==="percent"&&taxValue>10000||purchasePercent>9000){show("Informe valores válidos: imposto até 100%, até ${economy.MAX_VIP_VAULT_WITHDRAWALS_PER_DAY} saques VIP por dia, desconto de compra até 90% e bônus diário não negativo.",true);return}const settings={followGlobalVip:vipSettingsForm.elements.followGlobalVip.checked,vaultTaxDiscountType:taxType,...(taxType==="percent"?{vaultTaxDiscountBasisPoints:taxValue}:{vaultTaxDiscountAmount:taxValue}),vaultWithdrawalsPerDay,purchaseDiscountBasisPoints:purchasePercent,purchaseDiscountStores:Array.from(vipSettingsForm.querySelectorAll('[name="purchaseDiscountStores"]:checked')).map(input=>input.value),dailyBonusSatcoins:dailySatcoins,dailyBonusMonochromes:dailyMonochromes};if(vipSettingsForm.elements.stickerDescription){settings.stickerDescription=vipSettingsForm.elements.stickerDescription.value;settings.customStickerTagVipOnly=vipSettingsForm.elements.customStickerTagVipOnly.checked}try{await run("settings-set",settings)}catch(error){show(error.message,true)}});
+    const vipSettingsForm=document.getElementById("vipSettingsForm");vipSettingsForm.elements.vaultTaxDiscountType.addEventListener("change",()=>{const fixed=vipSettingsForm.elements.vaultTaxDiscountType.value==="fixed";document.getElementById("vaultVipTaxValueLabel").firstChild.textContent=fixed?"Desconto fixo (SatCoins)":"Desconto (%)";vipSettingsForm.elements.vaultTaxDiscountValue.max=fixed?"": "100"});vipSettingsForm.addEventListener("submit",async event=>{event.preventDefault();const taxType=vipSettingsForm.elements.vaultTaxDiscountType.value,taxValue=parsePrice(vipSettingsForm.elements.vaultTaxDiscountValue.value),purchasePercent=parsePrice(vipSettingsForm.elements.purchaseDiscountPercent.value),dailySatcoins=parsePrice(vipSettingsForm.elements.dailyBonusSatcoins.value),dailyMonochromes=Number(vipSettingsForm.elements.dailyBonusMonochromes.value),vaultWithdrawalsPerDay=Number(vipSettingsForm.elements.vaultWithdrawalsPerDay.value);if(taxValue===null||purchasePercent===null||dailySatcoins===null||!Number.isSafeInteger(dailyMonochromes)||dailyMonochromes<0||!Number.isSafeInteger(vaultWithdrawalsPerDay)||vaultWithdrawalsPerDay<1||vaultWithdrawalsPerDay>${economy.MAX_VIP_VAULT_WITHDRAWALS_PER_DAY}||taxType==="percent"&&taxValue>10000||purchasePercent>9000){show("Informe valores válidos: imposto até 100%, até ${economy.MAX_VIP_VAULT_WITHDRAWALS_PER_DAY} movimentações VIP no cofre por dia, desconto de compra até 90% e bônus diário não negativo.",true);return}const settings={followGlobalVip:vipSettingsForm.elements.followGlobalVip.checked,vaultTaxDiscountType:taxType,...(taxType==="percent"?{vaultTaxDiscountBasisPoints:taxValue}:{vaultTaxDiscountAmount:taxValue}),vaultWithdrawalsPerDay,purchaseDiscountBasisPoints:purchasePercent,purchaseDiscountStores:Array.from(vipSettingsForm.querySelectorAll('[name="purchaseDiscountStores"]:checked')).map(input=>input.value),dailyBonusSatcoins:dailySatcoins,dailyBonusMonochromes:dailyMonochromes};if(vipSettingsForm.elements.stickerDescription){settings.stickerDescription=vipSettingsForm.elements.stickerDescription.value;settings.customStickerTagVipOnly=vipSettingsForm.elements.customStickerTagVipOnly.checked}try{await run("settings-set",settings)}catch(error){show(error.message,true)}});
     const clearStickerDescription=document.getElementById("clearStickerDescription");if(clearStickerDescription)clearStickerDescription.addEventListener("click",()=>{vipSettingsForm.elements.stickerDescription.value="";vipSettingsForm.requestSubmit()});
     const roleForm=document.getElementById("roleForm");if(roleForm){roleForm.addEventListener("submit",async event=>{event.preventDefault();try{await run("role-set",{roleId:roleForm.elements.roleId.value.trim()})}catch(error){show(error.message,true)}});document.getElementById("clearRole").addEventListener("click",async()=>{try{await run("role-set",{roleId:null})}catch(error){show(error.message,true)}})}
     renderCommands(${initialCommands});
@@ -8347,7 +8509,8 @@ function renderGroupAdmin(data, pageMode = "overview") {
     const localSignalForm=document.getElementById("localSignalForm");
     const localSignalFeedback=document.getElementById("localSignalFeedback");
     const localSignalFeatured=document.getElementById("localSignalFeatured");
-    let localSignalState=null;
+    const localSignalSubmit=localSignalForm.querySelector('[type="submit"]');
+    let localSignalState=null,localSignalLoaded=false;
     function setLocalSignalFeedback(message,isError=false){
       localSignalFeedback.classList.toggle("error",isError);
       localSignalFeedback.textContent=message;
@@ -8357,7 +8520,7 @@ function renderGroupAdmin(data, pageMode = "overview") {
       if(!items.length){
         const empty=document.createElement("small");empty.textContent="Nenhum item disponível.";container.append(empty);return;
       }
-      const selected=new Set(selectedValues.map(String));
+      const selected=new Set((Array.isArray(selectedValues)?selectedValues:[]).map(String));
       for(const item of items){
         const value=String(item.value),label=document.createElement("label"),checkbox=document.createElement("input"),copy=document.createElement("span"),title=document.createElement("span"),detail=document.createElement("small");
         label.className="local-signal-check";checkbox.type="checkbox";checkbox.name=namePrefix;checkbox.value=value;checkbox.checked=selected.has(value);
@@ -8365,56 +8528,73 @@ function renderGroupAdmin(data, pageMode = "overview") {
         copy.append(title);if(item.detail)copy.append(detail);label.append(checkbox,copy);container.append(label);
       }
     }
-    function renderLocalSignalState(result){
-      const config=result.localSignalSearch||result;
-      localSignalState=config;
-      localSignalForm.elements.enabled.checked=config.enabled;
-      localSignalForm.elements.specializedEnabled.checked=config.specializedEnabled;
-      localSignalForm.elements.price.value=(config.price/100).toFixed(2);
-      for(const fieldset of localSignalForm.querySelectorAll("[data-local-signal-tier]")){
-        const rarity=fieldset.dataset.localSignalTier,tier=config.tiers[rarity];
-        fieldset.elements.chance.value=String(tier.chance);
-        fieldset.elements.guaranteeAfter.value=String(tier.guaranteeAfter||0);
-        fieldset.elements.cashMin.value=tier.cashMin===null?"":(tier.cashMin/100).toFixed(2);
-        fieldset.elements.cashMax.value=tier.cashMax===null?"":(tier.cashMax/100).toFixed(2);
-        const botItems=config.botItems.map(item=>({value:item.key,label:item.name,detail:formatStoreMoney(item.price)}));
-        const marketItems=config.marketItems.map(item=>({value:item.id,label:"#"+item.id+" · "+item.name,detail:formatStoreMoney(item.price)}));
-        const backgrounds=config.backgrounds.map(item=>({value:item.key,label:"Fundo "+item.name,detail:formatStoreMoney(item.price)}));
-        const outlines=config.outlines.map(item=>({value:item.key,label:"Outline "+item.name,detail:formatStoreMoney(item.price)}));
-        const characters=config.characters
-          .filter(item=>item.rarity===rarity)
-          .map(item=>({value:item.id,label:item.id+" · "+item.name,detail:"Personagem RPG · "+item.rarity}));
-        renderLocalSignalChecks(fieldset.querySelector("[data-local-bot-items]"),botItems,tier.botItems,"botItem");
-        renderLocalSignalChecks(fieldset.querySelector("[data-local-market-items]"),marketItems,tier.marketItems,"marketItem");
-        renderLocalSignalChecks(fieldset.querySelector("[data-local-background-items]"),backgrounds,tier.backgrounds,"backgroundItem");
-        renderLocalSignalChecks(fieldset.querySelector("[data-local-outline-items]"),outlines,tier.outlines,"outlineItem");
-        renderLocalSignalChecks(fieldset.querySelector("[data-local-character-items]"),characters,tier.characters,"characterItem");
-      }
+    function syncLocalSignalFeatured(preferredValues=null){
+      if(!localSignalState)return;
+      const config=localSignalState;
+      const selectedValues=preferredValues!==null
+        ? preferredValues
+        : [...localSignalFeatured.querySelectorAll('input[type="checkbox"]:checked')].map(input=>input.value);
+      const checkedSet=selector=>new Set([...localSignalForm.querySelectorAll(selector+" input:checked")].map(input=>input.value));
+      const botSelected=checkedSet("[data-local-bot-items]");
+      const marketSelected=checkedSet("[data-local-market-items]");
+      const bgSelected=checkedSet("[data-local-background-items]");
+      const outlineSelected=checkedSet("[data-local-outline-items]");
+      const charSelected=checkedSet("[data-local-character-items]");
       const featuredOptions=[
-        ...config.botItems.filter(item=>Object.values(config.tiers).some(tier=>tier.botItems.includes(item.key)))
+        ...(config.botItems||[]).filter(item=>botSelected.has(String(item.key)))
           .map(item=>({value:"bot:"+item.key,label:item.name,detail:"Loja do Bot"})),
-        ...config.marketItems.filter(item=>Object.values(config.tiers).some(tier=>tier.marketItems.includes(item.id)))
+        ...(config.marketItems||[]).filter(item=>marketSelected.has(String(item.id)))
           .map(item=>({value:"market:"+item.id,label:item.name,detail:"Mercado Local"})),
-        ...config.backgrounds.filter(item=>Object.values(config.tiers).some(tier=>tier.backgrounds.includes(item.key)))
+        ...(config.backgrounds||[]).filter(item=>bgSelected.has(String(item.key)))
           .map(item=>({value:"background:"+item.key,label:"Fundo "+item.name,detail:"Cosmético de perfil"})),
-        ...config.outlines.filter(item=>Object.values(config.tiers).some(tier=>tier.outlines.includes(item.key)))
+        ...(config.outlines||[]).filter(item=>outlineSelected.has(String(item.key)))
           .map(item=>({value:"outline:"+item.key,label:"Outline "+item.name,detail:"Cosmético de perfil"})),
-        ...config.characters.filter(item=>Object.values(config.tiers).some(tier=>tier.characters.includes(item.id)))
+        ...(config.characters||[]).filter(item=>charSelected.has(String(item.id)))
           .map(item=>({value:"character:"+item.id,label:item.name,detail:"Personagem RPG · "+item.rarity}))
       ];
-      renderLocalSignalChecks(
-        localSignalFeatured,
-        featuredOptions,
-        config.featured.map(item=>item.type==="market"||item.type==="character"?item.type+":"+item.id:item.type+":"+item.key),
-        "featuredItem"
+      renderLocalSignalChecks(localSignalFeatured,featuredOptions,selectedValues,"featuredItem");
+    }
+    localSignalForm.addEventListener("change",event=>{
+      if(event.target.matches("[data-local-bot-items] input,[data-local-market-items] input,[data-local-background-items] input,[data-local-outline-items] input,[data-local-character-items] input")){
+        syncLocalSignalFeatured();
+      }
+    });
+    function renderLocalSignalState(result){
+      const config=result.localSignalSearch||result;
+      localSignalState=config;localSignalLoaded=true;localSignalSubmit.disabled=false;
+      localSignalForm.elements.enabled.checked=Boolean(config.enabled);
+      localSignalForm.elements.specializedEnabled.checked=config.specializedEnabled!==false;
+      localSignalForm.elements.price.value=(config.price/100).toFixed(2);
+      for(const fieldset of localSignalForm.querySelectorAll("[data-local-signal-tier]")){
+        const rarity=fieldset.dataset.localSignalTier,tier=config.tiers?.[rarity]||{chance:0,guaranteeAfter:null,cashMin:null,cashMax:null,botItems:[],marketItems:[],backgrounds:[],outlines:[],characters:[]};
+        fieldset.elements.chance.value=String(tier.chance);
+        fieldset.elements.guaranteeAfter.value=String(tier.guaranteeAfter||0);
+        fieldset.elements.cashMin.value=tier.cashMin===null||tier.cashMin===undefined?"":(tier.cashMin/100).toFixed(2);
+        fieldset.elements.cashMax.value=tier.cashMax===null||tier.cashMax===undefined?"":(tier.cashMax/100).toFixed(2);
+        const botItems=(config.botItems||[]).map(item=>({value:item.key,label:item.name,detail:formatStoreMoney(item.price)}));
+        const marketItems=(config.marketItems||[]).map(item=>({value:item.id,label:"#"+item.id+" · "+item.name,detail:formatStoreMoney(item.price)}));
+        const backgrounds=(config.backgrounds||[]).map(item=>({value:item.key,label:"Fundo "+item.name,detail:formatStoreMoney(item.price)}));
+        const outlines=(config.outlines||[]).map(item=>({value:item.key,label:"Outline "+item.name,detail:formatStoreMoney(item.price)}));
+        const characters=(config.characters||[])
+          .filter(item=>item.rarity===rarity)
+          .map(item=>({value:item.id,label:item.id+" · "+item.name,detail:"Personagem RPG · "+item.rarity}));
+        renderLocalSignalChecks(fieldset.querySelector("[data-local-bot-items]"),botItems,tier.botItems||[],"botItem");
+        renderLocalSignalChecks(fieldset.querySelector("[data-local-market-items]"),marketItems,tier.marketItems||[],"marketItem");
+        renderLocalSignalChecks(fieldset.querySelector("[data-local-background-items]"),backgrounds,tier.backgrounds||[],"backgroundItem");
+        renderLocalSignalChecks(fieldset.querySelector("[data-local-outline-items]"),outlines,tier.outlines||[],"outlineItem");
+        renderLocalSignalChecks(fieldset.querySelector("[data-local-character-items]"),characters,tier.characters||[],"characterItem");
+      }
+      syncLocalSignalFeatured(
+        (Array.isArray(config.featured)?config.featured:[]).map(item=>item.type==="market"||item.type==="character"?item.type+":"+item.id:item.type+":"+item.key)
       );
     }
     async function openLocalSignalDialog(button){
       const scopeLabel=button.closest(".setting-card")?.querySelector(".setting-scope")?.textContent||"Grupo ou servidor";
       document.getElementById("localSignalScopeLabel").textContent=scopeLabel+" · itens e probabilidades da busca local";
+      localSignalLoaded=false;localSignalSubmit.disabled=true;
       localSignalDialog.showModal();setLocalSignalFeedback("Carregando configuração...");
       try{renderLocalSignalState(await requestAdminApi("/api/account/local/admin-local-signal-search-state"));setLocalSignalFeedback("")}
-      catch(error){setLocalSignalFeedback(error.message,true)}
+      catch(error){setLocalSignalFeedback("Não foi possível carregar a configuração atual: "+error.message,true)}
     }
     document.querySelectorAll("[data-local-signal-config]").forEach(button=>button.addEventListener("click",()=>openLocalSignalDialog(button)));
     localSignalDialog.querySelectorAll("[data-close-local-signal]").forEach(button=>button.addEventListener("click",()=>localSignalDialog.close()));
@@ -8426,7 +8606,8 @@ function renderGroupAdmin(data, pageMode = "overview") {
     });
     localSignalForm.addEventListener("submit",async event=>{
       event.preventDefault();
-      const submit=localSignalForm.querySelector('[type="submit"]');
+      if(!localSignalLoaded){setLocalSignalFeedback("A configuração atual ainda não foi carregada. Feche e abra novamente antes de salvar.",true);return}
+      const submit=localSignalSubmit;
       const tiers={};
       for(const fieldset of localSignalForm.querySelectorAll("[data-local-signal-tier]")){
         const rarity=fieldset.dataset.localSignalTier;
@@ -8444,7 +8625,7 @@ function renderGroupAdmin(data, pageMode = "overview") {
         };
       }
       const featured=[...localSignalFeatured.querySelectorAll('input[type="checkbox"]:checked')].map(input=>{
-        const [type,value]=input.value.split(":");
+        const sep=input.value.indexOf(":"),type=input.value.slice(0,sep),value=input.value.slice(sep+1);
         return type==="market"||type==="character"?{type,id:Number(value)}:{type,key:value};
       });
       if(featured.length>1){setLocalSignalFeedback("Escolha somente um destaque.",true);return}
@@ -8962,13 +9143,23 @@ async function readProfile(url, { allowEmpty = false, includeRpgCharacter = fals
     const characterId = rpgProfile.teamCharacterIds[0];
     if (Number.isSafeInteger(characterId)) {
       const character = rpgMaker.readCatalog().personagens.find(item => item.id === characterId);
-      const imageFile = character?.media?.[0]?.file;
-      if (character && typeof imageFile === "string" && path.basename(imageFile) === imageFile &&
-          fs.existsSync(path.resolve(rpgMaker.MEDIA_DIR, imageFile))) {
+      const mediaRoot = path.resolve(rpgMaker.MEDIA_DIR);
+      const hasSafeMediaFile = file => {
+        if (typeof file !== "string" || !file || path.basename(file) !== file) return false;
+        const resolved = path.resolve(mediaRoot, file);
+        return resolved.startsWith(`${mediaRoot}${path.sep}`) && fs.existsSync(resolved);
+      };
+      const hasImage = hasSafeMediaFile(character?.media?.[0]?.file);
+      const wallpaperFile = character?.wallpaper;
+      const hasWallpaper = hasSafeMediaFile(wallpaperFile);
+      if (character && (hasImage || hasWallpaper)) {
         rpgCharacter = {
           id: character.id,
           name: character.nome,
-          imageUrl: `/api/rpg/characters/${character.id}/image`
+          imageUrl: hasImage ? `/api/rpg/characters/${character.id}/image` : null,
+          wallpaperUrl: hasWallpaper
+            ? `/api/rpg/characters/${character.id}/wallpaper?v=${encodeURIComponent(wallpaperFile)}`
+            : null
         };
       }
     }
@@ -9237,9 +9428,11 @@ function buildBankApiPayload({
   today,
   vaultConfig,
   minimumVaultAmount,
-  depositUsedToday,
+  depositCountToday = 0,
+  depositUsedToday = depositCountToday > 0,
   withdrawalCountToday,
   withdrawalsPerDay,
+  depositsPerDay = withdrawalsPerDay,
   statementEntries
 }) {
   const groupType = platform === "discord" ? "server" : "group";
@@ -9279,7 +9472,7 @@ function buildBankApiPayload({
       transferMinimumMinorUnits: transferMinimum,
       transferMinimumFormatted: economy.formatMoney(transferMinimum),
       transfersPerDay: economy.MAX_TRANSFERS_PER_DAY,
-      depositsPerDay: 1,
+      depositsPerDay,
       withdrawalsPerDay
     },
     vault: {
@@ -9290,7 +9483,7 @@ function buildBankApiPayload({
       minimumAmountMinorUnits: minimumVaultAmount,
       minimumAmountFormatted: economy.formatMoney(minimumVaultAmount),
       depositUsedToday,
-      depositsRemainingToday: depositUsedToday ? 0 : 1,
+      depositsRemainingToday: Math.max(0, depositsPerDay - depositCountToday),
       withdrawalUsedToday: withdrawalCountToday > 0,
       withdrawalsRemainingToday: Math.max(0, withdrawalsPerDay - withdrawalCountToday)
     }
@@ -10816,6 +11009,38 @@ function start(options = {}) {
       return;
     }
 
+    const rpgCharacterWallpaperMatch = requestUrl.pathname.match(/^\/api\/rpg\/characters\/(\d+)\/wallpaper$/);
+    if (request.method === "GET" && rpgCharacterWallpaperMatch) {
+      const characterId = Number(rpgCharacterWallpaperMatch[1]);
+      try {
+        const character = rpgMaker.readCatalog().personagens.find(item => item.id === characterId);
+        const file = character?.wallpaper;
+        if (!character || typeof file !== "string" || !file || path.basename(file) !== file) {
+          sendJson(response, 404, { error: "Wallpaper do personagem não encontrado." });
+          return;
+        }
+        const mediaRoot = path.resolve(rpgMaker.MEDIA_DIR);
+        const wallpaperPath = path.resolve(mediaRoot, file);
+        if (!wallpaperPath.startsWith(`${mediaRoot}${path.sep}`) || !fs.existsSync(wallpaperPath)) {
+          sendJson(response, 404, { error: "Wallpaper do personagem não encontrado." });
+          return;
+        }
+        const image = fs.readFileSync(wallpaperPath);
+        const format = rpgMaker.detectImageFormat(image);
+        response.writeHead(200, {
+          "Content-Type": format.mimeType,
+          "Content-Length": image.length,
+          "Cache-Control": "public, max-age=3600",
+          "X-Content-Type-Options": "nosniff"
+        });
+        response.end(image);
+      } catch (error) {
+        console.error("[WEB] Falha ao carregar wallpaper de personagem RPG:", error.message || error);
+        sendJson(response, 500, { error: "Não foi possível carregar o wallpaper do personagem." });
+      }
+      return;
+    }
+
     if (request.method === "GET" && requestUrl.pathname === "/api/rpg-maker/catalog") {
       webLog.action = "rpg_maker.catalog_read";
       const central = await getSessionCentral(request);
@@ -10844,10 +11069,10 @@ function start(options = {}) {
       }
       let payload;
       try {
-        payload = await readJsonBody(request, 12 * 1024 * 1024);
+        payload = await readJsonBody(request, 24 * 1024 * 1024);
       } catch (error) {
         sendJson(response, error.message === "request-too-large" ? 413 : 400, {
-          error: error.message === "request-too-large" ? "A solicitação excedeu o limite de 12 MB." : "Solicitação JSON inválida."
+          error: error.message === "request-too-large" ? "A solicitação excedeu o limite de 24 MB." : "Solicitação JSON inválida."
         });
         return;
       }
@@ -10890,28 +11115,41 @@ function start(options = {}) {
           if (!catalog.fraquezas.length || !catalog.golpes.length) {
             throw new Error("Crie ao menos um atributo e um golpe antes de criar personagens.");
           }
-          let imageBuffer = null;
-          if (payload.imageData !== undefined && payload.imageData !== "") {
-            const match = typeof payload.imageData === "string"
-              ? payload.imageData.match(/^data:image\/(?:png|jpeg|gif|webp);base64,([A-Za-z0-9+/=]+)$/)
+          const decodeRpgImage = (raw, errorMessage) => {
+            if (raw === undefined || raw === "") return null;
+            const match = typeof raw === "string"
+              ? raw.match(/^data:image\/(?:png|jpeg|gif|webp);base64,([A-Za-z0-9+/=]+)$/)
               : null;
-            if (!match) throw new Error("Envie uma imagem PNG, JPEG, GIF ou WebP válida.");
-            imageBuffer = Buffer.from(match[1], "base64");
-            rpgMaker.detectImageFormat(imageBuffer);
-          }
-          const character = rpgMaker.saveCharacter(catalog, payload, imageBuffer);
+            if (!match) throw new Error(errorMessage);
+            const buffer = Buffer.from(match[1], "base64");
+            rpgMaker.detectImageFormat(buffer);
+            return buffer;
+          };
+          const imageBuffer = decodeRpgImage(payload.imageData, "Envie uma imagem PNG, JPEG, GIF ou WebP válida.");
+          const wallpaperBuffer = decodeRpgImage(payload.wallpaperData, "Envie um wallpaper PNG, JPEG, GIF ou WebP válido.");
+          const character = rpgMaker.saveCharacter(catalog, payload, imageBuffer, wallpaperBuffer);
           message = `Personagem "${character.nome}" criado com ID ${character.id}.`;
         } else if (payload.action === "character.update") {
-          let imageBuffer = null;
-          if (payload.imageData !== undefined && payload.imageData !== "") {
-            const match = typeof payload.imageData === "string"
-              ? payload.imageData.match(/^data:image\/(?:png|jpeg|gif|webp);base64,([A-Za-z0-9+/=]+)$/)
+          const decodeRpgImage = (raw, errorMessage) => {
+            if (raw === undefined || raw === "") return null;
+            const match = typeof raw === "string"
+              ? raw.match(/^data:image\/(?:png|jpeg|gif|webp);base64,([A-Za-z0-9+/=]+)$/)
               : null;
-            if (!match) throw new Error("Envie uma imagem PNG, JPEG, GIF ou WebP válida.");
-            imageBuffer = Buffer.from(match[1], "base64");
-            rpgMaker.detectImageFormat(imageBuffer);
-          }
-          const character = rpgMaker.updateCharacter(catalog, payload.id, payload, imageBuffer);
+            if (!match) throw new Error(errorMessage);
+            const buffer = Buffer.from(match[1], "base64");
+            rpgMaker.detectImageFormat(buffer);
+            return buffer;
+          };
+          const imageBuffer = decodeRpgImage(payload.imageData, "Envie uma imagem PNG, JPEG, GIF ou WebP válida.");
+          const wallpaperBuffer = decodeRpgImage(payload.wallpaperData, "Envie um wallpaper PNG, JPEG, GIF ou WebP válido.");
+          const character = rpgMaker.updateCharacter(
+            catalog,
+            payload.id,
+            payload,
+            imageBuffer,
+            wallpaperBuffer,
+            { removeWallpaper: Boolean(payload.removeWallpaper) }
+          );
           message = `Personagem "${character.nome}" atualizado.`;
         } else {
           sendJson(response, 400, { error: "Ação do RPG Maker inválida." });
@@ -11473,6 +11711,12 @@ function start(options = {}) {
               sendJson(response, 400, { error: "A economia está desativada neste grupo ou servidor." });
               return;
             }
+            const currentTask = economy.getWebTaskState(message);
+            if (currentTask?.status === "pending" && Date.now() >= currentTask.completesAt) {
+              await economyTaskFlow.resolveExpiredTask(message, currentTask, {
+                centralAccountId: central.id
+              });
+            }
             const status = economy.getDailyTaskStatuses(message).find(item => item.key === task);
             if (!status?.available) {
               sendJson(response, 409, {
@@ -11499,6 +11743,9 @@ function start(options = {}) {
                 remainingMs: Math.max(0, state.completesAt - Date.now())
               });
               return;
+            }
+            if (state.status === "pending") {
+              economyTaskFlow.scheduleWebExecution(message, central.id, state);
             }
             sendJson(response, 200, { success: true, state, cooldownSeconds });
             return;
@@ -12139,7 +12386,7 @@ function start(options = {}) {
             if (payload?.dailyBonusSatcoins !== undefined) settings.dailyBonusSatcoins = Number(payload.dailyBonusSatcoins);
             if (payload?.dailyBonusMonochromes !== undefined) settings.dailyBonusMonochromes = Number(payload.dailyBonusMonochromes);
             if (!economy.updateCommunityVipSettings(message, settings)) {
-              sendJson(response, 400, { error: `Informe configurações válidas: imposto VIP de 0 a 100%, de 1 a ${economy.MAX_VIP_VAULT_WITHDRAWALS_PER_DAY} saques VIP por dia, desconto de compra de 0 a 90%, lojas permitidas e bônus diário não negativo. A descrição de figurinha aceita até 500 caracteres.` });
+              sendJson(response, 400, { error: `Informe configurações válidas: imposto VIP de 0 a 100%, de 1 a ${economy.MAX_VIP_VAULT_WITHDRAWALS_PER_DAY} movimentações VIP no cofre por dia, desconto de compra de 0 a 90%, lojas permitidas e bônus diário não negativo. A descrição de figurinha aceita até 500 caracteres.` });
               return;
             }
             messageText = "Benefícios econômicos e configurações locais do VIP salvos.";
@@ -13452,6 +13699,84 @@ function start(options = {}) {
           }
           sendJson(response, statusCode, {
             error: statusCode === 500 ? "Não foi possível concluir a compra agora." : reason
+          });
+        }
+        return;
+      }
+
+      if (requestUrl.pathname === "/api/account/local/convert-monochromes") {
+        const platform = typeof payload?.platform === "string" ? payload.platform : "";
+        const groupId = typeof payload?.groupId === "string" ? payload.groupId : "";
+        const rawQuantity = payload?.quantity;
+        const quantity = typeof rawQuantity === "number"
+          ? rawQuantity
+          : typeof rawQuantity === "string" && /^\d+$/.test(rawQuantity.trim())
+            ? Number(rawQuantity.trim())
+            : NaN;
+        webLog.platform = platform;
+        webLog.groupId = groupId;
+        webLog.action = "local.convert_monochromes";
+        if (Number.isSafeInteger(quantity) && quantity >= 1) {
+          webLog.target = String(quantity);
+        }
+        const platformAccount = central.platformAccounts.find(account => account.platform === platform);
+        if (!platformAccount?.platformId) {
+          sendJson(response, 404, { error: "Esta plataforma não está vinculada à sua Conta Central." });
+          return;
+        }
+        if (!isValidPlatformGroupId(groupId)) {
+          sendJson(response, 400, { error: "Grupo ou servidor inválido." });
+          return;
+        }
+        if (!Number.isSafeInteger(quantity) || quantity < 1) {
+          sendJson(response, 400, { error: "Informe uma quantidade inteira válida maior que zero para converter." });
+          return;
+        }
+
+        try {
+          if (!await isPlatformGroupMember(platform, groupId, String(platformAccount.platformId))) {
+            sendJson(response, 403, { error: "Sua conta vinculada não participa mais deste grupo ou servidor." });
+            return;
+          }
+          const message = getLocalGroupMessage(platform, groupId, String(platformAccount.platformId));
+          message.displayName = platformAccount.displayName || platformAccount.username || platformAccount.platformId;
+          if (!economy.isEnabled(message)) {
+            sendJson(response, 400, { error: "A economia está desativada neste grupo ou servidor." });
+            return;
+          }
+
+          const result = economy.convertMonochromesToPolychromes(message, quantity);
+          if (!result.converted) {
+            const errorMessage = result.reason === "disabled"
+              ? "O conversor de Monocromos em Policromos está desativado pelos administradores desta comunidade."
+              : result.reason === "insufficient_monochromes"
+                ? `Você tem ${result.monochromes} Monocromo(s), mas pediu a conversão de ${quantity}. A taxa é 1:1.`
+                : "Quantidade inválida para conversão.";
+            sendJson(response, 400, { error: errorMessage });
+            return;
+          }
+
+          const updatedBalance = economy.getAccount(message).account.balance;
+          sendJson(response, 200, {
+            success: true,
+            monochromesConverted: result.monochromesConverted,
+            polychromesGained: result.polychromesGained,
+            monochromes: result.monochromes,
+            polychromes: result.polychromes,
+            balance: economy.formatMoney(updatedBalance),
+            balanceValue: updatedBalance,
+            taskStatuses: economy.getDailyTaskStatuses(message)
+          });
+        } catch (error) {
+          const reason = String(error?.message || "");
+          const statusCode = /não participa|não está vinculada/i.test(reason) ? 403
+            : /offline|não está disponível/i.test(reason) ? 503
+              : /inválid|não foi possível/i.test(reason) ? 400 : 500;
+          if (statusCode === 500 || statusCode === 503) {
+            console.error("[WEB] Falha ao converter Monocromos pelo painel:", error.message || error);
+          }
+          sendJson(response, statusCode, {
+            error: statusCode === 500 ? "Não foi possível concluir a conversão agora." : reason
           });
         }
         return;
@@ -14815,7 +15140,12 @@ function start(options = {}) {
         });
         const totalBalance = balance + vaultBalance;
         const transferMinimum = economy.MIN_TRANSFER_AMOUNT;
-        const depositUsedToday = account?.vaultDepositDate === today;
+        const depositCountToday = account?.vaultDepositDate === today
+          ? Number.isSafeInteger(account.vaultDepositCount) && account.vaultDepositCount >= 0
+            ? account.vaultDepositCount
+            : 1
+          : 0;
+        const depositUsedToday = depositCountToday > 0;
         const withdrawalCountToday = account?.vaultWithdrawDate === today
           ? Number.isSafeInteger(account.vaultWithdrawCount) && account.vaultWithdrawCount >= 0
             ? account.vaultWithdrawCount
@@ -14824,6 +15154,7 @@ function start(options = {}) {
         const withdrawalsPerDay = data.communityVip.active
           ? economy.getCommunityVip(message)?.vaultWithdrawalsPerDay || 1
           : 1;
+        const depositsPerDay = withdrawalsPerDay;
 
         sendJson(response, 200, buildBankApiPayload({
           platform,
@@ -14835,8 +15166,10 @@ function start(options = {}) {
           today,
           vaultConfig,
           minimumVaultAmount,
+          depositCountToday,
           depositUsedToday,
           withdrawalCountToday,
+          depositsPerDay,
           withdrawalsPerDay,
           statementEntries
         }));

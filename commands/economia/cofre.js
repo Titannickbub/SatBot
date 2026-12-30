@@ -59,7 +59,7 @@ module.exports = {
                 insufficient_balance: "Sua carteira não tem saldo suficiente para esse depósito.",
                 insufficient_vault: "O cofre não tem saldo suficiente para esse saque.",
                 daily_limit: action === "deposit"
-                    ? "Você já fez um depósito hoje. Tente novamente amanhã."
+                    ? "Você atingiu o limite diário de depósitos do cofre. Tente novamente amanhã."
                     : "Você atingiu o limite diário de saques do cofre. Tente novamente amanhã."
             };
             return message.reply({
