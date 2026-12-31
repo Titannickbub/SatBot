@@ -58,7 +58,7 @@ O bot detalha os lucros e despesas de hoje em cada atividade (trabalho, pesca, m
         }
 
         return message.reply({
-            text: [`*📊 LUCRO DIÁRIO*`, "━━━━━━━━━━━━━━━━━━━━━━", `*Data:* ${result.date}`, ...lines.map(line => `*${escapeMarkdown(line)}*`)].join("\n")
+            text: [`*📊 LUCRO DIÁRIO*`, "━━━━━━━━━━━━━━━━━━━━━━", `*Data:* ${result.date}`, ...lines.map(line => line ? `*${line}*` : "")].join("\n")
         });
     }
 };
@@ -74,8 +74,4 @@ function escapeHtml(value) {
         .replace(/</g, "&lt;")
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;");
-}
-
-function escapeMarkdown(value) {
-    return String(value).replace(/([*_~`\\])/g, "\\$1");
 }

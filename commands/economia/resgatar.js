@@ -101,17 +101,16 @@ O bot credita o valor do bônus diário diretamente na sua carteira.
             });
         }
 
-        const escapeMarkdown = value => String(value).replace(/([*_~`\\])/g, "\\$1");
         return message.reply({
             text: [
                 "*🎁 RESGATE DIÁRIO*",
                 "━━━━━━━━━━━━━━━━━━━━━━",
-                `*Nome:* ${escapeMarkdown(name)}`,
+                `*Nome:* ${name}`,
                 rewardLabel,
-                vipBonusLabel ? escapeMarkdown(vipBonusLabel) : null,
+                vipBonusLabel || null,
                 monochromeLabel,
                 `*Saldo atual:* ${balance}`,
-                `\n_${escapeMarkdown(status)}_`,
+                `\n_${status}_`,
                 !result.claimed ? "Tente novamente após a próxima virada do dia." : null
             ].filter(Boolean).join("\n")
         });

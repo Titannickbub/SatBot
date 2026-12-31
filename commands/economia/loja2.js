@@ -45,17 +45,20 @@ No Discord e no Telegram, selecione um item e confirme o pedido; os comandos de 
             if (platform === "telegram") {
                 return `<s>${escapeHtml(economy.formatMoney(price.regularPrice))}</s> ${escapeHtml(economy.formatMoney(price.price))} 🏷️ -${discount}`;
             }
+            if (platform === "whatsapp") {
+                return `~${economy.formatMoney(price.regularPrice)}~ *${economy.formatMoney(price.price)}* 🏷️ -${discount}`;
+            }
             return `~~${economy.formatMoney(price.regularPrice)}~~ **${economy.formatMoney(price.price)}** 🏷️ -${discount}`;
         }
 
         const prefix = message.prefix || "!";
         const groupedItems = groupItemsByCategory(store.items);
         const lines = [
-            `*${escapeMarkdown(store.title)}*`,
+            `*${store.title}*`,
             "━━━━━━━━━━━━━━━━━━━━━━",
             "",
             "*ℹ️ AVISO DOS ADMS:*",
-            `_${escapeMarkdown(store.notice)}_`,
+            `_${store.notice}_`,
             "",
             "*✨ ITENS DISPONÍVEIS*"
         ];
@@ -63,12 +66,12 @@ No Discord e no Telegram, selecione um item e confirme o pedido; os comandos de 
             lines.push("_A loja ainda não tem itens cadastrados._");
         } else {
             for (const [category, items] of groupedItems) {
-                lines.push("", `_${escapeMarkdown(category)}_`);
+                lines.push("", `_${category}_`);
                 for (const item of items) {
                     const quantity = item.quantity === null ? "∞" : `📦 ${item.quantity}`;
                     lines.push(
-                        `🏷️ ID ${item.id}. *${escapeMarkdown(item.name)}*`,
-                        `Preço: ${formatCommunityItemPrice(item, message, "markdown")}`,
+                        `🏷️ ID ${item.id}. *${item.name}*`,
+                        `Preço: ${formatCommunityItemPrice(item, message, "whatsapp")}`,
                         `Quantidade: ${quantity}`,
                         ""
                     );
@@ -79,9 +82,9 @@ No Discord e no Telegram, selecione um item e confirme o pedido; os comandos de 
             "",
             "━━━━━━━━━━━━━━━━━━━━━━",
             "*🧾 COMO COMPRAR*",
-            `\`${escapeMarkdown(prefix)}comprar <id|nome>\` ou \`${escapeMarkdown(prefix)}comprar2 <id|nome>\``,
-            `🔢 Exemplo: \`${escapeMarkdown(prefix)}comprar 1001\``,
-            `🏷️ Exemplo: \`${escapeMarkdown(prefix)}comprar Fanart\``,
+            `\`${prefix}comprar <id|nome>\` ou \`${prefix}comprar2 <id|nome>\``,
+            `🔢 Exemplo: \`${prefix}comprar 1001\``,
+            `🏷️ Exemplo: \`${prefix}comprar Fanart\``,
             "",
             "*📌 REGRAS DA LOJA LOCAL*",
             "📦 O valor é descontado automaticamente do seu saldo.",
@@ -259,8 +262,4 @@ function escapeHtml(value) {
         .replace(/</g, "&lt;")
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;");
-}
-
-function escapeMarkdown(value) {
-    return String(value).replace(/([*_~`\\])/g, "\\$1");
 }

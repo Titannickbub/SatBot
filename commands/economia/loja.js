@@ -70,6 +70,15 @@ O bot lista resets de atividades e batalhas RPG, além de itens de proteção co
             ]),
             ...(polychromeListing.length ? ["", ...polychromeListing.map(escapeHtml)] : [])
         ];
+        const whatsappItemLines = [
+            ...items.flatMap((item, index) => [
+                `${ITEM_EMOJIS[item.key] || "🔹"} ${item.position}. ${item.name}`,
+                `Preço: ${formatStorePrice(item, message, "whatsapp")}`,
+                `Raridade: ${RARITY_LABELS[item.rarity] || "Item"}`,
+                ...(index < items.length - 1 ? [""] : [])
+            ]),
+            ...(polychromeListing.length ? ["", ...polychromeListing] : [])
+        ];
         const purchaseInstructions = [
             "⏳ Resets só podem ser comprados quando o limite correspondente acabar.",
             "⚔️ O reset de batalha libera mais 5 recompensas e pode ser comprado novamente após esgotá-las. Bônus não acumulam para o dia seguinte.",
@@ -117,20 +126,20 @@ O bot lista resets de atividades e batalhas RPG, além de itens de proteção co
             "━━━━━━━━━━━━━━━━━━━━━━",
             "",
             message.platform === "telegram" ? "✨ <b>Itens disponíveis</b>" : "*✨ Itens disponíveis*",
-            ...(message.platform === "telegram" ? telegramItemLines : itemLines).map(line => line
-                ? message.platform === "telegram" ? line : `*${escapeMarkdown(line)}*`
+            ...(message.platform === "telegram" ? telegramItemLines : whatsappItemLines).map(line => line
+                ? message.platform === "telegram" ? line : `*${line}*`
                 : ""),
             "",
             message.platform === "telegram" ? "🧾 <b>COMO COMPRAR</b>" : "*🧾 COMO COMPRAR*",
             message.platform === "telegram"
                 ? `Toque em um item abaixo para confirmar a compra no grupo.\n<code>${escapeHtml(prefix)}comprar &lt;número|nome&gt;</code>`
-                : `\`${escapeMarkdown(prefix)}comprar <número|nome>\``,
+                : `\`${prefix}comprar <número|nome>\``,
             message.platform === "telegram"
                 ? `🔢 Número: <code>${escapeHtml(prefix)}comprar 1</code>`
-                : `🔢 Número: \`${escapeMarkdown(prefix)}comprar 1\``,
+                : `🔢 Número: \`${prefix}comprar 1\``,
             message.platform === "telegram"
                 ? `🏷️ Nome: <code>${escapeHtml(prefix)}comprar resetar trabalho</code>`
-                : `🏷️ Nome: \`${escapeMarkdown(prefix)}comprar resetar trabalho\``,
+                : `🏷️ Nome: \`${prefix}comprar resetar trabalho\``,
             "",
             message.platform === "telegram" ? "📌 <b>REGRAS</b>" : "*📌 REGRAS*",
             ...purchaseInstructions.map(line =>
@@ -254,7 +263,9 @@ function formatStorePrice(item, message, platform) {
     const discount = `${(price.discountBasisPoints / 100).toLocaleString("pt-BR")}%`;
     return platform === "telegram"
         ? `<s>${escapeHtml(economy.formatMoney(price.regularPrice))}</s> <b>${escapeHtml(economy.formatMoney(price.price))}</b> 🏷️ -${discount}`
-        : `~~${economy.formatMoney(price.regularPrice)}~~ **${economy.formatMoney(price.price)}** 🏷️ -${discount}`;
+        : platform === "whatsapp"
+            ? `~${economy.formatMoney(price.regularPrice)}~ ${economy.formatMoney(price.price)} 🏷️ -${discount}`
+            : `~~${economy.formatMoney(price.regularPrice)}~~ **${economy.formatMoney(price.price)}** 🏷️ -${discount}`;
 }
 
 function escapeHtml(value) {
@@ -263,8 +274,4 @@ function escapeHtml(value) {
         .replace(/</g, "&lt;")
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;");
-}
-
-function escapeMarkdown(value) {
-    return String(value).replace(/([*_~`\\])/g, "\\$1");
 }

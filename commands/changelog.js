@@ -46,15 +46,14 @@ module.exports = {
             });
         }
 
-        const escapeMarkdown = value => String(value).replace(/([*_~`\\])/g, "\\$1");
         const whatsappText = [
-            `📰 *Novidades · v${escapeMarkdown(changelog.version)}*`,
+            `📰 *Novidades · v${changelog.version}*`,
             ...(changelog.features.length
-                ? ["", "*✨ Novas funções*", ...changelog.features.map(item => `• ${escapeMarkdown(item)}`)]
+                ? ["", "*✨ Novas funções*", ...changelog.features.map(item => `• ${item}`)]
                 : []),
             "",
             "*🛠️ Correções*",
-            ...changelog.fixes.map(item => `• ${escapeMarkdown(item)}`)
+            ...changelog.fixes.map(item => `• ${item}`)
         ].join("\n");
         return message.reply({ text: whatsappText });
     }

@@ -20,10 +20,6 @@ function escapeHtml(value) {
         .replace(/'/g, "&#39;");
 }
 
-function escapeMarkdown(value) {
-    return String(value ?? "").replace(/([*_~`\\])/g, "\\$1");
-}
-
 function createResetNotice(activityName) {
     const now = new Date();
     const resetAt = new Date(now);
@@ -121,8 +117,8 @@ async function replyWorkActivity(message, {
     }
 
     const isTelegram = message.platform === "telegram";
-    const escape = isTelegram ? escapeHtml : escapeMarkdown;
-    const bold = value => isTelegram ? `<b>${escapeHtml(value)}</b>` : `*${escapeMarkdown(value)}*`;
+    const escape = isTelegram ? escapeHtml : (value => String(value ?? ""));
+    const bold = value => isTelegram ? `<b>${escapeHtml(value)}</b>` : `*${String(value ?? "")}*`;
     const heading = isTelegram ? `<b>${emoji} ${title}</b>` : `*${emoji} ${title}*`;
     const lines = [heading, "━━━━━━━━━━━━━━━━━━━━━━"];
     if (isLimited) {

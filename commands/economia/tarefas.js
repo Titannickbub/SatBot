@@ -63,7 +63,7 @@ As tarefas levam 5 segundos para concluir no bot. No painel web, o intervalo con
         }
 
         const isTelegram = message.platform === "telegram";
-        const bold = value => isTelegram ? `<b>${escapeHtml(value)}</b>` : `*${escapeMarkdown(value)}*`;
+        const bold = value => isTelegram ? `<b>${escapeHtml(value)}</b>` : `*${value}*`;
         const lines = [
             bold("📋 TAREFAS DIÁRIAS"),
             "━━━━━━━━━━━━━━━━━━━━━━",
@@ -240,8 +240,4 @@ function escapeHtml(value) {
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;")
         .replace(/'/g, "&#39;");
-}
-
-function escapeMarkdown(value) {
-    return String(value).replace(/([*_~`\\])/g, "\\$1");
 }

@@ -437,12 +437,16 @@ function replyPrizeCatalogChunk(message, title, body) {
             parse_mode: "HTML"
         });
     }
-    return message.reply({ text: `*${escapeMarkdown(title)}*\n${description}` });
+    return message.reply({ text: `*${title}*\n${description}` });
 }
 
 function formatPrizeCatalogBody(body, platform) {
     return body.split("\n").map(line => {
-        const content = platform === "telegram" ? escapeHtml(line) : escapeMarkdown(line);
+        const content = platform === "telegram"
+            ? escapeHtml(line)
+            : platform === "discord"
+                ? escapeMarkdown(line)
+                : line;
         if (!isPrizeCatalogHeading(line)) return content;
         if (platform === "telegram") return `<b>${content}</b>`;
         return platform === "discord" ? `**${content}**` : `*${content}*`;

@@ -1,7 +1,7 @@
 {
   "name": "SatBot",
-  "version": "1.4.16",
-  "description": "wallpaper engine",
+  "version": "1.4.17",
+  "description": "fix text",
   "main": "index.js",
   "scripts": {
     "test": "node --test",

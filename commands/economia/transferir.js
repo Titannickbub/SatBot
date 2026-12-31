@@ -176,18 +176,17 @@ async function replyResult(message, result) {
         });
     }
 
-    const escapeMarkdown = value => String(value).replace(/([*_~`\\])/g, "\\$1");
     return message.reply({
         text: [
             result.success ? "*💸 TRANSFERÊNCIA CONCLUÍDA*" : "*💸 TRANSFERÊNCIA NÃO REALIZADA*",
             "━━━━━━━━━━━━━━━━━━━━━━",
-            `*Destinatário:* ${escapeMarkdown(targetName)}`,
-            `*ID:* \`${escapeMarkdown(targetId)}\``,
-            `*Valor:* ${escapeMarkdown(amount)}`,
-            result.success ? `*Seu saldo:* ${escapeMarkdown(balance)}` : null,
-            `*Limite diário:* ${escapeMarkdown(remaining)}`,
+            `*Destinatário:* ${targetName}`,
+            `*ID:* \`${targetId}\``,
+            `*Valor:* ${amount}`,
+            result.success ? `*Seu saldo:* ${balance}` : null,
+            `*Limite diário:* ${remaining}`,
             "",
-            `_${escapeMarkdown(result.status)}_`
+            `_${result.status}_`
         ].filter(Boolean).join("\n")
     });
 }

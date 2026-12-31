@@ -94,19 +94,14 @@ module.exports = {
             return await message.reply({ text, parse_mode: "HTML" });
         }
 
-        const escapeWhatsApp = value => String(value).replace(/([*_~`\\])/g, "\\$1");
-        const safeUserName = escapeWhatsApp(userName);
-        const safeCentralName = escapeWhatsApp(centralName);
-        const safePlatformLabel = escapeWhatsApp(platformLabel);
-        const safeUserId = escapeWhatsApp(message.userId);
         const text = [
-            `✨ *Olá, ${safeUserName}! Seja bem-vindo(a) ao ${escapeWhatsApp(botName)}!* ✨`,
+            `✨ *Olá, ${userName}! Seja bem-vindo(a) ao ${botName}!* ✨`,
             "",
             "🤖 _Sou seu assistente inteligente multi-plataforma._",
             "",
-            `👑 *Conta Central:* ${safeCentralName}`,
-            `📱 *Plataforma Atual:* ${safePlatformLabel}`,
-            `🆔 *Seu ID:* \`${safeUserId}\``,
+            `👑 *Conta Central:* ${centralName}`,
+            `📱 *Plataforma Atual:* ${platformLabel}`,
+            `🆔 *Seu ID:* \`${message.userId}\``,
             "",
             "📌 *Por onde começar:*",
             `• *${prefix}menu* — Lista comandos e categorias disponíveis.`,

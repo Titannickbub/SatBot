@@ -569,11 +569,11 @@ function challengeMention(platform, opponent) {
         const jid = platformId.includes("@") ? platformId : `${platformId}@s.whatsapp.net`;
         const number = jid.split("@")[0];
         return {
-            text: /^\d+$/.test(number) ? `@${number}` : escapeMarkdown(name),
+            text: /^\d+$/.test(number) ? `@${number}` : name,
             mentions: /^\d+$/.test(number) ? [jid] : undefined
         };
     }
-    return { text: escapeMarkdown(name) };
+    return { text: name };
 }
 
 function getChallengeTargetIdentifier(message, args = message.args || []) {

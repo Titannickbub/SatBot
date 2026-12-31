@@ -578,7 +578,7 @@ function formatPagedLine(line, platform, mode = null) {
             if (platform === "telegram") {
                 return `🎴 <b>#${id} ${escapeHtml(name)}</b> · ✨ ${escapeHtml(rarity)}`;
             }
-            return `🎴 *#${id} ${escapeMarkdown(name)}* · ✨ ${escapeMarkdown(rarity)}`;
+            return `🎴 *#${id} ${name}* · ✨ ${rarity}`;
         }
     }
     if (mode === "bases") {
@@ -586,18 +586,18 @@ function formatPagedLine(line, platform, mode = null) {
         if (match) {
             if (platform === "discord") return `🎬 **Base ${match[1]} · ${escapeMarkdown(match[2])}**`;
             if (platform === "telegram") return `🎬 <b>Base ${match[1]} · ${escapeHtml(match[2])}</b>`;
-            return `🎬 *Base ${match[1]}:* ${escapeMarkdown(match[2])}`;
+            return `🎬 *Base ${match[1]}:* ${match[2]}`;
         }
     }
     if (line.startsWith("📂 BASE:")) {
         const base = line.slice("📂 BASE:".length).trim();
         if (platform === "discord") return `**📂 BASE: ${escapeMarkdown(base)}**`;
         if (platform === "telegram") return `<b>📂 BASE: ${escapeHtml(base)}</b>`;
-        return `📂 *BASE:* ${escapeMarkdown(base)}`;
+        return `📂 *BASE:* ${base}`;
     }
     if (platform === "discord") return `• ${escapeMarkdown(line)}`;
     if (platform === "telegram") return `• ${escapeHtml(line)}`;
-    return `• ${escapeMarkdown(line)}`;
+    return `• ${line}`;
 }
 
 function formatPagedPayload(message, paged, commandName, notice = "") {
@@ -672,7 +672,7 @@ function formatSimplePayload(message, title, lines, color = 0x5865f2) {
         };
     }
     return {
-        text: `*${title}*\n\n${lines.map(line => `• ${escapeMarkdown(line)}`).join("\n")}`
+        text: `*${title}*\n\n${lines.map(line => `• ${line}`).join("\n")}`
     };
 }
 

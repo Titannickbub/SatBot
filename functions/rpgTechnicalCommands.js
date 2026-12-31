@@ -97,16 +97,16 @@ function formatWhatsAppItem(item, type) {
     if (type === "afinidades") {
         const match = lines[0].match(/^(\d+) · (.+)$/);
         return match
-            ? `🧭 *${escapeMarkdown(match[2])}* — ID ${match[1]}`
-            : `🧭 *${escapeMarkdown(lines[0])}*`;
+            ? `🧭 *${match[2]}* — ID ${match[1]}`
+            : `🧭 *${lines[0]}*`;
     }
 
     return lines.map((line, index) => {
-        if (index === 0) return `${itemEmoji} *${escapeMarkdown(line)}*`;
+        if (index === 0) return `${itemEmoji} *${line}*`;
         const formatted = formatTechnicalLine(line);
         return formatted.label
-            ? `${escapeMarkdown(formatted.label)}: ${escapeMarkdown(formatted.value)}`
-            : escapeMarkdown(line);
+            ? `${formatted.label}: ${formatted.value}`
+            : line;
     }).join("\n");
 }
 
@@ -298,10 +298,10 @@ async function execute(message, type, args = []) {
     }
     const prefix = message.prefix || "!";
     const text = [
-        `*${escapeMarkdown(data.title)}*`,
-        `_📄 ${escapeMarkdown(pageLabel)}_`,
+        `*${data.title}*`,
+        `_📄 ${pageLabel}_`,
         "",
-        ...data.intro.map(line => escapeMarkdown(line)),
+        ...data.intro,
         "",
         ...slice.flatMap((item, index) => [
             formatWhatsAppItem(item, normalizedType),

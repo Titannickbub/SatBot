@@ -197,18 +197,17 @@ async function replyResult(message, result) {
         });
     }
 
-    const escapeMarkdown = value => String(value).replace(/([*_~`\\])/g, "\\$1");
     return message.reply({
         text: [
             "*🎰 CASSINO*",
             "━━━━━━━━━━━━━━━━━━━━━━",
-            `🏷️Nome: *${escapeMarkdown(result.name)}*`,
+            `🏷️Nome: *${result.name}*`,
             "",
             "```",
-            ...machine.map(line => escapeMarkdown(line)),
+            ...machine,
             "```",
             "",
-            ...details.map(line => escapeMarkdown(line))
+            ...details
         ].join("\n")
     });
 }
