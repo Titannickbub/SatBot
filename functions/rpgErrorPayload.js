@@ -50,10 +50,10 @@ const GUIDANCE = {
         ]
     },
     owned: {
-        commands: ["meus_personagens", "catalogo", "rpg"],
+        commands: ["catalogo", "personagem <id ou nome>", "rpg"],
         buttons: [
-            { id: "meus_personagens:page:1", label: "👥 Meus personagens", style: ButtonStyle.Success },
-            { id: "catalogo:page:1", label: "📚 Abrir catálogo" }
+            { id: "catalogo:page:1", label: "📚 Abrir catálogo", style: ButtonStyle.Success },
+            { id: "equipe:open", label: "🧩 Montar equipe" }
         ]
     },
     general: {

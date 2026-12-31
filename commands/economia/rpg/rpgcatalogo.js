@@ -43,6 +43,28 @@ async function sendBases(message) {
 }
 
 /**
+ * Retorna o conjunto de IDs de personagens que o usuário possui neste grupo.
+ */
+function getOwnedCharacterIds(message) {
+    try {
+        const centralAccounts = message.functions?.centralAccounts || global.centralAccounts;
+        if (!centralAccounts || typeof centralAccounts.findByPlatform !== "function") {
+            return new Set();
+        }
+        const central = centralAccounts.findByPlatform(message.platform, message.userId);
+        if (!central) return new Set();
+        const rpgGroupStore = message.functions?.rpgGroupStore || global.rpgGroupStore;
+        const rpgAccounts = rpgGroupStore
+            ? rpgGroupStore.forScope(rpgGroupStore.getGroupKey(message))
+            : centralAccounts;
+        const profile = rpgAccounts.getRpgProfile(central.id);
+        return new Set((profile?.characters || []).map(save => save.characterId));
+    } catch {
+        return new Set();
+    }
+}
+
+/**
  * Lista os personagens de uma base, paginada.
  */
 async function sendCharacters(message, baseName, page = 1) {
@@ -67,10 +89,14 @@ async function sendCharacters(message, baseName, page = 1) {
     }
     const start = (page - 1) * PAGE_SIZE;
     const slice = chars.slice(start, start + PAGE_SIZE);
+    const ownedIds = getOwnedCharacterIds(message);
     const prefix = message.prefix;
     let text = `📜 *Base:* ${baseName} – página ${page}/${totalPages}\n`;
+    text += `✅ Você já tem · ❇️ Ainda não tem\n\n`;
     slice.forEach(ch => {
-        text += `• ${ch.id} – ${ch.nome}\n`;
+        const icon = ownedIds.has(ch.id) ? "✅" : "❇️";
+        const rarity = rpgMaker.RARITY_LABELS[ch.raridade] || ch.raridade;
+        text += `• ${icon} *${ch.nome}* · ID ${ch.id} · ✨ ${rarity}\n`;
     });
     text += `\nPara ver o card de um personagem use ${prefix}personagem <id ou nome>.\n`;
     if (page < totalPages) {
@@ -93,17 +119,18 @@ async function sendCharacters(message, baseName, page = 1) {
  */
 module.exports = {
     name: "catalogo",
+    aliases: ["meus_personagens"],
     category: "economia/rpg",
-    description: `📚 Consulta as bases e os personagens do catálogo global; permite escolher seu personagem inicial gratuito.
+    description: `📚 Consulta as bases e os personagens do catálogo global (com status de posse: ✅ já tem / ❇️ ainda não tem); permite escolher seu personagem inicial gratuito.
 
 📌 Como navegar:
-• {prefix}catalogo — lista as bases.
+• {prefix}catalogo (ou {prefix}meus_personagens) — lista as bases.
 • {prefix}catalogo base <número ou nome> [página] — lista os personagens de uma base.
-• {prefix}personagem <id ou nome> — abre o card de qualquer personagem do catálogo.
+• {prefix}personagem <id ou nome> — abre o card (padrão se não possui, atualizado se já possui).
 • Escolha no card um personagem comum como inicial. No WhatsApp, use {prefix}catalogo escolher <id>.
 • {prefix}catalogo help — mostra a sintaxe e exemplos.
 
-A escolha inicial pode ser feita uma única vez por grupo. Para ver apenas os personagens que já possui, use {prefix}meus_personagens.`,
+A escolha inicial pode ser feita uma única vez por grupo.`,
     usage: "{prefix}catalogo [help | base <número ou nome> [página] | escolher <id>]",
     async execute(message) {
         // Em plataformas com interface rica (Discord, Telegram) delegamos ao fluxo original que gera embeds e botões.
@@ -224,7 +251,7 @@ A escolha inicial pode ser feita uma única vez por grupo. Para ver apenas os pe
         ));
     },
     async handleInteraction(interaction) {
-        // Botões já existentes continuam chamando o handler original
-        return rpgCommands.handleInteraction(interaction, ["catalogo"]);
+        // Botões existentes de catalogo e do antigo meus_personagens continuam funcionando.
+        return rpgCommands.handleInteraction(interaction, ["catalogo", "meus_personagens"]);
     }
 };

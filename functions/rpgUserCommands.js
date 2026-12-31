@@ -437,13 +437,20 @@ function makeBasePageComponents(platform, commandName, page, totalPages, pageIte
     return {};
 }
 
-function makePageComponents(platform, commandName, page, totalPages, viewableCharacters = [], catalogContext = null) {
+function makePageComponents(platform, commandName, page, totalPages, viewableCharacters = [], catalogContext = null, ownedIds = null) {
     const characterPageId = catalogContext
         ? `${commandName}:characterpage:${catalogContext.baseIndex}:`
         : `${commandName}:page:`;
     const viewId = character => catalogContext
         ? `${commandName}:view:${character.id}:${page}:${catalogContext.baseIndex}:${catalogContext.basesPage}`
         : `${commandName}:view:${character.id}:${page}`;
+    const formatButtonLabel = (character, maxLen) => {
+        if (ownedIds instanceof Set) {
+            const icon = ownedIds.has(character.id) ? "✅" : "❇️";
+            return `${icon} ${fitText(character.nome, maxLen)} · #${character.id}`.slice(0, maxLen + 12);
+        }
+        return `${character.id} · ${fitText(character.nome, maxLen)}`.slice(0, maxLen + 10);
+    };
     if (platform === "discord") {
         const rows = [];
         for (let index = 0; index < viewableCharacters.length; index += 5) {
@@ -451,7 +458,7 @@ function makePageComponents(platform, commandName, page, totalPages, viewableCha
                 ...viewableCharacters.slice(index, index + 5).map(character =>
                     new ButtonBuilder()
                         .setCustomId(viewId(character))
-                        .setLabel(`${character.id} · ${fitText(character.nome, 70)}`.slice(0, 80))
+                        .setLabel(formatButtonLabel(character, 68).slice(0, 80))
                         .setStyle(ButtonStyle.Primary)
                 )
             ));
@@ -482,7 +489,7 @@ function makePageComponents(platform, commandName, page, totalPages, viewableCha
     }
     if (platform === "telegram") {
         const keyboard = viewableCharacters.map(character => [{
-            text: `${character.id} · ${fitText(character.nome, 50)}`.slice(0, 60),
+            text: formatButtonLabel(character, 48).slice(0, 60),
             callback_data: viewId(character)
         }]);
         const navigation = [];
@@ -521,6 +528,7 @@ function makePagedResponse({
     viewableCharacters = [],
     componentBuilder,
     catalogContext,
+    ownedIds = null,
     metadata = {},
     emptyMessage
 }) {
@@ -540,7 +548,7 @@ function makePagedResponse({
     ].join("\n");
     const buttons = componentBuilder
         ? componentBuilder({ page, totalPages, pageItems })
-        : makePageComponents(platform, commandName, page, totalPages, viewableCharacters, catalogContext);
+        : makePageComponents(platform, commandName, page, totalPages, viewableCharacters, catalogContext, ownedIds);
     return { text, title, lines, ...buttons, page, totalPages, ...metadata };
 }
 
@@ -555,11 +563,11 @@ function getPageInstructions(platform, commandName, paged, prefix) {
             }
             return `📂 Escolher base: ${prefix}catalogo base <número>.`;
         }
-        return `Para abrir outra página: ${prefix}${userCommand} <página>. Card: ${prefix}rpgver <id>.`;
+        return `Para abrir outra página: ${prefix}${userCommand} <página>. Card: ${prefix}personagem <id>.`;
     }
     if (catalogCommand === "rpgcatalogo") {
         if (mode === "characters") {
-            return "Toque em um personagem para ver o card.";
+            return "✅ Você já tem · ❇️ Ainda não tem · Toque em um personagem para ver o card.";
         }
         return "Toque em uma base para ver os personagens.";
     }
@@ -569,16 +577,16 @@ function getPageInstructions(platform, commandName, paged, prefix) {
 function formatPagedLine(line, platform, mode = null) {
     if (!line) return "";
     if (mode === "characters") {
-        const character = line.match(/^🆔 (\d+) · (.+) · ✨ (.+)$/);
+        const character = line.match(/^(✅|❇️) (.+) · 🆔 (\d+) · ✨ (.+)$/);
         if (character) {
-            const [, id, name, rarity] = character;
+            const [, icon, name, id, rarity] = character;
             if (platform === "discord") {
-                return `🎴 **#${id} ${escapeMarkdown(name)}** · ✨ ${escapeMarkdown(rarity)}`;
+                return `${icon} **${escapeMarkdown(name)}** · 🆔 #${id} · ✨ ${escapeMarkdown(rarity)}`;
             }
             if (platform === "telegram") {
-                return `🎴 <b>#${id} ${escapeHtml(name)}</b> · ✨ ${escapeHtml(rarity)}`;
+                return `${icon} <b>${escapeHtml(name)}</b> · 🆔 #${id} · ✨ ${escapeHtml(rarity)}`;
             }
-            return `🎴 *#${id} ${name}* · ✨ ${rarity}`;
+            return `${icon} *${name}* · 🆔 #${id} · ✨ ${rarity}`;
         }
     }
     if (mode === "bases") {
@@ -881,10 +889,11 @@ function findCatalogBase(catalog, baseQuery) {
     throw new Error(`A base "${queryStr}" não existe no catálogo.`);
 }
 
-function renderCatalogPage(characters, catalog) {
+function renderCatalogPage(characters, catalog, ownedIds = new Set()) {
     return characters.map(character => {
         const rarity = catalogStore.RARITY_LABELS[character.raridade] || character.raridade;
-        return `🆔 ${character.id} · ${character.nome} · ✨ ${rarity}`;
+        const icon = ownedIds.has(character.id) ? "✅" : "❇️";
+        return `${icon} ${character.nome} · 🆔 ${character.id} · ✨ ${rarity}`;
     });
 }
 
@@ -892,6 +901,7 @@ function getPagedAction(message, commandName, args = []) {
     const { rpgAccounts, central } = getStores(message);
     const profile = rpgAccounts.getRpgProfile(central.id);
     const catalog = catalogStore.readCatalog();
+    const ownedIds = new Set((profile.characters || []).map(save => save.characterId));
 
     if (commandName === "rpgcatalogo") {
         const bases = getCatalogBases(catalog);
@@ -910,9 +920,10 @@ function getPagedAction(message, commandName, args = []) {
                 title: `🎴 ${base.name}`,
                 items,
                 page,
-                renderPage: pageItems => renderCatalogPage(pageItems, catalog),
+                renderPage: pageItems => renderCatalogPage(pageItems, catalog, ownedIds),
                 viewableCharacters: items.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
                 catalogContext: { baseIndex: base.id, basesPage },
+                ownedIds,
                 metadata: { mode: "characters", baseIndex: base.id, basesPage },
                 emptyMessage: `Ainda não há personagens na base ${base.name}.`
             });
@@ -931,9 +942,10 @@ function getPagedAction(message, commandName, args = []) {
                 title: `🎴 ${base.name}`,
                 items,
                 page,
-                renderPage: pageItems => renderCatalogPage(pageItems, catalog),
+                renderPage: pageItems => renderCatalogPage(pageItems, catalog, ownedIds),
                 viewableCharacters: items.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
                 catalogContext: { baseIndex: base.id, basesPage: 1 },
+                ownedIds,
                 metadata: { mode: "characters", baseIndex: base.id, basesPage: 1 },
                 emptyMessage: `Ainda não há personagens na base ${base.name}.`
             });
@@ -1057,18 +1069,12 @@ async function executeAction(message, action = "menu", args = []) {
 
     if (action === "ascensao") {
         if (args.length === 0) {
-            const owned = profile.characters.map(save => {
-                const character = catalog.personagens.find(entry => entry.id === save.characterId);
-                return character
-                    ? `${character.id} · ${character.nome} — nível ${save.level}`
-                    : `ID ${save.characterId} — definição não encontrada`;
-            });
             return message.reply(formatSimplePayload(message, "✨ ASCENSÃO", [
                 `Pontos disponíveis: ${profile.ascensao ?? 0}`,
-                (profile.ascensao ?? 0) > 0
-                    ? `Use ${prefix}ascensao <id> para gastar 1 ponto e subir o nível de um personagem seu.`
-                    : "Você ganha 1 ponto ao subir de nível no RPG deste grupo.",
-                ...owned
+                `Como usar: ${prefix}ascensao <id> para gastar 1 ponto e subir o nível de um personagem seu.`,
+                `Cada nível aumenta os atributos-base do personagem em 5% e pode desbloquear novos golpes.`,
+                `Você ganha 1 ponto ao subir de nível no RPG deste grupo (ou ao tirar personagem repetido na busca).`,
+                `Consulte os IDs dos seus personagens em ${prefix}catalogo.`
             ], 0x28a879));
         }
         const {
@@ -1181,30 +1187,16 @@ async function executeAction(message, action = "menu", args = []) {
         return message.reply(formatPagedPayload(message, paged, "rpgcatalogo", initialNotice));
     }
 
-    if (action === "view") {
+    if (action === "view" || action === "catalog-character") {
         const character = findCharacter(catalog, args.join(" "), prefix);
-        const ownedCharacter = rpgPlayer.getCharacterSave(profile, character.id);
-        if (!ownedCharacter) {
-            throw new Error(`Você não possui ${character.nome}. Para ver o personagem do catálogo, use ${prefix}personagem ${character.id}.`);
-        }
+        const ownedCharacter = rpgPlayer.getCharacterSave(profile, character.id) || null;
         const canChooseInitial = profile.initialCharacterId === null &&
             rpgPlayer.getStartingCharacters(catalog).some(candidate => candidate.id === character.id);
         return sendCharacterCard(message, character, catalog, {
             allowInitialChoice: canChooseInitial,
             ownedCharacter,
-            ascensao: profile.ascensao,
+            ascensao: ownedCharacter ? profile.ascensao : 0,
             canAscend: Boolean(ownedCharacter && profile.ascensao > 0),
-            returnCommand: "rpgcatalogo",
-            returnToBases: true
-        });
-    }
-
-    if (action === "catalog-character") {
-        const character = findCharacter(catalog, args.join(" "), prefix);
-        const canChooseInitial = profile.initialCharacterId === null &&
-            rpgPlayer.getStartingCharacters(catalog).some(candidate => candidate.id === character.id);
-        return sendCharacterCard(message, character, catalog, {
-            allowInitialChoice: canChooseInitial,
             returnCommand: "rpgcatalogo",
             returnToBases: true
         });
@@ -1347,9 +1339,7 @@ async function showCardFromInteraction(
     const profile = rpgAccounts.getRpgProfile(central.id);
     const catalog = catalogStore.readCatalog();
     const character = findCharacter(catalog, characterId, getCommandPrefix(message));
-    const ownedCharacter = returnCommand === "rpgpersonagens"
-        ? rpgPlayer.getCharacterSave(profile, character.id)
-        : null;
+    const ownedCharacter = rpgPlayer.getCharacterSave(profile, character.id) || null;
     if (returnCommand === "rpgpersonagens" && !ownedCharacter) {
         throw new Error("Você não possui esse personagem.");
     }
@@ -1401,13 +1391,12 @@ async function showCardFromInteraction(
     }
 
     const fileName = `rpg-personagem-${character.id}.png`;
-    const quote = formatCharacterQuote("discord", character);
     const embed = new EmbedBuilder()
         .setColor(Number.parseInt((RARITY_COLORS[character.raridade] || RARITY_COLORS.comum).slice(1), 16))
         .setTitle(character.nome)
-        .setDescription(`✨ **${escapeMarkdown(catalogStore.RARITY_LABELS[character.raridade] || character.raridade)}** · 🎬 **Base:** ${escapeMarkdown(character.base || "Sem base")} · ⚧️ **Sexo:** ${escapeMarkdown(catalogStore.SEX_LABELS[character.sexo] || character.sexo)}${quote}`)
+        .setDescription(formatCharacterCaption("discord", character, ownedCharacter, profile.ascensao))
         .setImage(`attachment://${fileName}`)
-        .setFooter({ text: `ID ${character.id} · Catálogo RPG global` });
+        .setFooter({ text: ownedCharacter ? `ID ${character.id} · Personagem do jogador · Nível ${ownedCharacter.level}` : `ID ${character.id} · Catálogo RPG global` });
     return interaction.reply({
         embeds: [embed],
         files: [{ attachment: image, name: fileName }],
