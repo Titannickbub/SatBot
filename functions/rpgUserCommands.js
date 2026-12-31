@@ -446,7 +446,7 @@ function makePageComponents(platform, commandName, page, totalPages, viewableCha
         : `${commandName}:view:${character.id}:${page}`;
     const formatButtonLabel = (character, maxLen) => {
         if (ownedIds instanceof Set) {
-            const icon = ownedIds.has(character.id) ? "✅" : "❇️";
+            const icon = ownedIds.has(character.id) ? "✅" : "🟥";
             return `${icon} ${fitText(character.nome, maxLen)} · #${character.id}`.slice(0, maxLen + 12);
         }
         return `${character.id} · ${fitText(character.nome, maxLen)}`.slice(0, maxLen + 10);
@@ -567,7 +567,7 @@ function getPageInstructions(platform, commandName, paged, prefix) {
     }
     if (catalogCommand === "rpgcatalogo") {
         if (mode === "characters") {
-            return "✅ Você já tem · ❇️ Ainda não tem · Toque em um personagem para ver o card.";
+            return "✅ Você já tem · 🟥 Ainda não tem · Toque em um personagem para ver o card.";
         }
         return "Toque em uma base para ver os personagens.";
     }
@@ -577,7 +577,7 @@ function getPageInstructions(platform, commandName, paged, prefix) {
 function formatPagedLine(line, platform, mode = null) {
     if (!line) return "";
     if (mode === "characters") {
-        const character = line.match(/^(✅|❇️) (.+) · 🆔 (\d+) · ✨ (.+)$/);
+        const character = line.match(/^(✅|🟥) (.+) · 🆔 (\d+) · ✨ (.+)$/);
         if (character) {
             const [, icon, name, id, rarity] = character;
             if (platform === "discord") {
@@ -892,7 +892,7 @@ function findCatalogBase(catalog, baseQuery) {
 function renderCatalogPage(characters, catalog, ownedIds = new Set()) {
     return characters.map(character => {
         const rarity = catalogStore.RARITY_LABELS[character.raridade] || character.raridade;
-        const icon = ownedIds.has(character.id) ? "✅" : "❇️";
+        const icon = ownedIds.has(character.id) ? "✅" : "🟥";
         return `${icon} ${character.nome} · 🆔 ${character.id} · ✨ ${rarity}`;
     });
 }

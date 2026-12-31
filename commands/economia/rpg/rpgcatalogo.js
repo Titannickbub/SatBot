@@ -92,9 +92,9 @@ async function sendCharacters(message, baseName, page = 1) {
     const ownedIds = getOwnedCharacterIds(message);
     const prefix = message.prefix;
     let text = `📜 *Base:* ${baseName} – página ${page}/${totalPages}\n`;
-    text += `✅ Você já tem · ❇️ Ainda não tem\n\n`;
+    text += `✅ Você já tem · 🟥 Ainda não tem\n\n`;
     slice.forEach(ch => {
-        const icon = ownedIds.has(ch.id) ? "✅" : "❇️";
+        const icon = ownedIds.has(ch.id) ? "✅" : "🟥";
         const rarity = rpgMaker.RARITY_LABELS[ch.raridade] || ch.raridade;
         text += `• ${icon} *${ch.nome}* · ID ${ch.id} · ✨ ${rarity}\n`;
     });
@@ -121,7 +121,7 @@ module.exports = {
     name: "catalogo",
     aliases: ["meus_personagens"],
     category: "economia/rpg",
-    description: `📚 Consulta as bases e os personagens do catálogo global (com status de posse: ✅ já tem / ❇️ ainda não tem); permite escolher seu personagem inicial gratuito.
+    description: `📚 Consulta as bases e os personagens do catálogo global (com status de posse: ✅ já tem / 🟥 ainda não tem); permite escolher seu personagem inicial gratuito.
 
 📌 Como navegar:
 • {prefix}catalogo (ou {prefix}meus_personagens) — lista as bases.

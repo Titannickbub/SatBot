@@ -14,7 +14,8 @@ const ITEM_EMOJIS = {
     all: "🔄",
     shield: "🛡️",
     monocromo: "🎟️",
-    rpg_battle: "⚔️"
+    rpg_battle: "⚔️",
+    velha: "❌"
 };
 
 const RARITY_LABELS = {
@@ -82,6 +83,7 @@ O bot lista resets de atividades e batalhas RPG, além de itens de proteção co
         const purchaseInstructions = [
             "⏳ Resets só podem ser comprados quando o limite correspondente acabar.",
             "⚔️ O reset de batalha libera mais 5 recompensas e pode ser comprado novamente após esgotá-las. Bônus não acumulam para o dia seguinte.",
+            "❌ O reset de jogo da velha libera mais 5 partidas remuneradas e também pode ser recomprado após esgotá-las.",
             "🔄 O reset todos exige que trabalho, pesca, mineração e roubo estejam no limite.",
             "🛡️ O escudo exige saldo mínimo de 500,00💷 e só pode ser comprado sem outro escudo ativo.",
             `🎟️ Compre Monocromos em qualquer quantidade: ${prefix}comprar monocromos <quantidade>. Comprando 10 ou mais, ganhe 10% de desconto.`,
@@ -222,7 +224,7 @@ function plainPolychromePrice(message) {
 }
 
 function getStorePrice(item, message) {
-    const storeType = item.date || ["all", "rpg_battle"].includes(item.key) ? "resets" : "bot_store";
+    const storeType = item.date || ["all", "rpg_battle", "velha"].includes(item.key) ? "resets" : "bot_store";
     return economy.getCommunityVipPurchasePrice(message, storeType, item.price);
 }
 

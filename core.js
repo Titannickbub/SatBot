@@ -554,6 +554,10 @@ async function handleMessage(message) {
             if (typeof handleTurnInput === "function" && await handleTurnInput(message)) {
                 return;
             }
+            const handleVelhaInput = commands.velha?.handleWhatsAppTurnInput;
+            if (typeof handleVelhaInput === "function" && await handleVelhaInput(message)) {
+                return;
+            }
         }
 
         const crossplayStore = functions.crossplay || global.crossplayStore;
@@ -734,6 +738,7 @@ async function start() {
             const saveAndExit = async () => {
                 try {
                     functions.rpgBattle?.stop?.();
+                    functions.velha?.stop?.();
                     functions.marriageService?.stopCleanup?.();
                     await functions.centralAccounts.stop();
                     process.exit(0);

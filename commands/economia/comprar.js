@@ -812,10 +812,13 @@ function getStorePurchaseResultText(result, message) {
         ].join("\n");
     }
 
-    if (result.item.key === "rpg_battle") {
+    if (result.item.key === "rpg_battle" || result.item.key === "velha") {
+        const isVelha = result.item.key === "velha";
         return [
-            "✅ Mais 5 recompensas de batalha liberadas.",
-            `Batalhas recompensadas restantes: ${result.remaining}.`,
+            isVelha
+                ? "✅ Mais 5 partidas remuneradas de jogo da velha liberadas."
+                : "✅ Mais 5 recompensas de batalha liberadas.",
+            `${isVelha ? "Partidas remuneradas restantes" : "Batalhas recompensadas restantes"}: ${result.remaining}.`,
             ...(result.discountBasisPoints
                 ? [`🏷️ ${economy.formatMoney(result.regularPrice)} → ${economy.formatMoney(result.totalPrice)} · desconto de ${(result.discountBasisPoints / 100).toLocaleString("pt-BR")}%`]
                 : [`Valor pago: ${economy.formatMoney(result.totalPrice)}`]),
@@ -842,6 +845,9 @@ function getStorePurchaseErrorMessage(reason, message, item, quantity = 1) {
     if (reason === "not_ready") {
         if (item?.key === "rpg_battle") {
             return "⏳ Você ainda tem batalhas com recompensa disponíveis. Esgote a cota atual antes de comprar mais 5.";
+        }
+        if (item?.key === "velha") {
+            return "⏳ Você ainda tem partidas remuneradas de jogo da velha disponíveis. Esgote a cota atual antes de comprar mais 5.";
         }
         return "⏳ Esse limite ainda não acabou. Você só pode comprar o reset quando esgotar todas as tentativas do item.";
     }
@@ -870,7 +876,7 @@ function getStorePurchaseErrorMessage(reason, message, item, quantity = 1) {
 }
 
 function getPurchaseConfirmation(item, message, quantity = 1) {
-    const storeType = item.date || ["all", "rpg_battle"].includes(item.key) ? "resets" : "bot_store";
+    const storeType = item.date || ["all", "rpg_battle", "velha"].includes(item.key) ? "resets" : "bot_store";
     const regularPrice = item.price * quantity;
     const pricing = economy.getDiscountedPurchasePrice(
         message,

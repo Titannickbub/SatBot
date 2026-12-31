@@ -45,6 +45,10 @@ const RPG_BATTLE_REWARD_STOCK = 5;
 const RPG_BATTLE_REWARD_MIN = 5000;
 const RPG_BATTLE_REWARD_MAX = 15000;
 const RPG_BATTLE_RESET_PRICE = 30000;
+const VELHA_REWARD_STOCK = RPG_BATTLE_REWARD_STOCK;
+const VELHA_REWARD_MIN = RPG_BATTLE_REWARD_MIN;
+const VELHA_REWARD_MAX = RPG_BATTLE_REWARD_MAX;
+const VELHA_RESET_PRICE = RPG_BATTLE_RESET_PRICE;
 const WEB_ECONOMY_TASKS = new Set(["resgate", "trabalho", "pesca", "mineracao", "cassino", "roubo"]);
 const MIN_TRANSFER_AMOUNT = 1000;
 const MIN_VAULT_DEPOSIT = 50000;
@@ -101,7 +105,8 @@ const STORE_ITEMS = [
     { key: "all", name: "resetar todos", aliases: ["todos", "all"], price: 62000, rarity: itemRarity.EPIC },
     { key: "shield", name: "escudo anti-roubo", aliases: ["escudo", "shield"], price: STORE_SHIELD_PRICE, rarity: itemRarity.RARE, product: true },
     { key: MONOCHROME_STORE_KEY, name: "monocromo", aliases: ["monocromos", "mono", "ticket"], price: SIGNAL_SEARCH_LEVELS.especializada.price, rarity: itemRarity.COMMON, product: true },
-    { key: "rpg_battle", name: "resetar recompensas de batalha", aliases: ["batalha", "batalha rpg", "recompensas batalha"], price: RPG_BATTLE_RESET_PRICE, rarity: itemRarity.COMMON }
+    { key: "rpg_battle", name: "resetar recompensas de batalha", aliases: ["batalha", "batalha rpg", "recompensas batalha"], price: RPG_BATTLE_RESET_PRICE, rarity: itemRarity.COMMON },
+    { key: "velha", name: "resetar recompensas de jogo da velha", aliases: ["velha", "jogo da velha", "recompensas velha"], price: VELHA_RESET_PRICE, rarity: itemRarity.COMMON }
 ];
 const DAILY_PROFIT_KEYS = [
     "resgate",
@@ -114,6 +119,7 @@ const DAILY_PROFIT_KEYS = [
     "roubo",
     "rouboSofrido",
     "rpgBattle",
+    "velha",
     "loja",
     "busca",
     "impostoCofre"
@@ -1736,49 +1742,49 @@ function recordDailyProfit(account, key, amount) {
     }
 }
 
-function ensureRpgBattleRewardStock(account) {
+function ensureDailyRewardStock(account, cfg) {
     const today = getLocalDate();
-    if (account.rpgBattleRewardDate !== today) {
-        account.rpgBattleRewardDate = today;
-        account.rpgBattleRewardRemaining = RPG_BATTLE_REWARD_STOCK;
-    } else if (!Number.isSafeInteger(account.rpgBattleRewardRemaining) ||
-        account.rpgBattleRewardRemaining < 0 ||
-        account.rpgBattleRewardRemaining > RPG_BATTLE_REWARD_STOCK) {
-        throw new Error("A cota diária de recompensas RPG está inválida.");
+    if (account[cfg.dateField] !== today) {
+        account[cfg.dateField] = today;
+        account[cfg.remainingField] = cfg.stock;
+    } else if (!Number.isSafeInteger(account[cfg.remainingField]) ||
+        account[cfg.remainingField] < 0 ||
+        account[cfg.remainingField] > cfg.stock) {
+        throw new Error(`A cota diária de recompensas (${cfg.label}) está inválida.`);
     }
 
-    if (!Object.prototype.hasOwnProperty.call(account, "rpgBattleRewardLedger")) {
-        account.rpgBattleRewardLedger = [];
-    } else if (!Array.isArray(account.rpgBattleRewardLedger) ||
-        account.rpgBattleRewardLedger.some(entry =>
+    if (!Object.prototype.hasOwnProperty.call(account, cfg.ledgerField)) {
+        account[cfg.ledgerField] = [];
+    } else if (!Array.isArray(account[cfg.ledgerField]) ||
+        account[cfg.ledgerField].some(entry =>
             !entry || typeof entry !== "object" || typeof entry.id !== "string" ||
             !entry.id || !Number.isSafeInteger(entry.amount) || entry.amount < 0 ||
             typeof entry.awarded !== "boolean"
         ) ||
-        new Set(account.rpgBattleRewardLedger.map(entry => entry.id)).size !== account.rpgBattleRewardLedger.length) {
-        throw new Error("O histórico de recompensas RPG está inválido.");
+        new Set(account[cfg.ledgerField].map(entry => entry.id)).size !== account[cfg.ledgerField].length) {
+        throw new Error(`O histórico de recompensas (${cfg.label}) está inválido.`);
     }
 }
 
-function claimRpgBattleReward(message, rewardId, amount) {
+function claimDailyRewardStock(message, rewardId, amount, cfg) {
     if (typeof rewardId !== "string" || !rewardId ||
         !Number.isSafeInteger(amount) || amount < 0 ||
-        amount > RPG_BATTLE_REWARD_MAX) {
-        throw new Error("A recompensa da batalha RPG é inválida.");
+        amount > cfg.maxAmount) {
+        throw new Error(`A recompensa (${cfg.label}) é inválida.`);
     }
 
     const { account, scope } = getAccount(message);
-    ensureRpgBattleRewardStock(account);
-    const previous = account.rpgBattleRewardLedger.find(entry => entry.id === rewardId);
+    ensureDailyRewardStock(account, cfg);
+    const previous = account[cfg.ledgerField].find(entry => entry.id === rewardId);
     if (previous) {
         return {
             awarded: previous.awarded,
             alreadyApplied: true,
             amount: previous.amount,
-            remaining: account.rpgBattleRewardRemaining
+            remaining: account[cfg.remainingField]
         };
     }
-    if (account.rpgBattleRewardRemaining <= 0) {
+    if (account[cfg.remainingField] <= 0) {
         return {
             awarded: false,
             alreadyApplied: false,
@@ -1790,21 +1796,57 @@ function claimRpgBattleReward(message, rewardId, amount) {
         throw new Error("O saldo SatCoins ultrapassou o limite permitido.");
     }
 
-    account.rpgBattleRewardRemaining -= 1;
+    account[cfg.remainingField] -= 1;
     account.balance += amount;
-    account.rpgBattleRewardLedger.push({
+    account[cfg.ledgerField].push({
         id: rewardId,
         amount,
         awarded: true
     });
-    recordDailyProfit(account, "rpgBattle", amount);
+    recordDailyProfit(account, cfg.profitKey, amount);
     saveScope(scope, loadScope(scope));
     return {
         awarded: true,
         alreadyApplied: false,
         amount,
-        remaining: account.rpgBattleRewardRemaining
+        remaining: account[cfg.remainingField]
     };
+}
+
+const RPG_REWARD_CFG = {
+    label: "RPG",
+    dateField: "rpgBattleRewardDate",
+    remainingField: "rpgBattleRewardRemaining",
+    ledgerField: "rpgBattleRewardLedger",
+    profitKey: "rpgBattle",
+    stock: RPG_BATTLE_REWARD_STOCK,
+    maxAmount: RPG_BATTLE_REWARD_MAX
+};
+
+const VELHA_REWARD_CFG = {
+    label: "Jogo da Velha",
+    dateField: "velhaRewardDate",
+    remainingField: "velhaRewardRemaining",
+    ledgerField: "velhaRewardLedger",
+    profitKey: "velha",
+    stock: VELHA_REWARD_STOCK,
+    maxAmount: VELHA_REWARD_MAX
+};
+
+function ensureRpgBattleRewardStock(account) {
+    return ensureDailyRewardStock(account, RPG_REWARD_CFG);
+}
+
+function claimRpgBattleReward(message, rewardId, amount) {
+    return claimDailyRewardStock(message, rewardId, amount, RPG_REWARD_CFG);
+}
+
+function ensureVelhaRewardStock(account) {
+    return ensureDailyRewardStock(account, VELHA_REWARD_CFG);
+}
+
+function claimVelhaReward(message, rewardId, amount) {
+    return claimDailyRewardStock(message, rewardId, amount, VELHA_REWARD_CFG);
 }
 
 function getDailyProfits(message) {
@@ -1860,6 +1902,20 @@ function getDailyTaskStatuses(message) {
             date: account.rpgBattleRewardDate,
             count: account.rpgBattleRewardDate === today ? RPG_BATTLE_REWARD_STOCK - remaining : 0,
             limit: RPG_BATTLE_REWARD_STOCK
+        });
+    }
+    if (isEnabled(message)) {
+        const remainingVelha = Number.isSafeInteger(account.velhaRewardRemaining)
+            ? Math.max(0, Math.min(VELHA_REWARD_STOCK, account.velhaRewardRemaining))
+            : VELHA_REWARD_STOCK;
+        tasks.push({
+            key: "velha",
+            name: "Recompensas de jogo da velha",
+            emoji: "❌",
+            command: "velha",
+            date: account.velhaRewardDate,
+            count: account.velhaRewardDate === today ? VELHA_REWARD_STOCK - remainingVelha : 0,
+            limit: VELHA_REWARD_STOCK
         });
     }
 
@@ -3554,7 +3610,7 @@ function getMonochromePurchaseTotal(quantity, unitPrice) {
 function buyStoreItem(message, selection, quantity = 1) {
     const { account, scope } = getAccount(message);
     const item = resolveStoreItem(selection);
-    const discountStore = item && (item.date || ["all", "rpg_battle"].includes(item.key))
+    const discountStore = item && (item.date || ["all", "rpg_battle", "velha"].includes(item.key))
         ? "resets"
         : "bot_store";
     const result = {
@@ -3646,9 +3702,10 @@ function buyStoreItem(message, selection, quantity = 1) {
         };
     }
 
-    if (item.key === "rpg_battle") {
-        ensureRpgBattleRewardStock(account);
-        if (account.rpgBattleRewardRemaining > 0) {
+    if (item.key === "rpg_battle" || item.key === "velha") {
+        const cfg = item.key === "velha" ? VELHA_REWARD_CFG : RPG_REWARD_CFG;
+        ensureDailyRewardStock(account, cfg);
+        if (account[cfg.remainingField] > 0) {
             result.reason = "not_ready";
             return result;
         }
@@ -3659,8 +3716,8 @@ function buyStoreItem(message, selection, quantity = 1) {
         }
 
         account.balance -= price.price;
-        account.rpgBattleRewardRemaining += RPG_BATTLE_REWARD_STOCK;
-        recordDailyProfit(account, "rpgBattle", -price.price);
+        account[cfg.remainingField] += cfg.stock;
+        recordDailyProfit(account, cfg.profitKey, -price.price);
         saveScope(scope, loadScope(scope));
         return {
             ...result,
@@ -3669,8 +3726,8 @@ function buyStoreItem(message, selection, quantity = 1) {
             totalPrice: price.price,
             discountBasisPoints: price.discountBasisPoints,
             balance: account.balance,
-            remaining: account.rpgBattleRewardRemaining,
-            battleRewardStock: RPG_BATTLE_REWARD_STOCK
+            remaining: account[cfg.remainingField],
+            battleRewardStock: cfg.stock
         };
     }
 
@@ -4522,6 +4579,10 @@ module.exports = {
     RPG_BATTLE_REWARD_MIN,
     RPG_BATTLE_REWARD_MAX,
     RPG_BATTLE_RESET_PRICE,
+    VELHA_REWARD_STOCK,
+    VELHA_REWARD_MIN,
+    VELHA_REWARD_MAX,
+    VELHA_RESET_PRICE,
     MIN_TRANSFER_AMOUNT,
     MIN_VAULT_DEPOSIT,
     VAULT_MODES,
@@ -4580,6 +4641,7 @@ module.exports = {
     adjustMonochromes,
     adjustPolychromes,
     claimRpgBattleReward,
+    claimVelhaReward,
     getDailyProfits,
     getDailyTaskStatuses,
     findAccount,
