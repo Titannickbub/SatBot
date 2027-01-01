@@ -10,6 +10,7 @@ const DEFAULT_WORDS_PATH = path.join(__dirname, "..", "commands", "diversao", "f
 const CHALLENGE_TIMEOUT_MS = 60 * 1000;
 const TURN_TIMEOUT_MS = 90 * 1000;
 const MIN_LETTERS_BEFORE_GUESS = 4;
+const MISS_PENALTY = 100;
 const WINNER_XP = 10;
 const DRAW_XP = 5;
 const LOSER_XP = 1;
@@ -89,7 +90,8 @@ function createRodaRodaStore({
     centralStore = centralAccounts,
     wordsPath = DEFAULT_WORDS_PATH,
     guardProviders = {},
-    statsStore = require("./gameStats")
+    statsStore = require("./gameStats"),
+    spinWheelFn = spinWheel
 } = {}) {
     const games = new Map();
     const challenges = new Map();
@@ -431,6 +433,16 @@ function createRodaRodaStore({
         }
     }
 
+    function passTurn(game) {
+        if (game.players.length > 1) game.turnSide = game.turnSide === 0 ? 1 : 0;
+    }
+
+    function deductMissPenalty(player) {
+        const penalty = Math.min(player.points, MISS_PENALTY);
+        player.points -= penalty;
+        return penalty;
+    }
+
     async function play({ gameId, userId, centralId = null, input, onTimeout }) {
         const game = games.get(gameId);
         if (!game || game.status !== "active") {
@@ -451,20 +463,24 @@ function createRodaRodaStore({
         const cleanSingle = normalizeText(rawInput);
         if (/^[A-Z]$/.test(cleanSingle)) {
             if (game.revealedLetters.includes(cleanSingle)) {
-                throw new Error(`A letra ${cleanSingle} já foi revelada.`);
+                const penalty = deductMissPenalty(current);
+                game.lastEvent = `❌ ${current.name} repetiu a letra **${cleanSingle}** (-${penalty} pts) e passou a vez!`;
+                passTurn(game);
+                scheduleTurnTimeout(game, onTimeout);
+                return game;
             }
 
-            const spin = spinWheel();
+            const spin = spinWheelFn();
             if (spin.type === "bankrupt") {
                 current.points = 0;
                 game.lastEvent = `🎡 Roleta: **PERDEU TUDO**! ${current.name} zerou os pontos e passou a vez.`;
-                if (game.players.length > 1) game.turnSide = game.turnSide === 0 ? 1 : 0;
+                passTurn(game);
                 scheduleTurnTimeout(game, onTimeout);
                 return game;
             }
             if (spin.type === "pass") {
                 game.lastEvent = `🎡 Roleta: **PASSA A VEZ**! ${current.name} perdeu a vez.`;
-                if (game.players.length > 1) game.turnSide = game.turnSide === 0 ? 1 : 0;
+                passTurn(game);
                 scheduleTurnTimeout(game, onTimeout);
                 return game;
             }
@@ -492,10 +508,11 @@ function createRodaRodaStore({
                     return game;
                 }
             } else {
-                game.lastEvent = `🎡 Roleta: ${spin.label} · Não existe a letra **${cleanSingle}**. Passou a vez!`;
-                if (game.players.length > 1) game.turnSide = game.turnSide === 0 ? 1 : 0;
+                const penalty = deductMissPenalty(current);
+                game.lastEvent = `🎡 Roleta: ${spin.label} · Não existe a letra **${cleanSingle}** (-${penalty} pts). Passou a vez!`;
             }
 
+            passTurn(game);
             scheduleTurnTimeout(game, onTimeout);
             return game;
         }
@@ -541,8 +558,9 @@ function createRodaRodaStore({
             return game;
         }
 
-        game.lastEvent = `❌ ${current.name} errou o palpite das 3 palavras e passou a vez!`;
-        if (game.players.length > 1) game.turnSide = game.turnSide === 0 ? 1 : 0;
+        const penalty = deductMissPenalty(current);
+        game.lastEvent = `❌ ${current.name} errou o palpite das 3 palavras (-${penalty} pts) e passou a vez!`;
+        passTurn(game);
         scheduleTurnTimeout(game, onTimeout);
         return game;
     }
