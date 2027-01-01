@@ -401,7 +401,7 @@ const MATCH_PRIORITY = {
     contains: 1
 };
 
-function findBestMatch(text, responses) {
+function findBestMatchGroups(text, responses) {
     let bestScore = null;
     let candidates = [];
 
@@ -420,8 +420,28 @@ function findBestMatch(text, responses) {
         }
     }
 
-    if (!candidates.length) return null;
-    return candidates[Math.floor(Math.random() * candidates.length)];
+    const groups = new Map();
+    for (const item of candidates) {
+        const key = `${item.matchType || "exact"}:${normalizeText(item.trigger)}`;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(item);
+    }
+
+    return [...groups.values()];
+}
+
+function chooseRandomMatch(groups, isEligible = () => true) {
+    const availableGroups = groups
+        .map(group => group.filter(isEligible))
+        .filter(group => group.length);
+    if (!availableGroups.length) return null;
+
+    const selectedGroup = availableGroups[Math.floor(Math.random() * availableGroups.length)];
+    return selectedGroup[Math.floor(Math.random() * selectedGroup.length)];
+}
+
+function findBestMatch(text, responses, isEligible) {
+    return chooseRandomMatch(findBestMatchGroups(text, responses), isEligible);
 }
 
 function normalizeMediaType(media) {
@@ -738,6 +758,11 @@ function checkAndApplyCooldown(chatKey, triggerId, cooldownSeconds = 5) {
     return true;
 }
 
+function isCooldownActive(chatKey, triggerId) {
+    const key = `${chatKey}:${triggerId}`;
+    return Date.now() < (cooldownCache.get(key) || 0);
+}
+
 /**
  * Busca a melhor resposta para uma mensagem no chat atual.
  * Prioridade: Resposta Local do Grupo > Resposta Global.
@@ -754,8 +779,13 @@ function findMatchingResponse(message, text) {
         return null; // Autoresposta desativada no grupo
     }
 
-    const localMatch = findBestMatch(text, groupConfig.responses || []);
-    if (localMatch) {
+    const localGroups = findBestMatchGroups(text, groupConfig.responses || []);
+    if (localGroups.length) {
+        const localMatch = chooseRandomMatch(
+            localGroups,
+            item => !isCooldownActive(chatKey, item.id || item.trigger)
+        );
+        if (!localMatch) return null;
         if (!checkAndApplyCooldown(chatKey, localMatch.id || localMatch.trigger, localMatch.cooldown || 5)) {
             return null;
         }
@@ -771,8 +801,13 @@ function findMatchingResponse(message, text) {
     // 2. Se não encontrou local e o grupo permite globais, testa as respostas globais do catálogo oficial
     if (groupConfig.useGlobal !== false) {
         const globalData = loadGlobal();
-        const globalMatch = text ? findBestMatch(text, globalData.responses || []) : null;
-        if (globalMatch) {
+        const globalGroups = text ? findBestMatchGroups(text, globalData.responses || []) : [];
+        if (globalGroups.length) {
+            const globalMatch = chooseRandomMatch(
+                globalGroups,
+                item => !isCooldownActive(chatKey, `global_${item.id || item.trigger}`)
+            );
+            if (!globalMatch) return null;
             if (!checkAndApplyCooldown(chatKey, `global_${globalMatch.id || globalMatch.trigger}`, globalMatch.cooldown || 5)) {
                 return null;
             }
