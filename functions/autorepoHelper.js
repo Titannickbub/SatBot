@@ -5,7 +5,12 @@ const configFn = require("./config");
 const SETTINGS_DIR = path.join(__dirname, "..", "settings");
 const GLOBAL_FILE = path.join(SETTINGS_DIR, "autorepo-global.json");
 const REZERO_RESPONSES = require("./rezeroResponses.json");
-const REZERO_SEED_VERSION = 1;
+const REZERO_SEED_VERSION = 2;
+const GREETING_RESPONSE_MATCH_TYPES = new Map([
+    ["global_bom_dia", "starts"],
+    ["global_boa_tarde", "starts"],
+    ["global_boa_noite", "starts"]
+]);
 const GROUPS_DIR = path.join(SETTINGS_DIR, "autorepo");
 const LEGACY_GLOBAL_FILES = [
     path.join(__dirname, "..", "commands", "system", "configurações", "autorepo_G.json"),
@@ -79,7 +84,7 @@ const DEFAULT_GLOBAL_RESPONSES = [
     {
         id: "global_bom_dia",
         trigger: "bom dia",
-        matchType: "exact",
+        matchType: "starts",
         action: "reply",
         content: "{saudacao}, {user}! {emoji_saudacao} (Agora são {hora})",
         cooldown: 5
@@ -87,7 +92,7 @@ const DEFAULT_GLOBAL_RESPONSES = [
     {
         id: "global_boa_tarde",
         trigger: "boa tarde",
-        matchType: "exact",
+        matchType: "starts",
         action: "reply",
         content: "{saudacao}, {user}! {emoji_saudacao} (Agora são {hora})",
         cooldown: 5
@@ -95,7 +100,7 @@ const DEFAULT_GLOBAL_RESPONSES = [
     {
         id: "global_boa_noite",
         trigger: "boa noite",
-        matchType: "exact",
+        matchType: "starts",
         action: "reply",
         content: "{saudacao}, {user}! {emoji_saudacao} (Agora são {hora})",
         cooldown: 5
@@ -221,6 +226,13 @@ function normalizeGlobalData(data) {
 
 function seedReZeroResponses(data) {
     if (data.staticPhraseSeedVersion >= REZERO_SEED_VERSION) return false;
+
+    for (const response of data.responses) {
+        const matchType = GREETING_RESPONSE_MATCH_TYPES.get(response?.id);
+        if (matchType && response.matchType !== matchType) {
+            response.matchType = matchType;
+        }
+    }
 
     const knownIds = new Set(data.responses.map(item => item?.id).filter(Boolean));
     data.responses.push(...REZERO_RESPONSES.filter(item => !knownIds.has(item.id)));
@@ -965,6 +977,7 @@ module.exports = {
     loadGroup,
     saveGroup,
     findMatchingResponse,
+    seedReZeroResponses,
     addGroupResponse,
     removeGroupResponse,
     clearGroupResponses,
