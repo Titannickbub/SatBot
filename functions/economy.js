@@ -53,7 +53,6 @@ const WEB_ECONOMY_TASKS = new Set(["resgate", "trabalho", "pesca", "mineracao", 
 const MIN_TRANSFER_AMOUNT = 1000;
 const MIN_VAULT_DEPOSIT = 50000;
 const MAX_VIP_VAULT_WITHDRAWALS_PER_DAY = 100;
-const POLYCHROME_MARKET_ITEM_ID = 11;
 const VAULT_TAX_INTERVAL_MS = 60 * 60 * 1000;
 const VAULT_MODES = Object.freeze(["secure", "tax", "robbery"]);
 const MIN_ROBBABLE_BALANCE = 2000;
@@ -108,6 +107,7 @@ const STORE_ITEMS = [
     { key: "rpg_battle", name: "resetar recompensas de batalha", aliases: ["batalha", "batalha rpg", "recompensas batalha"], price: RPG_BATTLE_RESET_PRICE, rarity: itemRarity.COMMON },
     { key: "velha", name: "resetar recompensas de jogo da velha", aliases: ["velha", "jogo da velha", "recompensas velha"], price: VELHA_RESET_PRICE, rarity: itemRarity.COMMON }
 ];
+const POLYCHROME_MARKET_ITEM_ID = STORE_ITEMS.length + 1;
 const DAILY_PROFIT_KEYS = [
     "resgate",
     "trabalho",
