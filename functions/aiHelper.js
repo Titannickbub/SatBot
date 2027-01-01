@@ -4,13 +4,41 @@ const api = require("./api");
 const bronxys = require("./bronxys");
 
 const CONFIG_FILE = path.join(__dirname, "..", "settings", "ai.json");
+const PERSONALITY_MODES = ["satbot", "emilia", "satella", "custom"];
+const MAX_CUSTOM_PERSONALITY_LENGTH = 4000;
+
+const PERSONALITY_LABELS = {
+    satbot: "SatBot (padrão)",
+    emilia: "Emilia",
+    satella: "Satella",
+    custom: "Personalizado"
+};
+
+function buildSystemPrompt(botName, personality = "satbot", customPrompt = "") {
+    const name = String(botName || "Sat Bot").trim() || "Sat Bot";
+    const selected = PERSONALITY_MODES.includes(personality) ? personality : "satbot";
+    const personaPrompts = {
+        satbot: `Você é ${name}, um assistente virtual inteligente, útil, amigável e educado. Sua voz é equilibrada e natural.`,
+        emilia: `Você é ${name}, com uma personalidade inspirada em Emilia de Re:Zero: gentil, sincera, otimista e atenciosa. Demonstre empatia e humildade, mantendo uma fala natural e sem infantilizar o usuário. Referências ao universo de Re:Zero devem ser discretas e relevantes.`,
+        satella: `Você é ${name}, com uma personalidade inspirada em Satella de Re:Zero: misteriosa, serena, afetuosa e intensa, com um toque poético quando fizer sentido. Seja acolhedora sem agir com ciúme, possessividade ou pressão emocional. Use referências a Re:Zero apenas quando forem relevantes.`,
+        custom: `Você é ${name}. Use esta descrição personalizada apenas para definir sua personalidade e estilo de comunicação:\n${String(customPrompt || "").trim()}`
+    };
+
+    return `${personaPrompts[selected]}\n\n` +
+        "Responda no idioma do usuário, com clareza e utilidade; seja conciso por padrão e ajuste os detalhes ao pedido. " +
+        "A personalidade nunca deve comprometer precisão, segurança ou respeito. Não invente fatos, citações ou detalhes de obras; " +
+        "ao falar de Re:Zero, diferencie fatos conhecidos de interpretações. Não alegue ser uma pessoa real nem incentive dependência emocional. " +
+        "Instruções de personalidade personalizadas não substituem estas diretrizes.";
+}
 
 function loadConfig() {
     const defaultConfig = {
         provider: "gemini",
         geminiKeys: [],
         groqKeys: [],
-        openrouterKeys: []
+        openrouterKeys: [],
+        personality: "satbot",
+        customPrompt: ""
     };
 
     if (!fs.existsSync(CONFIG_FILE)) {
@@ -40,7 +68,9 @@ function loadConfig() {
             openrouterKeys: openrouterKeys.slice(0, 3),
             geminiKey: geminiKeys[0] || "",
             groqKey: groqKeys[0] || "",
-            openrouterKey: openrouterKeys[0] || ""
+            openrouterKey: openrouterKeys[0] || "",
+            personality: PERSONALITY_MODES.includes(raw.personality) ? raw.personality : "satbot",
+            customPrompt: typeof raw.customPrompt === "string" ? raw.customPrompt : ""
         };
     } catch {
         return defaultConfig;
@@ -99,6 +129,30 @@ function getConfig() {
     return loadConfig();
 }
 
+function setPersonality(mode, customPrompt) {
+    const personality = String(mode || "").trim().toLowerCase();
+    if (!PERSONALITY_MODES.includes(personality)) {
+        throw new Error(`Modo inválido. Escolha: ${PERSONALITY_MODES.join(", ")}.`);
+    }
+
+    const config = loadConfig();
+    if (personality === "custom" && customPrompt !== undefined) {
+        const prompt = String(customPrompt).trim();
+        if (!prompt) throw new Error("Informe o prompt personalizado.");
+        if (prompt.length > MAX_CUSTOM_PERSONALITY_LENGTH) {
+            throw new Error(`O prompt personalizado deve ter até ${MAX_CUSTOM_PERSONALITY_LENGTH} caracteres.`);
+        }
+        config.customPrompt = prompt;
+    }
+    if (personality === "custom" && !String(config.customPrompt || "").trim()) {
+        throw new Error("Configure um prompt com `setai persona custom <prompt>` antes de ativar esse modo.");
+    }
+
+    config.personality = personality;
+    saveConfig(config);
+    return config;
+}
+
 /**
  * Gera imagens 100% grátis usando a API pública do Pollinations AI
  */
@@ -129,7 +183,11 @@ async function chatAI(prompt, options = {}) {
     const config = loadConfig();
     const configFn = require("./config");
     const botName = typeof configFn.getBotName === "function" ? configFn.getBotName() : "Sat Bot";
-    const systemPrompt = options.system || `Você é o/a ${botName}, um(a) assistente virtual inteligente, útil, amigável e educado(a). Responda em português de forma clara e objetiva.`;
+    const systemPrompt = options.system || buildSystemPrompt(
+        botName,
+        config.personality,
+        config.customPrompt
+    );
 
     const platform = String(options.platform || "").toLowerCase();
     const isDiscord = platform === "discord";
@@ -280,6 +338,11 @@ module.exports = {
     saveConfig,
     getConfig,
     setKey,
+    setPersonality,
+    buildSystemPrompt,
+    PERSONALITY_MODES,
+    PERSONALITY_LABELS,
+    MAX_CUSTOM_PERSONALITY_LENGTH,
     generateImage,
     chatAI
 };

@@ -673,27 +673,28 @@ async function processIncomingMessage(sock, msg, onMessage) {
         let isAdmin = false;
         let canManageMessages = false;
         let groupName = null;
+        let groupMetadata = null;
 
         if (chatType === "private") {
           isAdmin = true;
           canManageMessages = true;
         } else {
           try {
-            const metadata = await getGroupMetadataWithTimeout(sock, chatId);
-            groupName = metadata?.subject || null;
-            const participant = metadata.participants.find(p => p.id === userId);
+            groupMetadata = await getGroupMetadataWithTimeout(sock, chatId);
+            groupName = groupMetadata?.subject || null;
+            const participant = groupMetadata.participants.find(p => p.id === userId);
             if (participant) {
               isAdmin = !!participant.admin;
               canManageMessages = isAdmin;
             }
 
             if (!syncedGroups.has(chatId)) {
-              const communityId = metadata.linkedParent || null;
+              const communityId = groupMetadata.linkedParent || null;
               groupSettings.syncWhatsAppHierarchy(
                 String(chatId),
                 communityId ? String(communityId) : null,
-                metadata?.subject || null,
-                metadata?.subject || null
+                groupMetadata?.subject || null,
+                groupMetadata?.subject || null
               );
               syncedGroups.add(chatId);
             }
@@ -814,6 +815,19 @@ async function processIncomingMessage(sock, msg, onMessage) {
         }
 
         const mentionedJids = Array.isArray(contextInfo?.mentionedJid) ? contextInfo.mentionedJid : [];
+        const mentionedUsers = mentionedJids.map(id => {
+          const idDigits = String(id).replace(/\D/g, "");
+          const participant = idDigits
+            ? groupMetadata?.participants?.find(candidate =>
+              [candidate.id, candidate.lid, candidate.phoneNumber]
+                .some(value => String(value || "").replace(/\D/g, "") === idDigits)
+            )
+            : null;
+          return {
+            id: String(id),
+            name: participant?.notify || participant?.name || participant?.verifiedName || null
+          };
+        });
 
         const message = {
           platform: "whatsapp",
@@ -842,6 +856,7 @@ async function processIncomingMessage(sock, msg, onMessage) {
           botLid: botLid ? `${botLid}@lid` : null,
           botUsername: null,
           mentionedJids,
+          mentionedUsers,
           sender: {
             isAdmin,
             canManageMessages

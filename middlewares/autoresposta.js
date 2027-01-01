@@ -1,4 +1,5 @@
-const { findMatchingResponse } = require("../functions/autorepoHelper");
+const autorepoHelper = require("../functions/autorepoHelper");
+const { findMatchingResponse } = autorepoHelper;
 
 module.exports = {
     name: "autoresposta",
@@ -16,33 +17,36 @@ module.exports = {
         if (message.fromMe || message.sender?.isBot) return true;
 
         const text = typeof message.text === "string" ? message.text.trim() : "";
-        if (!text) return true;
 
         // Ignora comandos
         const prefix = message.prefix || "!";
-        if (message.isCommand || text.startsWith(prefix)) return true;
+        if (message.isCommand || (text && text.startsWith(prefix))) return true;
 
         try {
+            autorepoHelper.learnFromReply(message);
             const matched = findMatchingResponse(message, text);
             if (!matched) return true;
 
             if (matched.action === "react") {
                 if (typeof message.react === "function") {
-                    await message.react(matched.content).catch(() => {});
+                    await message.react(matched.content);
                 }
                 return true; // Reações não precisam interromper outros fluxos
             }
 
             if (matched.action === "reply") {
                 if (typeof message.reply === "function") {
-                    await message.reply({ text: matched.content }).catch(() => {});
+                    await message.reply({ text: matched.content });
+                }
+                if (matched.reaction && typeof message.react === "function") {
+                    await message.react(matched.reaction);
                 }
                 return false; // Interrompe a propagação da mensagem após responder
             }
 
             return true;
         } catch (err) {
-            console.error("❌[AUTOREPOSTA] Erro ao processar resposta automática:", err.message || err);
+            console.error("❌[AUTOREPOSTA] Erro ao processar resposta automática:", err);
             return true;
         }
     }

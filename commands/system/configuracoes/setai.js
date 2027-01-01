@@ -26,7 +26,16 @@ O bot suporta até 3 chaves por provedor. Se uma chave atingir o limite (Rate Li
 📋 5. Consulte o status das chaves:
 {prefix}setai
 
-Exibe quais chaves estão configuradas (parcialmente mascaradas) para cada provedor.`;
+Exibe quais chaves estão configuradas (parcialmente mascaradas) para cada provedor.
+
+🎭 6. Escolha a personalidade da IA:
+{prefix}setai persona satbot
+{prefix}setai persona emilia
+{prefix}setai persona satella
+{prefix}setai persona custom <prompt>
+{prefix}setai persona status
+
+O modo personalizado aceita até 4.000 caracteres. O comando sem um novo prompt reativa o último prompt personalizado salvo.`;
 
 module.exports = {
     name: "setai",
@@ -38,7 +47,9 @@ module.exports = {
         "{prefix}setai gemini AIzaSy...",
         "{prefix}setai gemini 2 AIzaSy_SegundaChave...",
         "{prefix}setai gemini AIzaSy_1, AIzaSy_2, AIzaSy_3",
-        "{prefix}setai gemini clear"
+        "{prefix}setai gemini clear",
+        "{prefix}setai persona emilia",
+        "{prefix}setai persona custom Você é gentil, direta e curiosa."
     ],
 
     async execute(message) {
@@ -51,13 +62,47 @@ module.exports = {
 
         const args = Array.isArray(message.args) ? message.args : [];
         const first = (args[0] || "").toLowerCase();
+        const aiHelper = message.functions.aiHelper || require("../../../functions/aiHelper");
 
         if (!args.length || first === "help" || first === "ajuda") {
             return message.reply({ text: _help(message) });
         }
 
+        if (first === "persona" || first === "personalidade") {
+            const mode = (args[1] || "status").toLowerCase();
+            if (mode === "status" || mode === "estado") {
+                const config = aiHelper.getConfig();
+                const label = aiHelper.PERSONALITY_LABELS[config.personality] || aiHelper.PERSONALITY_LABELS.satbot;
+                return await message.reply({
+                    text: `🎭 Personalidade atual da IA: *${label}*` +
+                        (config.personality === "custom"
+                            ? `\nPrompt personalizado salvo: ${String(config.customPrompt || "").length} caracteres.`
+                            : "")
+                });
+            }
+
+            const customPrompt = mode === "custom"
+                ? (message.getArgText ? message.getArgText(2).trim() : args.slice(2).join(" ").trim())
+                : undefined;
+            try {
+                const config = aiHelper.setPersonality(mode, customPrompt);
+                const label = aiHelper.PERSONALITY_LABELS[config.personality];
+                return await message.reply({
+                    text: `✅ Personalidade da IA alterada para *${label}*.` +
+                        (mode === "custom" && customPrompt
+                            ? ` Prompt personalizado salvo (${customPrompt.length} caracteres).`
+                            : "")
+                });
+            } catch (error) {
+                return await message.reply({ text: `❌ ${error.message}` });
+            }
+        }
+
         if (args.length < 2) {
-            return message.reply({ text: `❌ Uso incorreto. ${message.prefix}setai <gemini|groq|openrouter> [1|2|3] <sua_chave>` });
+            return message.reply({
+                text: `❌ Uso incorreto. Use \`${message.prefix}setai <gemini|groq|openrouter> [1|2|3] <sua_chave>\` ` +
+                    `ou \`${message.prefix}setai persona <satbot|emilia|satella|custom>\`.`
+            });
         }
 
         const provider = args[0].toLowerCase();
@@ -74,8 +119,6 @@ module.exports = {
         if (!key) {
             return message.reply({ text: `❌ Forneça a chave de API ou 'clear' para remover.` });
         }
-
-        const aiHelper = message.functions.aiHelper || require("../../../functions/aiHelper");
 
         try {
             const config = aiHelper.setKey(provider, key, slot);
@@ -115,6 +158,7 @@ function _help(message) {
     const gKeys = config.geminiKeys || (config.geminiKey ? [config.geminiKey] : []);
     const grKeys = config.groqKeys || (config.groqKey ? [config.groqKey] : []);
     const oKeys = config.openrouterKeys || (config.openrouterKey ? [config.openrouterKey] : []);
+    const personality = config.personality || "satbot";
 
     const base = DESCRIPTION.replaceAll("{prefix}", message.prefix || "!");
 
@@ -135,5 +179,6 @@ function _help(message) {
         `    └─ Chave 3: ${maskKey(oKeys[2])}`
     ].join("\n");
 
-    return `${base}\n${status}`;
+    return `🎭 *Personalidade atual da IA:* ${aiHelper.PERSONALITY_LABELS[personality] || aiHelper.PERSONALITY_LABELS.satbot}\n` +
+        `Configure com \`${message.prefix || "!"}setai persona <satbot|emilia|satella|custom>\`.\n\n${base}\n${status}`;
 }

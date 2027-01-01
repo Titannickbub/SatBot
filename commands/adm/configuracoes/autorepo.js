@@ -75,6 +75,14 @@ Gatilho por palavra contida na mensagem (contains):
 Gatilho por início da mensagem (starts):
 {prefix}autorepo add starts salve = Salve, {user}! Tmj 👊
 
+Gatilho pelo final da mensagem (ends):
+{prefix}autorepo add ends desu = ...Meu cérebro estremece, desu! 🤪
+
+🔐 4. Libere ou bloqueie o aprendizado apenas neste grupo:
+{prefix}autorepo learning on
+{prefix}autorepo learning off
+{prefix}autorepo learning status
+
 📌 Variáveis aceitas no texto da resposta:
 • {user} ou {nome} — Nome do usuário que enviou a mensagem
 • {bot} — Nome configurado do bot
@@ -152,6 +160,7 @@ module.exports = {
         if (action === "status" && args.length <= 1) {
             const isEnabled = groupConfig.enabled === true;
             const useGlobal = groupConfig.useGlobal !== false;
+            const learningEnabled = groupConfig.learningEnabled === true;
             const localCount = (groupConfig.responses || []).length;
             const globalData = autorepoHelper.loadGlobal();
             const globalCount = (globalData.responses || []).length;
@@ -160,6 +169,7 @@ module.exports = {
                 text: `🤖 *Status do Autorepo no Grupo*\n\n` +
                     `• Estado no Grupo: ${isEnabled ? "✅ ATIVADO (ON)" : "❌ DESATIVADO (OFF)"}\n` +
                     `• Respostas Globais Oficiais: ${useGlobal ? "✅ Ativas no grupo" : "❌ Desativadas no grupo"}\n` +
+                    `• Aprendizado neste chat: ${learningEnabled ? "✅ LIBERADO" : "🔒 BLOQUEADO"}\n` +
                     `• Respostas Locais Cadastradas: *${localCount}*\n` +
                     `• Catálogo Global Disponível: *${globalCount}* gatilhos\n\n` +
                     `⚙️ *Opções de Configuração:*\n` +
@@ -167,6 +177,7 @@ module.exports = {
                     `• \`${prefix}autorepo off\` — Desativa o autorepo no grupo\n` +
                     `• \`${prefix}autorepo global off\` — Desativa apenas as respostas globais\n` +
                     `• \`${prefix}autorepo global on\` — Reativa o uso das respostas globais\n` +
+                    `• \`${prefix}autorepo learning on|off|status\` — Libera/bloqueia o aprendizado neste chat\n` +
                     `• \`${prefix}autorepo add <gatilho> = <resposta>\` — Adiciona resposta local\n` +
                     `• \`${prefix}autorepo del <gatilho>\` — Remove resposta local\n` +
                     `• \`${prefix}autorepo list\` — Lista todas as respostas locais\n\n` +
@@ -178,6 +189,31 @@ module.exports = {
         if (!checkAdmin(message)) {
             return await message.reply({
                 text: "❌ Apenas Administradores do grupo ou Superusuários podem configurar o Autorepo."
+            });
+        }
+
+        if (action === "learning" || action === "aprendizado") {
+            const learningAction = (args[1] || "status").toLowerCase();
+            if (["on", "ativar", "enable", "true"].includes(learningAction)) {
+                groupConfig.learningEnabled = true;
+            } else if (["off", "desativar", "disable", "false"].includes(learningAction)) {
+                groupConfig.learningEnabled = false;
+            } else if (!["status", "estado"].includes(learningAction)) {
+                return await message.reply({
+                    text: `❌ Use \`${prefix}autorepo learning on\`, \`off\` ou \`status\`.`
+                });
+            }
+
+            if (["on", "ativar", "enable", "true", "off", "desativar", "disable", "false"].includes(learningAction)) {
+                autorepoHelper.saveGroup(message, groupConfig);
+            }
+            const globalEnabled = autorepoHelper.loadGlobal().learningEnabled;
+            return await message.reply({
+                text: `🧠 Aprendizado neste chat: *${groupConfig.learningEnabled ? "LIBERADO" : "BLOQUEADO"}*.\n` +
+                    `Aprendizado global do superusuário: *${globalEnabled ? "ATIVADO" : "DESATIVADO"}*.\n` +
+                    (groupConfig.learningEnabled && !globalEnabled
+                        ? "A liberação deste grupo foi salva, mas o aprendizado só começa quando o superusuário ativar o modo global."
+                        : "A ativação global não libera outros grupos; cada administrador deve autorizar o próprio chat.")
             });
         }
 
@@ -239,7 +275,8 @@ module.exports = {
                         `Use: \`${prefix}autorepo add <gatilho> = <resposta>\`\n` +
                         `Ou: \`${prefix}autorepo add react <gatilho> = <emoji>\`\n` +
                         `Ou: \`${prefix}autorepo add contains <gatilho> = <resposta>\`\n` +
-                        `Ou: \`${prefix}autorepo add starts <gatilho> = <resposta>\`\n\n` +
+                        `Ou: \`${prefix}autorepo add starts <gatilho> = <resposta>\`\n` +
+                        `Ou: \`${prefix}autorepo add ends <gatilho> = <resposta>\`\n\n` +
                         `Exemplo: \`${prefix}autorepo add regras = 📜 Respeitem as regras do grupo!\``
                 });
             }
@@ -265,6 +302,9 @@ module.exports = {
                     rawBeforeEqual = tokens.slice(1).join(" ");
                 } else if (firstMod === "starts" || firstMod === "comeca" || firstMod === "começa") {
                     matchType = "starts";
+                    rawBeforeEqual = tokens.slice(1).join(" ");
+                } else if (firstMod === "ends" || firstMod === "termina") {
+                    matchType = "ends";
                     rawBeforeEqual = tokens.slice(1).join(" ");
                 }
             }
@@ -339,7 +379,11 @@ module.exports = {
 
             text += `*Respostas Globais Oficiais:* ${groupConfig.useGlobal !== false ? "✅ Ativadas no grupo" : "❌ Desativadas no grupo"}\n`;
             if (groupConfig.useGlobal !== false && globalResponses.length > 0) {
-                text += `Gatilhos globais disponíveis: ${globalResponses.map(g => `\`${g.trigger}\``).join(", ")}\n`;
+                const triggers = [...new Set(globalResponses.map(item => item.trigger))];
+                text += `Catálogo: ${globalResponses.length} respostas em ${triggers.length} gatilhos.\n`;
+                text += `Exemplos: ${triggers.slice(0, 12).map(trigger => `\`${trigger}\``).join(", ")}`;
+                if (triggers.length > 12) text += ", …";
+                text += `\nConsulte o catálogo completo com \`${prefix}autorepo_G list [pagina]\`.\n`;
             }
 
             return await message.reply({ text: text.trim() });

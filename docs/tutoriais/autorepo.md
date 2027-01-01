@@ -5,6 +5,7 @@
 O comando `!autorepo` gerencia respostas e reações automáticas acionadas por
 palavras-chave no grupo. Você pode criar gatilhos locais (exclusivos do grupo)
 e controlar se o catálogo global oficial do bot também será utilizado.
+O catálogo global já vem com 168 respostas e reações temáticas de Re:Zero.
 
 ## Permissões
 
@@ -23,10 +24,14 @@ e controlar se o catálogo global oficial do bot também será utilizado.
 | `!autorepo off` | Desativa o autorepo no grupo |
 | `!autorepo global on` | Reativa as respostas globais oficiais no grupo |
 | `!autorepo global off` | Desativa apenas as respostas globais, mantendo as locais |
+| `!autorepo learning on` | Autoriza o aprendizado global somente neste grupo |
+| `!autorepo learning off` | Bloqueia o aprendizado neste grupo |
+| `!autorepo learning status` | Exibe a autorização local e o estado global |
 | `!autorepo add <gatilho> = <resposta>` | Adiciona uma resposta de texto local |
 | `!autorepo add react <gatilho> = <emoji>` | Adiciona uma reação com emoji |
 | `!autorepo add contains <gatilho> = <resposta>` | Gatilho por palavra contida na mensagem |
 | `!autorepo add starts <gatilho> = <resposta>` | Gatilho por início da mensagem |
+| `!autorepo add ends <gatilho> = <resposta>` | Gatilho pelo final da mensagem |
 | `!autorepo del <gatilho>` | Remove uma resposta local |
 | `!autorepo list` | Lista todas as respostas do grupo |
 | `!autorepo status` | Exibe o estado atual do autorepo |
@@ -82,6 +87,15 @@ cadastradas localmente pelo grupo.
 !autorepo add starts salve = Salve, {user}! Tmj 👊
 ```
 
+**Gatilho pelo final da mensagem (`ends`):**
+```
+!autorepo add ends desu = ...Meu cérebro estremece, desu! 🤪
+```
+
+Quando mais de uma resposta combina, o sistema prioriza mensagem exata, depois
+início/final e, por último, frase contida. Respostas com a mesma prioridade e
+gatilho podem variar aleatoriamente.
+
 ### 4. Remover uma resposta
 
 ```
@@ -120,3 +134,21 @@ cadastradas localmente pelo grupo.
 - Funciona **apenas em grupos** — não disponível no privado.
 - **Não funciona em comunidades.**
 - Cada resposta local tem um cooldown de 5 segundos entre ativações.
+- As 168 respostas pré-configuradas de Re:Zero são adicionadas uma única vez ao
+  catálogo global existente; elas não substituem as configurações já salvas.
+- Superusuários podem consultar o catálogo global paginado com
+  `!autorepo_G list [pagina]`.
+- Somente superusuários podem controlar o aprendizado global:
+  `!autorepo_G learning on|off|status`. Ele começa desligado e aprende quando
+  alguém responde com texto a uma mensagem citada em qualquer grupo. Também
+  reconhece mensagens citadas que contenham apenas mídia, usando o tipo da mídia
+  como gatilho.
+- Ativar o aprendizado global não libera chats: um administrador de cada grupo
+  precisa autorizar separadamente com `!autorepo learning on`. Essa autorização
+  é independente de `!autorepo on`.
+- Consulte e remova o que foi aprendido com
+  `!autorepo_G learning list [pagina]` e
+  `!autorepo_G learning del <gatilho>`. Respostas diferentes ao mesmo gatilho
+  são mantidas e escolhidas com pesos baseados na frequência de uso.
+- O material aprendido só é usado em grupos com `!autorepo on` e respostas
+  globais ativas.

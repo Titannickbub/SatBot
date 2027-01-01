@@ -2534,24 +2534,18 @@ function saveAdminAutorespostaConfig(message, scope, input) {
   const current = autorepoHelper.loadGroup(scopedMessage);
   if (!current) throw new Error("Respostas automáticas não estão disponíveis neste escopo.");
   const knownIds = new Set(current.responses.map(response => String(response.id || "")).filter(Boolean));
-  const triggers = new Set();
   const responses = input.responses.map(response => {
     if (!response || typeof response !== "object" || Array.isArray(response) ||
         typeof response.trigger !== "string" || !response.trigger.trim() || response.trigger.length > 100 ||
         typeof response.content !== "string" || !response.content.trim() || response.content.length > 2000) {
       throw new Error("Cada resposta precisa de um gatilho de até 100 caracteres e conteúdo de até 2.000 caracteres.");
     }
-    if (!["exact", "contains", "starts"].includes(response.matchType) ||
+    if (!["exact", "contains", "starts", "ends"].includes(response.matchType) ||
         !["reply", "react"].includes(response.action) ||
         !Number.isInteger(response.cooldown) || response.cooldown < 1 || response.cooldown > 3600) {
       throw new Error("Tipo de correspondência, ação ou intervalo de espera inválido.");
     }
     const trigger = response.trigger.trim();
-    const normalizedTrigger = autorepoHelper.normalizeText(trigger);
-    if (triggers.has(normalizedTrigger)) {
-      throw new Error("Não é possível cadastrar gatilhos duplicados.");
-    }
-    triggers.add(normalizedTrigger);
     const existingId = typeof response.id === "string" && knownIds.has(response.id) ? response.id : "";
     return {
       id: existingId || `local_${crypto.randomUUID()}`,
@@ -6832,7 +6826,7 @@ function renderAutomationAdmin(data, setting, requestedScope = null) {
     const api=async(path,body={})=>{const response=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...context,...body})});const result=await response.json();if(!response.ok)throw new Error(result.error||"Não foi possível carregar as configurações.");return result};
     const showError=message=>{feedback.classList.add("error");feedback.textContent=message};
     function initialScope(){if(requestedScope&&supportedScopes.includes(requestedScope.level))return requestedScope;if(context.platform==="whatsapp")return{level:"chat"};if(context.platform==="discord")return supportedScopes.includes("server")?{level:"server"}:null;return{level:"server"}}
-    function makeResponse(response={}){const card=document.createElement("article");card.className="response-card";if(response.id)card.dataset.id=response.id;const field=(label,name,value,type="text",wide=false)=>{const wrapper=document.createElement("label");if(wide)wrapper.className="wide";wrapper.textContent=label;let input;if(type==="textarea"){input=document.createElement("textarea");input.rows=3}else if(name==="action"){input=document.createElement("select");for(const [key,text]of [["reply","Responder com texto"],["react","Reagir com emoji"]])input.add(new Option(text,key));input.value=value||"reply"}else if(type==="select"){input=document.createElement("select");for(const [key,text]of [["exact","Mensagem exata"],["contains","Contém a frase"],["starts","Começa com"]])input.add(new Option(text,key));input.value=value||"exact"}else{input=document.createElement("input");input.type=type;input.value=value??""}input.name=name;wrapper.append(input);card.append(wrapper)};field("Gatilho","trigger",response.trigger||"");field("Correspondência","matchType",response.matchType||"exact","select");field("Ação","action",response.action||"reply","select");field("Intervalo (segundos)","cooldown",response.cooldown||5,"number");field("Texto ou emoji da resposta","content",response.content||"","textarea",true);const remove=document.createElement("button");remove.type="button";remove.textContent="Remover";remove.addEventListener("click",()=>card.remove());card.append(remove);return card}
+    function makeResponse(response={}){const card=document.createElement("article");card.className="response-card";if(response.id)card.dataset.id=response.id;const field=(label,name,value,type="text",wide=false)=>{const wrapper=document.createElement("label");if(wide)wrapper.className="wide";wrapper.textContent=label;let input;if(type==="textarea"){input=document.createElement("textarea");input.rows=3}else if(name==="action"){input=document.createElement("select");for(const [key,text]of [["reply","Responder com texto"],["react","Reagir com emoji"]])input.add(new Option(text,key));input.value=value||"reply"}else if(type==="select"){input=document.createElement("select");for(const [key,text]of [["exact","Mensagem exata"],["contains","Contém a frase"],["starts","Começa com"],["ends","Termina com"]])input.add(new Option(text,key));input.value=value||"exact"}else{input=document.createElement("input");input.type=type;input.value=value??""}input.name=name;wrapper.append(input);card.append(wrapper)};field("Gatilho","trigger",response.trigger||"");field("Correspondência","matchType",response.matchType||"exact","select");field("Ação","action",response.action||"reply","select");field("Intervalo (segundos)","cooldown",response.cooldown||5,"number");field("Texto ou emoji da resposta","content",response.content||"","textarea",true);const remove=document.createElement("button");remove.type="button";remove.textContent="Remover";remove.addEventListener("click",()=>card.remove());card.append(remove);return card}
     function renderResponses(responses){const list=document.getElementById("responseList");list.replaceChildren();if(!responses.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="Nenhuma resposta local cadastrada.";list.append(empty);return}responses.forEach(item=>list.append(makeResponse(item)))}
     function selectedScope(){if(context.platform==="discord"){const level=levelSelect.value;if(level==="server")return{level};if(level==="categoria")return{level,categoryId:categorySelect.value};return{level,categoryId:categorySelect.value==="__none__"?"":categorySelect.value,channelId:channelSelect.value}}if(context.platform==="telegram"&&supportedScopes.includes("topic")&&document.getElementById("topicScope").getAttribute("aria-pressed")==="true")return{level:"topic",topicId:document.getElementById("topicSelect").value};return{level:context.platform==="whatsapp"?"chat":"server"}}
     function fillChannels(){const category=categorySelect.value==="__none__"?"":categorySelect.value;channelSelect.replaceChildren(new Option("Selecione um chat",""));for(const item of options.chatChannels||[])if(item.categoryId===category)channelSelect.add(new Option(item.name,item.id));channelSelect.disabled=!channelSelect.options.length||channelSelect.options.length===1}
@@ -8437,7 +8431,7 @@ function renderGroupAdmin(data, pageMode = "overview") {
         label.append(input);fields.append(label);
       };
       addField("Gatilho","trigger","text",response.trigger||"");
-      addField("Quando corresponde","matchType","select",response.matchType||"exact",[["exact","Mensagem exata"],["contains","Contém a frase"],["starts","Começa com"]]);
+      addField("Quando corresponde","matchType","select",response.matchType||"exact",[["exact","Mensagem exata"],["contains","Contém a frase"],["starts","Começa com"],["ends","Termina com"]]);
       addField("Ação","action","select",response.action||"reply",[["reply","Responder com texto"],["react","Reagir com emoji"]]);
       addField("Intervalo entre respostas (segundos)","cooldown","number",String(response.cooldown||5));
       addField("Texto ou emoji da resposta","content","textarea",response.content||"");

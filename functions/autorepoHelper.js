@@ -4,6 +4,8 @@ const configFn = require("./config");
 
 const SETTINGS_DIR = path.join(__dirname, "..", "settings");
 const GLOBAL_FILE = path.join(SETTINGS_DIR, "autorepo-global.json");
+const REZERO_RESPONSES = require("./rezeroResponses.json");
+const REZERO_SEED_VERSION = 1;
 const GROUPS_DIR = path.join(SETTINGS_DIR, "autorepo");
 const LEGACY_GLOBAL_FILES = [
     path.join(__dirname, "..", "commands", "system", "configurações", "autorepo_G.json"),
@@ -197,10 +199,34 @@ const DEFAULT_GLOBAL_RESPONSES = [
 ];
 
 const DEFAULT_GLOBAL_DATA = {
-    responses: DEFAULT_GLOBAL_RESPONSES
+    responses: [...DEFAULT_GLOBAL_RESPONSES],
+    learnedResponses: [],
+    learningEnabled: false,
+    staticPhraseSeedVersion: 0
 };
 
 let globalCache = null;
+
+function normalizeGlobalData(data) {
+    return {
+        ...data,
+        responses: Array.isArray(data?.responses) ? data.responses : [],
+        learnedResponses: Array.isArray(data?.learnedResponses) ? data.learnedResponses : [],
+        learningEnabled: data?.learningEnabled === true,
+        staticPhraseSeedVersion: Number.isSafeInteger(data?.staticPhraseSeedVersion)
+            ? data.staticPhraseSeedVersion
+            : 0
+    };
+}
+
+function seedReZeroResponses(data) {
+    if (data.staticPhraseSeedVersion >= REZERO_SEED_VERSION) return false;
+
+    const knownIds = new Set(data.responses.map(item => item?.id).filter(Boolean));
+    data.responses.push(...REZERO_RESPONSES.filter(item => !knownIds.has(item.id)));
+    data.staticPhraseSeedVersion = REZERO_SEED_VERSION;
+    return true;
+}
 
 /**
  * Carrega o catálogo global de respostas oficiais.
@@ -215,16 +241,16 @@ function loadGlobal() {
             try {
                 const legacyRaw = fs.readFileSync(legacyFile, "utf8");
                 const legacyParsed = JSON.parse(legacyRaw);
-                globalCache = {
-                    responses: Array.isArray(legacyParsed.responses) ? legacyParsed.responses : []
-                };
+                globalCache = normalizeGlobalData(legacyParsed);
+                seedReZeroResponses(globalCache);
                 saveGlobal(globalCache);
                 return globalCache;
             } catch (error) {
                 console.error(`[AUTOREPO] Não foi possível migrar o catálogo global ${legacyFile}:`, error);
             }
         }
-        globalCache = { ...DEFAULT_GLOBAL_DATA };
+        globalCache = normalizeGlobalData(DEFAULT_GLOBAL_DATA);
+        seedReZeroResponses(globalCache);
         saveGlobal(globalCache);
         return globalCache;
     }
@@ -232,11 +258,14 @@ function loadGlobal() {
     try {
         const raw = fs.readFileSync(GLOBAL_FILE, "utf8");
         const parsed = JSON.parse(raw);
-        globalCache = {
-            responses: Array.isArray(parsed.responses) ? parsed.responses : []
-        };
+        globalCache = normalizeGlobalData(parsed);
+        if (seedReZeroResponses(globalCache)) {
+            saveGlobal(globalCache);
+        }
     } catch {
-        globalCache = { ...DEFAULT_GLOBAL_DATA };
+        globalCache = normalizeGlobalData(DEFAULT_GLOBAL_DATA);
+        seedReZeroResponses(globalCache);
+        saveGlobal(globalCache);
     }
 
     return globalCache;
@@ -248,7 +277,13 @@ function loadGlobal() {
 function saveGlobal(data) {
     ensureDirectories();
     globalCache = {
-        responses: Array.isArray(data.responses) ? data.responses : []
+        ...data,
+        responses: Array.isArray(data.responses) ? data.responses : [],
+        learnedResponses: Array.isArray(data.learnedResponses) ? data.learnedResponses : [],
+        learningEnabled: data.learningEnabled === true,
+        staticPhraseSeedVersion: Number.isSafeInteger(data.staticPhraseSeedVersion)
+            ? data.staticPhraseSeedVersion
+            : REZERO_SEED_VERSION
     };
 
     fs.writeFileSync(GLOBAL_FILE, JSON.stringify(globalCache, null, 4), "utf8");
@@ -269,6 +304,7 @@ function loadGroup(message) {
         return {
             enabled: false,
             useGlobal: true,
+            learningEnabled: false,
             responses: []
         };
     }
@@ -279,12 +315,14 @@ function loadGroup(message) {
         return {
             enabled: parsed.enabled === true,
             useGlobal: parsed.useGlobal !== false,
+            learningEnabled: parsed.learningEnabled === true,
             responses: Array.isArray(parsed.responses) ? parsed.responses : []
         };
     } catch {
         return {
             enabled: false,
             useGlobal: true,
+            learningEnabled: false,
             responses: []
         };
     }
@@ -303,6 +341,7 @@ function saveGroup(message, data) {
     const payload = {
         enabled: data.enabled === true,
         useGlobal: data.useGlobal !== false,
+        learningEnabled: data.learningEnabled === true,
         responses: Array.isArray(data.responses) ? data.responses : []
     };
 
@@ -319,7 +358,8 @@ function normalizeText(text) {
         .normalize("NFD")
         .replace(/[\u0300-\u036f]/g, "")
         .toLowerCase()
-        .trim();
+        .trim()
+        .replace(/\s+/g, " ");
 }
 
 /**
@@ -339,6 +379,10 @@ function matchTrigger(messageText, triggerText, matchType = "exact") {
         return normMsg.startsWith(normTrig);
     }
 
+    if (matchType === "ends") {
+        return normMsg.endsWith(normTrig);
+    }
+
     if (matchType === "contains") {
         // Se for contém, verifica se a palavra/frase está presente
         if (normMsg === normTrig) return true;
@@ -348,6 +392,209 @@ function matchTrigger(messageText, triggerText, matchType = "exact") {
     }
 
     return false;
+}
+
+const MATCH_PRIORITY = {
+    exact: 3,
+    starts: 2,
+    ends: 2,
+    contains: 1
+};
+
+function findBestMatch(text, responses) {
+    let bestScore = null;
+    let candidates = [];
+
+    for (const item of responses) {
+        if (!item || !item.trigger || !item.content) continue;
+        const matchType = item.matchType || "exact";
+        if (!matchTrigger(text, item.trigger, matchType)) continue;
+
+        const score = [MATCH_PRIORITY[matchType] || 0, normalizeText(item.trigger).length];
+        if (!bestScore || score[0] > bestScore[0] ||
+            (score[0] === bestScore[0] && score[1] > bestScore[1])) {
+            bestScore = score;
+            candidates = [item];
+        } else if (score[0] === bestScore[0] && score[1] === bestScore[1]) {
+            candidates.push(item);
+        }
+    }
+
+    if (!candidates.length) return null;
+    return candidates[Math.floor(Math.random() * candidates.length)];
+}
+
+function normalizeMediaType(media) {
+    const type = String(media?.type || "").toLowerCase();
+    if (["image", "photo", "picture"].includes(type)) return "image";
+    if (["video", "gif", "animation"].includes(type)) return "video";
+    if (["audio", "voice", "music"].includes(type)) return "audio";
+    if (type === "sticker") return "sticker";
+    if (["file", "document"].includes(type)) return "file";
+    return null;
+}
+
+function getLearnedTrigger(kind, trigger) {
+    return kind === "text" ? normalizeText(trigger) : "";
+}
+
+function recordLearnedResponse(data, { kind, trigger, content }) {
+    const cleanContent = String(content || "").trim();
+    const triggerKey = getLearnedTrigger(kind, trigger);
+    if (!cleanContent || !["text", "image", "video", "audio", "file", "sticker"].includes(kind) ||
+        (kind === "text" && !triggerKey)) {
+        return false;
+    }
+
+    let learned = data.learnedResponses.find(item =>
+        item.kind === kind && getLearnedTrigger(item.kind, item.trigger) === triggerKey
+    );
+    if (!learned) {
+        learned = { kind, trigger: kind === "text" ? String(trigger).trim() : "", responses: [] };
+        data.learnedResponses.push(learned);
+    }
+
+    let response = learned.responses.find(item => item.content === cleanContent);
+    if (response) {
+        response.uses = (Number(response.uses) || 0) + 1;
+    } else {
+        learned.responses.push({ content: cleanContent, uses: 1 });
+    }
+    return true;
+}
+
+function findLearnedResponse(data, kind, trigger) {
+    const triggerKey = getLearnedTrigger(kind, trigger);
+    const learned = data.learnedResponses.find(item =>
+        item.kind === kind && getLearnedTrigger(item.kind, item.trigger) === triggerKey
+    );
+    if (!learned?.responses?.length) return null;
+
+    const candidates = learned.responses.filter(item => item?.content);
+    const totalWeight = candidates.reduce((sum, item) => sum + Math.min(Math.max(1, Number(item.uses) || 1), 5), 0);
+    let choice = Math.random() * totalWeight;
+    for (const response of candidates) {
+        choice -= Math.min(Math.max(1, Number(response.uses) || 1), 5);
+        if (choice < 0) return response;
+    }
+    return candidates[candidates.length - 1] || null;
+}
+
+function addMentionName(mentionNames, id, name) {
+    const cleanName = String(name || "").trim().replace(/^@/, "");
+    if (!id || !cleanName) return;
+    const key = String(id);
+    mentionNames.set(key, cleanName);
+    const numericId = key.replace(/\D/g, "");
+    if (numericId) mentionNames.set(numericId, cleanName);
+}
+
+function normalizeLearnedResponseMentions(message, content) {
+    const mentionNames = new Map();
+    for (const mention of message?.mentionedUsers || []) {
+        addMentionName(mentionNames, mention?.id, mention?.name || mention?.displayName || mention?.username);
+    }
+
+    const discordUsers = message?.raw?.mentions?.users;
+    if (discordUsers && typeof discordUsers.values === "function") {
+        for (const user of discordUsers.values()) {
+            const member = message.raw.mentions.members?.get?.(String(user.id));
+            addMentionName(
+                mentionNames,
+                user.id,
+                member?.displayName || user.globalName || user.username
+            );
+        }
+    }
+
+    const telegramEntities = message?.raw?.message?.entities || message?.raw?.message?.caption_entities || [];
+    for (const entity of telegramEntities) {
+        if (entity.type !== "text_mention" || !entity.user) continue;
+        const name = [entity.user.first_name, entity.user.last_name].filter(Boolean).join(" ") ||
+            entity.user.username;
+        addMentionName(mentionNames, entity.user.id, name);
+    }
+
+    const centralAccounts = message?.functions?.centralAccounts || global.centralAccounts;
+    if (typeof centralAccounts?.findByPlatform === "function") {
+        for (const id of message?.mentionedJids || []) {
+            const rawId = String(id);
+            const numericId = rawId.replace(/\D/g, "");
+            const candidates = [...new Set([rawId, numericId, numericId ? `${numericId}@s.whatsapp.net` : ""])]
+                .filter(Boolean);
+            for (const candidate of candidates) {
+                const account = centralAccounts.findByPlatform(message.platform, candidate);
+                if (!account) continue;
+                const platformAccount = account.platformAccounts?.find(item =>
+                    item.platform === message.platform &&
+                    candidates.includes(String(item.platformId))
+                );
+                addMentionName(
+                    mentionNames,
+                    rawId,
+                    account.name || platformAccount?.displayName || platformAccount?.username
+                );
+                break;
+            }
+        }
+    }
+
+    return String(content || "").replace(/<@!?(\d+)>|@(\d{5,20})(?=\b)/g, (match, discordId, phoneId) => {
+        const name = mentionNames.get(discordId || phoneId);
+        return name ? `@${name}` : match;
+    });
+}
+
+function recordReplyToData(data, message, chatLearningEnabled = message?.chatLearningEnabled) {
+    const quoted = message?.quoted;
+    if (!data.learningEnabled || chatLearningEnabled !== true || !quoted || quoted.fromMe || quoted.isBot ||
+        (quoted.userId && String(quoted.userId) === String(message.botId)) ||
+        message.isCommand || message.isPrivate || message.isCommunity) {
+        return false;
+    }
+
+    const content = normalizeLearnedResponseMentions(message, message.text).trim();
+    if (!content) return false;
+
+    const quotedText = String(quoted.text || "").trim();
+    const kind = quotedText ? "text" : normalizeMediaType(quoted.media);
+    if (!kind) return false;
+
+    const saved = recordLearnedResponse(data, {
+        kind,
+        trigger: quotedText,
+        content
+    });
+    return saved;
+}
+
+function learnFromReply(message) {
+    const data = loadGlobal();
+    if (!data.learningEnabled) return false;
+    const groupConfig = loadGroup(message);
+    if (!groupConfig?.learningEnabled) return false;
+    const saved = recordReplyToData(data, message, groupConfig.learningEnabled);
+    if (saved) saveGlobal(data);
+    return saved;
+}
+
+function setGlobalLearningEnabled(enabled) {
+    const data = loadGlobal();
+    data.learningEnabled = enabled === true;
+    saveGlobal(data);
+    return data.learningEnabled;
+}
+
+function removeGlobalLearnedTrigger(kind, trigger) {
+    const data = loadGlobal();
+    const triggerKey = getLearnedTrigger(kind, trigger);
+    const initialLength = data.learnedResponses.length;
+    data.learnedResponses = data.learnedResponses.filter(item =>
+        item.kind !== kind || getLearnedTrigger(item.kind, item.trigger) !== triggerKey
+    );
+    const removed = data.learnedResponses.length !== initialLength;
+    if (removed) saveGlobal(data);
+    return removed;
 }
 
 /**
@@ -496,7 +743,7 @@ function checkAndApplyCooldown(chatKey, triggerId, cooldownSeconds = 5) {
  * Prioridade: Resposta Local do Grupo > Resposta Global.
  */
 function findMatchingResponse(message, text) {
-    if (!text || typeof text !== "string") return null;
+    if (typeof text !== "string") return null;
     if (message.isPrivate || message.isCommunity) return null;
 
     const chatKey = getChatKey(message);
@@ -507,38 +754,47 @@ function findMatchingResponse(message, text) {
         return null; // Autoresposta desativada no grupo
     }
 
-    // 1. Testa respostas locais do grupo
-    const localResponses = groupConfig.responses || [];
-    for (const item of localResponses) {
-        if (!item || !item.trigger || !item.content) continue;
-        if (matchTrigger(text, item.trigger, item.matchType || "exact")) {
-            if (!checkAndApplyCooldown(chatKey, item.id || item.trigger, item.cooldown || 5)) {
-                return null;
-            }
-            return {
-                scope: "local",
-                action: item.action === "react" ? "react" : "reply",
-                content: item.action === "react" ? item.content : renderContent(item.content, message),
-                rawItem: item
-            };
+    const localMatch = findBestMatch(text, groupConfig.responses || []);
+    if (localMatch) {
+        if (!checkAndApplyCooldown(chatKey, localMatch.id || localMatch.trigger, localMatch.cooldown || 5)) {
+            return null;
         }
+        return {
+            scope: "local",
+            action: localMatch.action === "react" ? "react" : "reply",
+            content: localMatch.action === "react" ? localMatch.content : renderContent(localMatch.content, message),
+            reaction: localMatch.reaction || null,
+            rawItem: localMatch
+        };
     }
 
     // 2. Se não encontrou local e o grupo permite globais, testa as respostas globais do catálogo oficial
     if (groupConfig.useGlobal !== false) {
         const globalData = loadGlobal();
-        const globalResponses = globalData.responses || [];
-        for (const item of globalResponses) {
-            if (!item || !item.trigger || !item.content) continue;
-            if (matchTrigger(text, item.trigger, item.matchType || "exact")) {
-                if (!checkAndApplyCooldown(chatKey, `global_${item.id || item.trigger}`, item.cooldown || 5)) {
-                    return null;
-                }
+        const globalMatch = text ? findBestMatch(text, globalData.responses || []) : null;
+        if (globalMatch) {
+            if (!checkAndApplyCooldown(chatKey, `global_${globalMatch.id || globalMatch.trigger}`, globalMatch.cooldown || 5)) {
+                return null;
+            }
+            return {
+                scope: "global",
+                action: globalMatch.action === "react" ? "react" : "reply",
+                content: globalMatch.action === "react" ? globalMatch.content : renderContent(globalMatch.content, message),
+                reaction: globalMatch.reaction || null,
+                rawItem: globalMatch
+            };
+        }
+
+        const kind = text ? "text" : normalizeMediaType(message.media);
+        if (kind) {
+            const learned = findLearnedResponse(globalData, kind, text);
+            if (learned && checkAndApplyCooldown(chatKey, `learned_${kind}_${text || kind}`, 5)) {
                 return {
-                    scope: "global",
-                    action: item.action === "react" ? "react" : "reply",
-                    content: item.action === "react" ? item.content : renderContent(item.content, message),
-                    rawItem: item
+                    scope: "learned",
+                    action: "reply",
+                    content: renderContent(learned.content, message),
+                    reaction: null,
+                    rawItem: learned
                 };
             }
         }
@@ -548,7 +804,7 @@ function findMatchingResponse(message, text) {
 }
 
 /**
- * Adiciona ou substitui uma resposta local no grupo.
+ * Adiciona uma resposta local, mantendo respostas alternativas para o mesmo gatilho.
  */
 function addGroupResponse(message, { trigger, action = "reply", content, matchType = "exact", cooldown = 5 }) {
     const config = loadGroup(message);
@@ -561,19 +817,20 @@ function addGroupResponse(message, { trigger, action = "reply", content, matchTy
     const newEntry = {
         id,
         trigger: normTrigger,
-        matchType: ["exact", "contains", "starts"].includes(matchType) ? matchType : "exact",
+        matchType: ["exact", "contains", "starts", "ends"].includes(matchType) ? matchType : "exact",
         action: action === "react" ? "react" : "reply",
         content: String(content).trim(),
         cooldown: Math.max(1, Number(cooldown) || 5)
     };
 
-    // Remove gatilho idêntico anterior se já existir
-    const filtered = (config.responses || []).filter(
-        item => normalizeText(item.trigger) !== normalizeText(normTrigger)
+    const existing = (config.responses || []).find(item =>
+        normalizeText(item.trigger) === normalizeText(normTrigger) &&
+        item.matchType === newEntry.matchType &&
+        item.action === newEntry.action &&
+        item.content === newEntry.content
     );
-
-    filtered.push(newEntry);
-    config.responses = filtered;
+    if (existing) return existing;
+    config.responses = [...(config.responses || []), newEntry];
 
     saveGroup(message, config);
     return newEntry;
@@ -614,7 +871,7 @@ function clearGroupResponses(message) {
 }
 
 /**
- * Adiciona ou substitui uma resposta global oficial (apenas SU).
+ * Adiciona uma resposta global oficial, mantendo respostas alternativas para o mesmo gatilho.
  */
 function addGlobalResponse({ trigger, action = "reply", content, matchType = "exact", cooldown = 5 }) {
     const globalData = loadGlobal();
@@ -625,18 +882,20 @@ function addGlobalResponse({ trigger, action = "reply", content, matchType = "ex
     const newEntry = {
         id,
         trigger: normTrigger,
-        matchType: ["exact", "contains", "starts"].includes(matchType) ? matchType : "exact",
+        matchType: ["exact", "contains", "starts", "ends"].includes(matchType) ? matchType : "exact",
         action: action === "react" ? "react" : "reply",
         content: String(content).trim(),
         cooldown: Math.max(1, Number(cooldown) || 5)
     };
 
-    const filtered = (globalData.responses || []).filter(
-        item => normalizeText(item.trigger) !== normalizeText(normTrigger)
+    const existing = (globalData.responses || []).find(item =>
+        normalizeText(item.trigger) === normalizeText(normTrigger) &&
+        item.matchType === newEntry.matchType &&
+        item.action === newEntry.action &&
+        item.content === newEntry.content
     );
-
-    filtered.push(newEntry);
-    globalData.responses = filtered;
+    if (existing) return existing;
+    globalData.responses.push(newEntry);
 
     saveGlobal(globalData);
     return newEntry;
@@ -678,5 +937,13 @@ module.exports = {
     removeGlobalResponse,
     renderContent,
     matchTrigger,
+    findBestMatch,
+    recordLearnedResponse,
+    findLearnedResponse,
+    normalizeLearnedResponseMentions,
+    recordReplyToData,
+    learnFromReply,
+    setGlobalLearningEnabled,
+    removeGlobalLearnedTrigger,
     normalizeText
 };

@@ -1,0 +1,1413 @@
+[
+    {
+        "id": "rezero_seed_001",
+        "trigger": "satella",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Eu te amo... eu te amo... eu te amo... 💜",
+        "reaction": "💜",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_002",
+        "trigger": "satella",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Você me chamou? Não se esqueça... eu estou sempre olhando. 👀💜",
+        "reaction": "🖤",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_003",
+        "trigger": "satella",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Sussurro das sombras: *aishiteru...* 💜",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_004",
+        "trigger": "bruxa da inveja",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "A inveja? Não... é apenas amor demais para caber em um só coração. 💜",
+        "reaction": "💜",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_005",
+        "trigger": "aishiteru",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Aishiteru... aishiteru... aishiteru... aishiteru... 🖤💜",
+        "reaction": "💜",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_006",
+        "trigger": "eu te amo",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "...Eu amo a Emilia. 💙",
+        "reaction": "💔",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_007",
+        "trigger": "eu te amo",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Eu te amo. Eu te amo. Eu te amo. Eu te amo. — Satella 💜",
+        "reaction": "💜",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_008",
+        "trigger": "eu te amo",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Promete que não vai se esquecer de mim no próximo loop? 💜",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_009",
+        "trigger": "amo voce",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Cuidado com o que promete pro coração da Bruxa... 🖤",
+        "reaction": "💜",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_010",
+        "trigger": "amo você",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Cuidado com o que promete pro coração da Bruxa... 🖤",
+        "reaction": "💜",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_011",
+        "trigger": "cheiro da bruxa",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "O miasma acabou de ficar mais forte... alguém andou falando demais. 💜",
+        "reaction": "💜",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_012",
+        "trigger": "retorno pela morte",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Shhh... você não deveria dizer isso em voz alta. *...* 🖤",
+        "reaction": "🖤",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_013",
+        "trigger": "subaru",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Um cavaleiro sem força, mas que nunca desiste de salvar quem ama. ⚔️",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_014",
+        "trigger": "subaru",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Barusu? Está falando daquele cabeça-dura barulhento? 💗",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_015",
+        "trigger": "barusu",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Ei! Só a Ram tem permissão pra me chamar de Barusu! 😤",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_016",
+        "trigger": "morri",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "*Som sombrio* ...Aiii. Bem-vindo de volta ao ponto de salvamento. 🔄",
+        "reaction": "🖤",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_017",
+        "trigger": "morri",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Mais um loop? Respira fundo, você ainda pode recomeçar. ⏳",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_018",
+        "trigger": "save point",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Save point atualizado! Tenta não morrer dessa vez. 🍎",
+        "reaction": "🔄",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_019",
+        "trigger": "checkpoint",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Checkpoint salvo! Agora escolha melhor suas palavras dessa vez. 🍎",
+        "reaction": "🔄",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_020",
+        "trigger": "desisto",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Você ainda não começou de verdade. Do zero, mais uma vez! 🔥",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_021",
+        "trigger": "desistir",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Se você desistir agora, quem vai carregar as memórias de todo mundo? Levantando! ⚔️",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_022",
+        "trigger": "rezero",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "A partir de agora... tudo começa do zero! ✨",
+        "reaction": "💜",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_023",
+        "trigger": "re:zero",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Re:Zero kara hajimeru! E dessa vez vai dar certo. ✨",
+        "reaction": "💜",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_024",
+        "trigger": "comecar do zero",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Então vamos começar daqui. Do um... não, do zero! 💙",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_025",
+        "trigger": "começar do zero",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Então vamos começar daqui. Do um... não, do zero! 💙",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_026",
+        "trigger": "emilia",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "E.M.T.! Emilia-tan Maji Tenshi! ❄️🤍",
+        "reaction": "❄️",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_027",
+        "trigger": "emilia",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "A meio-elfa de cabelos prateados mais gentil do reino! 🤍",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_028",
+        "trigger": "emt",
+        "matchType": "exact",
+        "action": "reply",
+        "content": "E.M.T. — Emilia-tan Maji Tenshi! 🤍✨",
+        "reaction": "❄️",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_029",
+        "trigger": "amo a emilia",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Clássico. Meu coração acabou de se partir em 4K. 💔",
+        "reaction": "💔",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_030",
+        "trigger": "gosto da emilia",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Eu sabia que você ia dizer isso... 💔",
+        "reaction": "💔",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_031",
+        "trigger": "puck",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "O Puck está tirando uma soneca... não acorda ele senão o servidor congela. 🐱❄️",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_032",
+        "trigger": "quem é rem",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "*Silêncio absoluto.* ...Não faça essa pergunta aqui. 😭",
+        "reaction": "💙",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_033",
+        "trigger": "quem e rem",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "*Silêncio absoluto.* ...Não faça essa pergunta aqui. 😭",
+        "reaction": "💙",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_034",
+        "trigger": "rem",
+        "matchType": "exact",
+        "action": "reply",
+        "content": "Se você se odiar, eu vou te amar por nós dois. 💙",
+        "reaction": "💙",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_035",
+        "trigger": "rem",
+        "matchType": "exact",
+        "action": "reply",
+        "content": "A Rem está sempre pronta para servir! 🧹💙",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_036",
+        "trigger": "rem",
+        "matchType": "exact",
+        "action": "reply",
+        "content": "Você quis dizer... a melhor oni do servidor? 💙",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_037",
+        "trigger": "rmt",
+        "matchType": "exact",
+        "action": "reply",
+        "content": "R.M.T. — Rem Maji Tenshi! 💙✨",
+        "reaction": "💙",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_038",
+        "trigger": "ram",
+        "matchType": "exact",
+        "action": "reply",
+        "content": "Hmph. Que desperdício do meu precioso tempo, Barusu. 💗",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_039",
+        "trigger": "ram",
+        "matchType": "exact",
+        "action": "reply",
+        "content": "Mais respeito quando falar com a irmã mais velha. 🍵💗",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_040",
+        "trigger": "beatrice",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Que audácia me chamar sem motivo, eu suponho! 📚",
+        "reaction": "🦋",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_041",
+        "trigger": "beatrice",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Esperei 400 anos por uma conversa decente, eu suponho. 💛",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_042",
+        "trigger": "beako",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Não me chame de Beako assim do nada, eu suponho! 😤🦋",
+        "reaction": "🦋",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_043",
+        "trigger": "beako",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Me escolha, eu suponho! 💛",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_044",
+        "trigger": "eu suponho",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "...Kashira! Uma ótima escolha de palavras, eu suponho. 📚✨",
+        "reaction": "🦋",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_045",
+        "trigger": "kashira",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Não me imite, eu suponho! 😤🦋",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_046",
+        "trigger": "echidna",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Aceita uma xícara de chá? É totalmente... natural. ☕🤍",
+        "reaction": "☕",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_047",
+        "trigger": "echidna",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Minha ganância por conhecimento não tem limites! 📖",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_048",
+        "trigger": "chá de bruxa",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Echidna sorriu. Você tem certeza que quer beber isso...? ☕👀",
+        "reaction": "☕",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_049",
+        "trigger": "cha de bruxa",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Echidna sorriu. Você tem certeza que quer beber isso...? ☕👀",
+        "reaction": "☕",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_050",
+        "trigger": "baleia branca",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Se a névoa aparecer... não olhe para trás e não esqueça seus amigos. 🐋🌫️",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_051",
+        "trigger": "coelho",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Não. Apenas não fale sobre coelhos neste servidor. 🐇",
+        "reaction": "😱",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_052",
+        "trigger": "preguiça",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "TAIDA! Verdadeiramente preguiçoso! 🤪",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_053",
+        "trigger": "preguiça",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Meu cérebro... ESTREMECE! 🤯",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_054",
+        "trigger": "preguica",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Quão preguiçoso! Como pode ser tão preguiçoso?! 🤪",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_055",
+        "trigger": "desu",
+        "matchType": "ends",
+        "action": "reply",
+        "content": "...Meu cérebro estremece, desu! 🤪",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_056",
+        "trigger": "cerebro estremece",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "NOOOU GA FURUERU!! 🤯",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_057",
+        "trigger": "cérebro estremece",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "NOOOU GA FURUERU!! 🤯",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_058",
+        "trigger": "reinhard",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Proteção Divina do Discord: aprovado em tudo sem nem suar. ⚔️✨",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_059",
+        "trigger": "roswaal",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Ma~a ma~a, tuuudo estava escrito no meu Evangelho~ 🤡",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_060",
+        "trigger": "otto",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Otto é o único amigo são que aquele elenco inteiro merece. 🤝",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_061",
+        "trigger": "felix",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Nyan~ parece que alguém precisa de magia de cura! 🐾",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_062",
+        "trigger": "ferris",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Nyan~ parece que alguém precisa de magia de cura! 🐾",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_063",
+        "trigger": "appa",
+        "matchType": "exact",
+        "action": "reply",
+        "content": "Uma appa fresquinha da feira de Lugunica! Só cuidado pra não virar checkpoint. 🍎",
+        "reaction": "🍎",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_064",
+        "trigger": "maçã",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Acho que você quis dizer *appa*, direto da banca de Lugunica! 🍎",
+        "reaction": "🍎",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_065",
+        "trigger": "bom dia",
+        "matchType": "starts",
+        "action": "reply",
+        "content": "Bom dia! Espero que este loop seja tranquilo pra você. ☀️",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_066",
+        "trigger": "bom dia",
+        "matchType": "starts",
+        "action": "reply",
+        "content": "Bom dia! A Rem já passou o café. ☕💙",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_067",
+        "trigger": "bom dia",
+        "matchType": "starts",
+        "action": "reply",
+        "content": "Bom dia, eu suponho! Não vá perder a manhã inteira dormindo. 📚",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_068",
+        "trigger": "boa tarde",
+        "matchType": "starts",
+        "action": "reply",
+        "content": "Boa tarde! Hora perfeita pro chá da Echidna... ou melhor, café mesmo. ☕",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_069",
+        "trigger": "boa noite",
+        "matchType": "starts",
+        "action": "reply",
+        "content": "Boa noite... descanse. Eu vigio as sombras enquanto você dorme. 🌙💜",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_070",
+        "trigger": "boa noite",
+        "matchType": "starts",
+        "action": "reply",
+        "content": "Boa noite! Amanhã o mundo continua do zero. ✨",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_071",
+        "trigger": "oi",
+        "matchType": "exact",
+        "action": "reply",
+        "content": "Olá! Veio conversar ou só escapar de mais um loop? 💜",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_072",
+        "trigger": "oi",
+        "matchType": "exact",
+        "action": "reply",
+        "content": "Oi, eu suponho! 📚",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_073",
+        "trigger": "oi",
+        "matchType": "exact",
+        "action": "reply",
+        "content": "Ei! Se for o Barusu, já aviso que hoje estou sem paciência. 💗",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_074",
+        "trigger": "olá",
+        "matchType": "exact",
+        "action": "reply",
+        "content": "Olá! Que bom te ver aqui... *eu te amo*... opa, escapou. 💜",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_075",
+        "trigger": "ola",
+        "matchType": "exact",
+        "action": "reply",
+        "content": "Olá! Que bom te ver aqui... *eu te amo*... opa, escapou. 💜",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_076",
+        "trigger": "tchau",
+        "matchType": "starts",
+        "action": "reply",
+        "content": "Até logo! Não ouse me esquecer quando voltar. 💜",
+        "reaction": "👋",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_077",
+        "trigger": "flw",
+        "matchType": "exact",
+        "action": "reply",
+        "content": "Até o próximo checkpoint! 🔄",
+        "reaction": "👋",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_078",
+        "trigger": "obrigado",
+        "matchType": "starts",
+        "action": "reply",
+        "content": "Não precisa agradecer... só continue vivo e sorrindo. 💙",
+        "reaction": "💜",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_079",
+        "trigger": "obrigada",
+        "matchType": "starts",
+        "action": "reply",
+        "content": "Não precisa agradecer... só continue vivo e sorrindo. 💙",
+        "reaction": "💜",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_080",
+        "trigger": "café",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Café > chá da Echidna. Escolha muito sábia. ☕",
+        "reaction": "☕",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_081",
+        "trigger": "cafe",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Café > chá da Echidna. Escolha muito sábia. ☕",
+        "reaction": "☕",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_082",
+        "trigger": "fome",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Que tal umas appas fresquinhas da feira de Lugunica? 🍎",
+        "reaction": "🍎",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_083",
+        "trigger": "tédio",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Tédio? Quer ler um livro comigo na Biblioteca Proibida, eu suponho? 📖",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_084",
+        "trigger": "tedio",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Tédio? Quer ler um livro comigo na Biblioteca Proibida, eu suponho? 📖",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_085",
+        "trigger": "triste",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Ei... você não precisa carregar tudo sozinho. Mesmo que tudo desmorone, vale a pena continuar. 💙",
+        "reaction": "🫂",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_086",
+        "trigger": "kkkk",
+        "matchType": "contains",
+        "action": "react",
+        "content": "😂",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_087",
+        "trigger": "gg",
+        "matchType": "exact",
+        "action": "reply",
+        "content": "Vitória sem precisar morrer nenhuma vez! 🏆",
+        "reaction": "🎉",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_088",
+        "trigger": "f",
+        "matchType": "exact",
+        "action": "reply",
+        "content": "Voltando ao ponto de salvamento... 🕯️",
+        "reaction": "🕯️",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_089",
+        "trigger": "subaru",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Eu vou te salvar, Rem... e também vou fazer a Emilia sorrir. Eu nunca vou desistir! — *Subaru Natsuki*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_090",
+        "trigger": "rem",
+        "matchType": "exact",
+        "action": "reply",
+        "content": "Em Kararagi, podemos construir uma casa pequena, ter filhos e envelhecer juntos... eu te amo, Subaru-kun. — *Rem*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_091",
+        "trigger": "reinhard",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Eu sou apenas um cavaleiro... nada mais, nada menos. — *Reinhard van Astrea*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_092",
+        "trigger": "ram",
+        "matchType": "exact",
+        "action": "reply",
+        "content": "Barusu, seja grato por ter a honra de respirar o mesmo ar que a Ram. — *Ram*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_093",
+        "trigger": "beatrice",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Escolha a mim, Subaru! Deixe a Betty ser a sua número um, eu suponho! — *Beatrice*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_094",
+        "trigger": "elsa",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Adoro o calor das entranhas... é a prova mais bonita de que alguém estava vivo. — *Elsa Granhiert*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_095",
+        "trigger": "roswaal",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Se um único passo sair do caminho do meu Evangelho, que eu morra e recomece tudo outra vez. — *Roswaal L. Mathers*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_096",
+        "trigger": "puck",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "A Lia é a razão pela qual eu existo. Se ela morrer, este mundo não tem mais motivo para continuar. — *Puck*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_097",
+        "trigger": "felix",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "A Crusch-sama é quem mais precisa de mim — e eu não vou deixá-la cair. — *Felix Argyle*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_098",
+        "trigger": "garfiel",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Eu sou o escudo mais forte do Santuário! Ninguém passa por mim! — *Garfiel Tinsel*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_099",
+        "trigger": "otto",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Que tipo de amigo eu seria se deixasse você carregar tudo isso sozinho? — *Otto Suwen*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_100",
+        "trigger": "petelgeuse",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Meu cérebro treme! Você é verdadeiramente... preguiçoso! — *Petelgeuse Romanée-Conti*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_101",
+        "trigger": "regulus",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Você está violando os meus direitos! Isso não é imperdoável?! — *Regulus Corneas*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_102",
+        "trigger": "capella",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Todo amor neste mundo é só desejo por carne — eu apenas mostro a verdade. — *Capella Emerada Lugunica*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_103",
+        "trigger": "sirius",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Vamos compartilhar a mesma dor, o mesmo coração... todos juntos, em nome do amor! — *Sirius Romanée-Conti*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_104",
+        "trigger": "shaula",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Quatrocentos anos esperando pelo Mestre? Isso não foi nada! — *Shaula*",
+        "reaction": "🦂",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_105",
+        "trigger": "echidna",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Eu não sou má — eu apenas desejo conhecer tudo que existe neste mundo. — *Echidna*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_106",
+        "trigger": "minerva",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "O mundo está ferido demais... e por isso eu vou curar todo mundo na base do soco! — *Minerva*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_107",
+        "trigger": "daphne",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Comer para viver, viver para comer... não há crime maior do que passar fome. — *Daphne*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_108",
+        "trigger": "typhon",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Você não é uma pessoa má? Então deixa eu conferir... se quebrar, era mau. — *Typhon*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_109",
+        "trigger": "carmilla",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Eu não queria que ninguém me olhasse assim... só queria ser amada sem medo. — *Carmilla*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_110",
+        "trigger": "sekhmet",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Haa... que trabalho... se você pudesse resolver isso sem me fazer levantar, eu agradeceria... — *Sekhmet*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_111",
+        "trigger": "satella",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Eu te amo. Porque você me deu luz... e por isso, por favor, se ame também. — *Satella*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_112",
+        "trigger": "frederica",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Como mais velha, meu dever é proteger quem fica para trás — e guiar meu irmão. — *Frederica Baumann*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_113",
+        "trigger": "felt",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Se esse reino é tão podre assim, eu mesma vou derrubar tudo e reconstruir do meu jeito! — *Felt*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_114",
+        "trigger": "julius",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "O orgulho de um cavaleiro não está na espada, mas em quem ele jura proteger. — *Julius Juukulius*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_115",
+        "trigger": "crusch",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Lugunica não precisa de um dragão para ficar de pé — precisa de sua própria vontade. — *Crusch Karsten*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_116",
+        "trigger": "wilhelm",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Eu amei você... amei tanto, Theresia, que empunhei a espada só para poder te alcançar. — *Wilhelm van Astrea*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_117",
+        "trigger": "anastasia",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Eu quero tudo o que o mundo pode oferecer — inclusive um lugar onde todos que eu amo prosperem. — *Anastasia Hoshin*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_118",
+        "trigger": "aldebaran",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Não me trate como herói, irmão... eu só sou um cara tentando sobreviver no meu próprio jogo. — *Aldebaran*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_119",
+        "trigger": "priscilla",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "O mundo inteiro existe para a minha conveniência. — *Priscilla Barielle*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_120",
+        "trigger": "meili",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Os bichinhos só obedecem à Meili... mas será que alguém pode gostar de mim também? — *Meili Portroute*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_121",
+        "trigger": "patrasche",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Grrr... hmph! — *Patrasche*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_122",
+        "trigger": "pandora",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Seus olhos são tão enganosos... o que você viu nunca aconteceu. — *Pandora*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_123",
+        "trigger": "hector",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Que melancolia... mesmo lutando, você já sabe que tudo vai ruir. — *Hector*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_124",
+        "trigger": "lye",
+        "matchType": "exact",
+        "action": "reply",
+        "content": "Que banquete delicioso! Vamos devorar suas memórias e seu nome até não sobrar nada! — *Lye Batenkaitos*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_125",
+        "trigger": "roy",
+        "matchType": "exact",
+        "action": "reply",
+        "content": "Mastigar, engolir, saborear — não importa se é bom ou podre, tudo é comida! — *Roy Alphard*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_126",
+        "trigger": "louis",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Por que ele não desiste? Que vida feliz e invejável... eu quero ela para mim! — *Louis Arneb*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_127",
+        "trigger": "cecilus",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Este é o palco perfeito para o protagonista desta história — eu! — *Cecilus Segmunt*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_128",
+        "trigger": "halibel",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Calma lá, chefe. Resolver tudo na paz dá bem menos trabalho do que uma guerra. — *Halibel*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_129",
+        "trigger": "vincent",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Um imperador não chora pelos caídos — ele garante que o império permaneça de pé. — *Vincent Vollachia*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_130",
+        "trigger": "yorna",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Tudo o que eu mais amo é esta cidade e o seu povo — até a minha própria alma arde por eles. — *Yorna Mishigure*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_131",
+        "trigger": "olbart",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Não subestime um velho shinobi... sobreviver tanto tempo exige muitos truques. — *Olbart Dunkelkenn*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_132",
+        "trigger": "jamal",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Falar bonito não vence batalha — quem fica de pé no final é quem vence! — *Jamal Aurelius*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_133",
+        "trigger": "todd",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Quando vejo alguém imprevisível demais, a escolha mais segura é eliminar o risco. — *Todd Fang*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_134",
+        "trigger": "mimi",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Mimi é super forte! Vai deixar tudo por conta da Mimi! — *Mimi Pearlbaton*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_135",
+        "trigger": "hetaro",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "A irmãzinha sempre sai correndo na frente... alguém precisa proteger as costas dela. — *Hetaro Pearlbaton*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_136",
+        "trigger": "tivey",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Coragem sem plano é só imprudência — deixe a estratégia comigo. — *Tivey Pearlbaton*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_137",
+        "trigger": "ricardo",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Pode deixar comigo! Enquanto eu tiver fôlego, a Presa de Ferro não recua! — *Ricardo Welkin*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_138",
+        "trigger": "marcos",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Um cavaleiro de Lugunica honra a ordem e o dever acima de qualquer sentimento. — *Marcos Gildark*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_139",
+        "trigger": "clind",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "A beleza e a disciplina de um mordomo residem em agir sem jamais parecer apressado. — *Clind*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_140",
+        "trigger": "petra",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Eu não sou mais uma criança! Quando você voltar, Subaru, vai ter que me tratar como adulta. — *Petra Leyte*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_141",
+        "trigger": "theresia",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Eu só queria saber... você gosta de flores, Wilhelm? — *Theresia van Astrea*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_142",
+        "trigger": "zarestia",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Um único sopro meu varre montanhas... mas tudo que me resta é a lembrança de um amigo antigo. — *Zarestia*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_143",
+        "trigger": "reid",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Quer me vencer? Então para de pensar e me mostra uma lâmina de verdade! — *Reid Astrea*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_144",
+        "trigger": "flugel",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Não faça o que é fácil; faça o que precisa ser feito para o futuro que você quer deixar. — *Flugel*",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_145",
+        "trigger": "shaula",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Você só está aqui há 4 dias... e passou 2 deles dormindo. Então eu só tive 2 dias pra me agarrar a você, Mestre... não me deixa sozinha de novo. 🦂💔",
+        "reaction": "💔",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_146",
+        "trigger": "shaula",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Esperei 400 anos pelo Mestre na Torre de Plêiades... não me deixa sozinha de novo, tá? 🦂💜",
+        "reaction": "💜",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_147",
+        "trigger": "shaula",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Esperei 400 anos naquela torre... e quando o Mestre finalmente chegou, só tive 2 dias pra ficar grudada em você. Isso é tão injusto... 🦂💜",
+        "reaction": "💔",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_148",
+        "trigger": "torre de pleiades",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Bem-vindo à Torre de Vigia de Plêiades! A Shaula está de olho em quem chegar perto demais... 🦂",
+        "reaction": "🦂",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_149",
+        "trigger": "torre de vigia",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Bem-vindo à Torre de Vigia de Plêiades! A Shaula está de olho em quem chegar perto demais... 🦂",
+        "reaction": "🦂",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_150",
+        "trigger": "400 anos",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Quatrocentos anos esperando pelo Mestre? Isso não foi nada! — *Shaula* 🦂",
+        "reaction": "🦂",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_151",
+        "trigger": "mestre",
+        "matchType": "exact",
+        "action": "reply",
+        "content": "MESTREEE!! A Shaula tava te esperando! 🦂💜",
+        "reaction": "🦂",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_152",
+        "trigger": "escorpião",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Cuidado com o ferrão da Shaula... ela não erra um alvo a quilômetros de distância! 🦂",
+        "reaction": "🦂",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_153",
+        "trigger": "escorpiao",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Cuidado com o ferrão da Shaula... ela não erra um alvo a quilômetros de distância! 🦂",
+        "reaction": "🦂",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_154",
+        "trigger": "quem é rem",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Rem...? Esse nome não existe nas memórias de ninguém aqui... exceto nas do Subaru. 💙🌫️",
+        "reaction": "💙",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_155",
+        "trigger": "quem e rem",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Rem...? Esse nome não existe nas memórias de ninguém aqui... exceto nas do Subaru. 💙🌫️",
+        "reaction": "💙",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_156",
+        "trigger": "quem é rem",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "A Ram tinha duas irmãs? Não... sempre foi só a Ram. ...Por que meu peito dói? 💔",
+        "reaction": "💔",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_157",
+        "trigger": "quem e rem",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "A Ram tinha duas irmãs? Não... sempre foi só a Ram. ...Por que meu peito dói? 💔",
+        "reaction": "💔",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_158",
+        "trigger": "não lembro da rem",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "A Gula devorou o nome e as memórias dela... mas alguém ainda lembra. 💙",
+        "reaction": "🌫️",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_159",
+        "trigger": "nao lembro da rem",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "A Gula devorou o nome e as memórias dela... mas alguém ainda lembra. 💙",
+        "reaction": "🌫️",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_160",
+        "trigger": "esqueceram a rem",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "O mundo inteiro esqueceu. Até a própria irmã... mas o herói dela nunca vai esquecer. 💙⚔️",
+        "reaction": "💙",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_161",
+        "trigger": "esqueci",
+        "matchType": "exact",
+        "action": "reply",
+        "content": "...Você não encontrou o Arcebispo da Gula por aí, né? 🌫️👀",
+        "reaction": "🌫️",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_162",
+        "trigger": "quem é julius",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Julius...? Um cavaleiro de nome apagado, mas que nunca largou a espada. ⚔️🌫️",
+        "reaction": "⚔️",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_163",
+        "trigger": "quem e julius",
+        "matchType": "contains",
+        "action": "reply",
+        "content": "Julius...? Um cavaleiro de nome apagado, mas que nunca largou a espada. ⚔️🌫️",
+        "reaction": "⚔️",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_164",
+        "trigger": "rem",
+        "matchType": "exact",
+        "action": "reply",
+        "content": "...Quem é Rem?",
+        "reaction": "🌫️",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_165",
+        "trigger": "rem",
+        "matchType": "exact",
+        "action": "reply",
+        "content": "Rem? Tem certeza que você não quis dizer **Ram**? A Ram não tem irmã nenhuma...",
+        "reaction": "💗",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_166",
+        "trigger": "rem",
+        "matchType": "exact",
+        "action": "reply",
+        "content": "Esse nome... não existe na minha memória. Mas por que parece tão familiar? 🌫️💔",
+        "reaction": "💔",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_167",
+        "trigger": "rem",
+        "matchType": "exact",
+        "action": "reply",
+        "content": "Desculpa, quem é Rem? Você está inventando pessoas de novo, Subaru? 🌫️",
+        "reaction": "🌫️",
+        "cooldown": 5
+    },
+    {
+        "id": "rezero_seed_168",
+        "trigger": "rem",
+        "matchType": "exact",
+        "action": "reply",
+        "content": "Nunca ouvi falar de nenhuma oni de cabelo azul... estranho, senti um vazio do nada. 💙🌫️",
+        "reaction": "💙",
+        "cooldown": 5
+    }
+]

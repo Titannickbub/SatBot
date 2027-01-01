@@ -1,7 +1,7 @@
 {
   "name": "SatBot",
-  "version": "1.4.21",
-  "description": "games",
+  "version": "1.4.22",
+  "description": "ia mode",
   "main": "index.js",
   "scripts": {
     "test": "node --test",

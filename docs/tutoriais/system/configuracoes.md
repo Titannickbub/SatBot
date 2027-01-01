@@ -375,6 +375,11 @@ apenas para SU:
 !setai groq 2 SUA_CHAVE
 !setai openrouter SUA_CHAVE_1, SUA_CHAVE_2
 !setai gemini clear
+!setai persona satbot
+!setai persona emilia
+!setai persona satella
+!setai persona custom <prompt>
+!setai persona status
 ```
 
 Cada provedor aceita até três chaves. A forma sem posição altera o slot 1;
@@ -382,6 +387,11 @@ para escolher um slot, use `1`, `2` ou `3`. Se uma chave atingir rate limit,
 o bot tenta a seguinte. `clear` remove as chaves do provedor. A listagem
 mostra valores mascarados; ainda assim, trate chaves como segredos e nunca
 publique seus valores. Aliases: `!setkeyai` e `!aikey`.
+
+O perfil de personalidade é global e afeta as respostas de todos os provedores.
+`satbot` é o padrão; `emilia` e `satella` aplicam estilos inspirados nas
+personagens de Re:Zero. O modo `custom` aceita um prompt de até 4.000 caracteres.
+Um prompt personalizado já salvo pode ser reativado com `!setai persona custom`.
 
 ## 📋 `!setbotinfo` — informações públicas de `!infobot`
 
