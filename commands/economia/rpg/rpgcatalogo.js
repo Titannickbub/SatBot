@@ -119,12 +119,11 @@ async function sendCharacters(message, baseName, page = 1) {
  */
 module.exports = {
     name: "catalogo",
-    aliases: ["meus_personagens"],
     category: "economia/rpg",
     description: `📚 Consulta as bases e os personagens do catálogo global (com status de posse: ✅ já tem / 🟥 ainda não tem); permite escolher seu personagem inicial gratuito.
 
 📌 Como navegar:
-• {prefix}catalogo (ou {prefix}meus_personagens) — lista as bases.
+• {prefix}catalogo — lista as bases.
 • {prefix}catalogo base <número ou nome> [página] — lista os personagens de uma base.
 • {prefix}personagem <id ou nome> — abre o card (padrão se não possui, atualizado se já possui).
 • Escolha no card um personagem comum como inicial. No WhatsApp, use {prefix}catalogo escolher <id>.
@@ -251,7 +250,6 @@ A escolha inicial pode ser feita uma única vez por grupo.`,
         ));
     },
     async handleInteraction(interaction) {
-        // Botões existentes de catalogo e do antigo meus_personagens continuam funcionando.
-        return rpgCommands.handleInteraction(interaction, ["catalogo", "meus_personagens"]);
+        return rpgCommands.handleInteraction(interaction, ["catalogo"]);
     }
 };

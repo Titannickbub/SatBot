@@ -684,6 +684,96 @@ function formatSimplePayload(message, title, lines, color = 0x5865f2) {
     };
 }
 
+function formatAscensionPayload(message, { points, prefix, result = null }) {
+    const title = result ? "✨ ASCENSÃO CONCLUÍDA" : "✨ ASCENSÃO";
+    const characterName = result?.characterName || `Personagem ${result?.characterId}`;
+    const moveLines = [
+        ...(result?.learnedMoves?.length
+            ? [`🎓 Golpes aprendidos: ${result.learnedMoves.map(move => move.nome).join(", ")}`]
+            : []),
+        ...(result?.pendingMoves?.length
+            ? [`⚠️ Golpes aguardando escolha: ${result.pendingMoves.map(move => move.nome).join(", ")}. Use ${prefix}golpes ${result.characterId} para substituir um golpe.`]
+            : [])
+    ];
+
+    if (message.platform === "discord") {
+        const description = result
+            ? [
+                `**${escapeMarkdown(characterName)}**`,
+                `📈 Nível **${result.previousLevel} → ${result.level}**`,
+                ...moveLines.map(line => escapeMarkdown(line))
+            ].join("\n")
+            : [
+                "Aprimore um personagem que você possui usando 1 ponto.",
+                `**Comando:** \`${prefix}ascensao <id>\``,
+                `**IDs:** \`${prefix}meus_personagens\``,
+                "Cada nível aumenta os atributos-base em **5%** e pode desbloquear novos golpes.",
+                "Você ganha pontos ao subir de nível no RPG do grupo ou receber um personagem repetido na busca."
+            ].join("\n");
+        return {
+            embed: {
+                color: 0x9b59b6,
+                title,
+                description,
+                fields: [{
+                    name: "✦ Pontos disponíveis",
+                    value: `**${points}** ${points === 1 ? "ponto" : "pontos"}`,
+                    inline: true
+                }],
+                footer: { text: "SatBot RPG · Evolua seus personagens" }
+            }
+        };
+    }
+
+    if (message.platform === "telegram") {
+        const details = result
+            ? [
+                `<b>${escapeHtml(characterName)}</b>`,
+                `📈 Nível <b>${result.previousLevel} → ${result.level}</b>`,
+                ...moveLines.map(line => escapeHtml(line))
+            ]
+            : [
+                "Aprimore um personagem que você possui usando 1 ponto.",
+                `🪄 <b>Como usar:</b> <code>${escapeHtml(prefix)}ascensao &lt;id&gt;</code>`,
+                `🧙 <b>Seus IDs:</b> <code>${escapeHtml(prefix)}meus_personagens</code>`,
+                "📈 Cada nível aumenta os atributos-base em <b>5%</b> e pode desbloquear novos golpes.",
+                "🎁 Você ganha pontos ao subir de nível no RPG do grupo ou receber um personagem repetido na busca."
+            ];
+        return {
+            text: [
+                `<b>${title}</b>`,
+                "━━━━━━━━━━━━━━",
+                `🌟 <b>Pontos disponíveis:</b> ${points}`,
+                "",
+                ...details.map(line => `• ${line}`)
+            ].join("\n"),
+            parse_mode: "HTML"
+        };
+    }
+
+    const details = result
+        ? [
+            `🎴 *${characterName}*`,
+            `📈 Nível: *${result.previousLevel} → ${result.level}*`,
+            ...moveLines
+        ]
+        : [
+            `🪄 Use *${prefix}ascensao <id>* para evoluir um personagem seu.`,
+            `🧙 Consulte seus IDs em *${prefix}meus_personagens*.`,
+            "📈 Cada nível aumenta os atributos-base em 5% e pode desbloquear novos golpes.",
+            "🎁 Você ganha pontos ao subir de nível no RPG do grupo ou receber um personagem repetido na busca."
+        ];
+    return {
+        text: [
+            `*${title}*`,
+            "━━━━━━━━━━━━━━",
+            `🌟 *Pontos disponíveis:* ${points}`,
+            "",
+            ...details.map(line => `• ${line}`)
+        ].join("\n")
+    };
+}
+
 function getMoveManagementData(profile, characterId, catalog) {
     const character = catalog.personagens.find(entry => entry.id === characterId);
     const save = rpgPlayer.getCharacterSave(profile, characterId);
@@ -973,14 +1063,14 @@ function getPagedAction(message, commandName, args = []) {
         return makePagedResponse({
             platform: message.platform,
             commandName: "meus_personagens",
-            title: `🧙 SEUS PERSONAGENS · Ascensão: ${profile.ascensao ?? 0}`,
+            title: "🧙 SEUS PERSONAGENS",
             items,
             page,
             renderItem: save => {
                 const character = catalog.personagens.find(entry => entry.id === save.characterId);
                 return character
                     ? `${character.id} · ${character.nome} — Base: ${character.base || "Sem base"} · nível ${save.level} · golpes: ${characterDescription(character, save, catalog)}`
-                    : `ID ${save.characterId} · definição não encontrada no catálogo.`;
+                    : `ID ${save.characterId} · nível ${save.level} · definição não encontrada no catálogo.`;
             },
             viewableCharacters: items
                 .slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
@@ -1069,13 +1159,10 @@ async function executeAction(message, action = "menu", args = []) {
 
     if (action === "ascensao") {
         if (args.length === 0) {
-            return message.reply(formatSimplePayload(message, "✨ ASCENSÃO", [
-                `Pontos disponíveis: ${profile.ascensao ?? 0}`,
-                `Como usar: ${prefix}ascensao <id> para gastar 1 ponto e subir o nível de um personagem seu.`,
-                `Cada nível aumenta os atributos-base do personagem em 5% e pode desbloquear novos golpes.`,
-                `Você ganha 1 ponto ao subir de nível no RPG deste grupo (ou ao tirar personagem repetido na busca).`,
-                `Consulte os IDs dos seus personagens em ${prefix}catalogo.`
-            ], 0x28a879));
+            return message.reply(formatAscensionPayload(message, {
+                points: profile.ascensao ?? 0,
+                prefix
+            }));
         }
         const {
             character: save,
@@ -1089,16 +1176,18 @@ async function executeAction(message, action = "menu", args = []) {
             catalog
         );
         const character = catalog.personagens.find(entry => entry.id === save.characterId);
-        return message.reply(formatSimplePayload(message, "✨ ASCENSÃO USADA", [
-            `${character?.nome || `Personagem ${save.characterId}`} agora está no nível ${save.level}.`,
-            ...(learnedMoves.length
-                ? [`🎓 Aprendeu: ${learnedMoves.map(move => move.nome).join(", ")}.`]
-                : []),
-            ...(newlyPendingMoves.length
-                ? [`⚠️ Limite de golpes atingido. Aguardando escolha: ${newlyPendingMoves.map(move => move.nome).join(", ")}. Use ${prefix}golpes ${save.characterId} para escolher qual golpe substituir.`]
-                : []),
-            `Pontos de Ascensão restantes: ${updated.ascensao}`
-        ], 0x28a879));
+        return message.reply(formatAscensionPayload(message, {
+            points: updated.ascensao,
+            prefix,
+            result: {
+                characterId: save.characterId,
+                characterName: character?.nome,
+                previousLevel: save.level - 1,
+                level: save.level,
+                learnedMoves,
+                pendingMoves: newlyPendingMoves
+            }
+        }));
     }
 
     if (action === "moves") {
@@ -1626,16 +1715,18 @@ async function handleInteraction(interaction, acceptedPrefixes = ["catalogo"]) {
             );
             const definition = catalog.personagens
                 .find(entry => entry.id === character.characterId);
-            const success = formatSimplePayload(message, "✨ ASCENSÃO USADA", [
-                `${definition?.nome || `Personagem ${character.characterId}`} agora está no nível ${character.level}.`,
-                ...(learnedMoves.length
-                    ? [`🎓 Aprendeu: ${learnedMoves.map(move => move.nome).join(", ")}.`]
-                    : []),
-                ...(newlyPendingMoves.length
-                    ? [`⚠️ Limite de golpes atingido. Aguardando escolha: ${newlyPendingMoves.map(move => move.nome).join(", ")}. Use ${getCommandPrefix(message)}golpes ${character.characterId} para escolher qual golpe substituir.`]
-                    : []),
-                `Pontos de Ascensão restantes: ${profile.ascensao}`
-            ], 0x28a879);
+            const success = formatAscensionPayload(message, {
+                points: profile.ascensao,
+                prefix: getCommandPrefix(message),
+                result: {
+                    characterId: character.characterId,
+                    characterName: definition?.nome,
+                    previousLevel: character.level - 1,
+                    level: character.level,
+                    learnedMoves,
+                    pendingMoves: newlyPendingMoves
+                }
+            });
             if (interaction.callbackQuery) {
                 callbackAcknowledged = true;
                 return interaction.answerCbQuery(success.text.slice(0, 190), { show_alert: true });
@@ -1695,6 +1786,7 @@ module.exports = {
         executeAction,
         findCharacter,
         makeMoveManagementPayload,
+        formatAscensionPayload,
         makeCardComponents,
         makePagedResponse,
         makePageComponents,

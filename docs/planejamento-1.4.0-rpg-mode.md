@@ -200,8 +200,9 @@ referências a jogos existentes servem apenas como inspiração de gênero.
 Os nomes são rascunhos; a sintaxe final deve seguir o parser atual.
 
 - `!rpg` — perfil RPG do grupo atual, incluindo XP local compartilhado.
-- `!meus_personagens [página]` — lista personagens possuídos em texto, até 10 por
-  página.
+- `!meus_personagens [página]` — lista somente os personagens possuídos, com
+  nível e paginação de até 10 por página; no Discord e Telegram, permite abrir
+  os cards e navegar pelos botões, sem indicadores de posse.
 - `!catalogo [help|página]` — exibe ajuda ou lista somente as bases, até 10 por página; escolha
   uma base para então listar seus personagens.
 - `!catalogo base <número> [página]` — abre os personagens de uma base.

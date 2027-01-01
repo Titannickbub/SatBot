@@ -1,7 +1,7 @@
 {
   "name": "SatBot",
-  "version": "1.4.24",
-  "description": "ia mode",
+  "version": "1.4.25",
+  "description": "rpg fiz",
   "main": "index.js",
   "scripts": {
     "test": "node --test",

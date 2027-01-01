@@ -470,8 +470,9 @@ restrito a SU em `commands/system/rpg_maker`.
 
 - `!rpg` exibe o perfil RPG, incluindo XP, personagem inicial e personagens
   possuídos.
-- `!meus_personagens [página]` lista personagens possuídos em texto, até 10 por
-  página.
+- `!meus_personagens [página]` lista somente os personagens possuídos, com nível
+  e paginação de até 10 por página; no Discord e Telegram, permite abrir cards
+  e navegar pelos botões, sem indicadores de posse.
 - `!catalogo [help|página]` exibe as instruções ou lista apenas as bases disponíveis, até 10 por página.
   Escolher uma base abre a lista dos personagens dela; no Discord e Telegram,
   selecionar um personagem abre seu card, com retorno à lista da base.
