@@ -571,16 +571,16 @@ function getPageInstructions(platform, commandName, paged, prefix) {
 function formatPagedLine(line, platform, mode = null) {
     if (!line) return "";
     if (mode === "ownedCharacters") {
-        const character = line.match(/^🎴 (.+) · 🆔 #(\d+) · ✨ (.+) · 📈 Nv (\d+)$/);
+        const character = line.match(/^🆔 #(\d+) - (.+)\n📈 Nível (\d+) - ✨ (.+)$/);
         if (character) {
-            const [, name, id, rarity, level] = character;
+            const [, id, name, level, rarity] = character;
             if (platform === "discord") {
-                return `🎴 **${escapeMarkdown(name)}** · 🆔 #${id} · ✨ ${escapeMarkdown(rarity)} · 📈 Nv ${level}`;
+                return `🆔 #${id} - **${escapeMarkdown(name)}**\n📈 Nível **${level}** - ✨ ${escapeMarkdown(rarity)}`;
             }
             if (platform === "telegram") {
-                return `🎴 <b>${escapeHtml(name)}</b> · 🆔 #${id} · ✨ ${escapeHtml(rarity)} · 📈 Nv ${level}`;
+                return `🆔 #${id} - <b>${escapeHtml(name)}</b>\n📈 Nível <b>${level}</b> - ✨ ${escapeHtml(rarity)}`;
             }
-            return `🎴 *${name}* · 🆔 #${id} · ✨ ${rarity} · 📈 Nv ${level}`;
+            return `🆔 #${id} - *${name}*\n📈 Nível *${level}* - ✨ ${rarity}`;
         }
     }
     if (mode === "characters") {
@@ -623,11 +623,16 @@ function formatPagedPayload(message, paged, commandName, notice = "") {
         : `📄 Página ${paged.page}/${paged.totalPages}`;
     const instructions = getPageInstructions(platform, commandName, paged, getCommandPrefix(message));
     const formattedLines = paged.lines.map(line => formatPagedLine(line, platform, paged.mode));
+    const listLines = paged.mode === "ownedCharacters"
+        ? formattedLines.flatMap((line, index) =>
+            index < formattedLines.length - 1 ? [line, ""] : [line]
+        )
+        : formattedLines;
     if (platform === "discord") {
         const description = [
             `*${pageLabel}*`,
             "",
-            ...formattedLines,
+            ...listLines,
             notice ? `\n${escapeMarkdown(notice)}` : "",
             `\n_${escapeMarkdown(instructions)}_`
         ].join("\n");
@@ -647,7 +652,7 @@ function formatPagedPayload(message, paged, commandName, notice = "") {
             `<b>${escapeHtml(paged.title)}</b>`,
             `<i>${pageLabel}</i>`,
             "",
-            ...formattedLines,
+            ...listLines,
             notice ? `\n<i>${escapeHtml(notice)}</i>` : "",
             `\n<i>${escapeHtml(instructions)}</i>`
         ].join("\n");
@@ -662,7 +667,7 @@ function formatPagedPayload(message, paged, commandName, notice = "") {
             `*${paged.title}*`,
             `*${pageLabel}*`,
             "",
-            ...formattedLines,
+            ...listLines,
             notice ? `\n_${notice}_` : "",
             `\n_${instructions}_`
         ].join("\n")
@@ -694,21 +699,30 @@ function formatSimplePayload(message, title, lines, color = 0x5865f2) {
 function formatAscensionPayload(message, { points, prefix, result = null }) {
     const title = result ? "✨ ASCENSÃO CONCLUÍDA" : "✨ ASCENSÃO";
     const characterName = result?.characterName || `Personagem ${result?.characterId}`;
-    const moveLines = [
-        ...(result?.learnedMoves?.length
-            ? [`🎓 Golpes aprendidos: ${result.learnedMoves.map(move => move.nome).join(", ")}`]
-            : []),
-        ...(result?.pendingMoves?.length
-            ? [`⚠️ Golpes aguardando escolha: ${result.pendingMoves.map(move => move.nome).join(", ")}. Use ${prefix}golpes ${result.characterId} para substituir um golpe.`]
-            : [])
-    ];
+    const attributeLines = result ? [
+        ["❤️", "HP", "hp"],
+        ["🔷", "Mana", "mana"],
+        ["🏃", "Stamina", "stamina"],
+        ["⚡", "Agilidade", "agilidade"]
+    ].map(([icon, label, key]) => {
+        const previous = result.previousStats[key];
+        const current = result.currentStats[key];
+        const increase = current - previous;
+        return `${icon} ${label}: ${previous} → ${current} (${increase >= 0 ? "+" : ""}${increase})`;
+    }) : [];
+    const learnedMoves = result?.learnedMoves || [];
+    const pendingMoves = result?.pendingMoves || [];
+    const learnedMoveNames = learnedMoves.map(move => move.nome).join(", ") ||
+        (result ? "Nenhum golpe novo neste nível." : "");
+    const pendingMoveNames = pendingMoves.map(move => move.nome).join(", ");
+    const pendingInstruction = `Use ${prefix}golpes ${result?.characterId} para escolher qual golpe substituir.`;
 
     if (message.platform === "discord") {
         const description = result
             ? [
-                `**${escapeMarkdown(characterName)}**`,
-                `📈 Nível **${result.previousLevel} → ${result.level}**`,
-                ...moveLines.map(line => escapeMarkdown(line))
+                `🎴 **${escapeMarkdown(characterName)}** · 🆔 #${result.characterId}`,
+                `✨ **${escapeMarkdown(result.rarity)}**`,
+                `📈 Nível **${result.previousLevel} → ${result.level}**`
             ].join("\n")
             : [
                 "Aprimore um personagem que você possui usando 1 ponto.",
@@ -723,10 +737,28 @@ function formatAscensionPayload(message, { points, prefix, result = null }) {
                 title,
                 description,
                 fields: [{
-                    name: "✦ Pontos disponíveis",
+                    name: result ? "📊 Mudança nos atributos" : "✦ Pontos disponíveis",
+                    value: result
+                        ? attributeLines.map(line => escapeMarkdown(line)).join("\n")
+                        : `**${points}** ${points === 1 ? "ponto" : "pontos"}`,
+                    inline: !result
+                },
+                ...(result ? [{
+                    name: "✦ Pontos de Ascensão restantes",
                     value: `**${points}** ${points === 1 ? "ponto" : "pontos"}`,
                     inline: true
-                }],
+                }] : []),
+                ...(learnedMoveNames ? [{
+                    name: "🎓 Golpes desbloqueados",
+                    value: escapeMarkdown(learnedMoveNames),
+                    inline: false
+                }] : []),
+                ...(pendingMoveNames ? [{
+                    name: "⚠️ Golpes aguardando escolha",
+                    value: `${escapeMarkdown(pendingMoveNames)}\n${escapeMarkdown(pendingInstruction)}`,
+                    inline: false
+                }] : [])
+                ],
                 footer: { text: "SatBot RPG · Evolua seus personagens" }
             }
         };
@@ -735,9 +767,16 @@ function formatAscensionPayload(message, { points, prefix, result = null }) {
     if (message.platform === "telegram") {
         const details = result
             ? [
-                `<b>${escapeHtml(characterName)}</b>`,
+                `🎴 <b>${escapeHtml(characterName)}</b> · 🆔 <code>${result.characterId}</code>`,
+                `✨ <b>${escapeHtml(result.rarity)}</b>`,
                 `📈 Nível <b>${result.previousLevel} → ${result.level}</b>`,
-                ...moveLines.map(line => escapeHtml(line))
+                "📊 <b>Mudança nos atributos</b>",
+                ...attributeLines.map(line => escapeHtml(line)),
+                ...(learnedMoveNames ? [`🎓 <b>Golpes desbloqueados:</b> ${escapeHtml(learnedMoveNames)}`] : []),
+                ...(pendingMoveNames
+                    ? [`⚠️ <b>Golpes aguardando escolha:</b> ${escapeHtml(pendingMoveNames)}. ${escapeHtml(pendingInstruction)}`]
+                    : []),
+                `✦ <b>Pontos de Ascensão restantes:</b> ${points}`
             ]
             : [
                 "Aprimore um personagem que você possui usando 1 ponto.",
@@ -750,7 +789,7 @@ function formatAscensionPayload(message, { points, prefix, result = null }) {
             text: [
                 `<b>${title}</b>`,
                 "━━━━━━━━━━━━━━",
-                `🌟 <b>Pontos disponíveis:</b> ${points}`,
+                ...(result ? [] : [`🌟 <b>Pontos disponíveis:</b> ${points}`]),
                 "",
                 ...details.map(line => `• ${line}`)
             ].join("\n"),
@@ -760,9 +799,16 @@ function formatAscensionPayload(message, { points, prefix, result = null }) {
 
     const details = result
         ? [
-            `🎴 *${characterName}*`,
+            `🎴 *${characterName}* · 🆔 ${result.characterId}`,
+            `✨ *${result.rarity}*`,
             `📈 Nível: *${result.previousLevel} → ${result.level}*`,
-            ...moveLines
+            "📊 *Mudança nos atributos:*",
+            ...attributeLines,
+            ...(learnedMoveNames ? [`🎓 *Golpes desbloqueados:* ${learnedMoveNames}`] : []),
+            ...(pendingMoveNames
+                ? [`⚠️ *Golpes aguardando escolha:* ${pendingMoveNames}. ${pendingInstruction}`]
+                : []),
+            `✦ *Pontos de Ascensão restantes:* ${points}`
         ]
         : [
             `🪄 Use *${prefix}ascensao <id>* para evoluir um personagem seu.`,
@@ -774,10 +820,28 @@ function formatAscensionPayload(message, { points, prefix, result = null }) {
         text: [
             `*${title}*`,
             "━━━━━━━━━━━━━━",
-            `🌟 *Pontos disponíveis:* ${points}`,
+            ...(result ? [] : [`🌟 *Pontos disponíveis:* ${points}`]),
             "",
             ...details.map(line => `• ${line}`)
         ].join("\n")
+    };
+}
+
+function makeAscensionResult(save, character, learnedMoves, pendingMoves) {
+    const previousLevel = save.level - 1;
+    return {
+        characterId: save.characterId,
+        characterName: character.nome,
+        rarity: catalogStore.RARITY_LABELS[character.raridade] || character.raridade,
+        previousLevel,
+        level: save.level,
+        previousStats: rpgPlayer.getCharacterStats(character, {
+            ...save,
+            level: previousLevel
+        }),
+        currentStats: rpgPlayer.getCharacterStats(character, save),
+        learnedMoves,
+        pendingMoves
     };
 }
 
@@ -1083,8 +1147,8 @@ function getPagedAction(message, commandName, args = []) {
             renderItem: save => {
                 const character = catalog.personagens.find(entry => entry.id === save.characterId);
                 return character
-                    ? `🎴 ${character.nome} · 🆔 #${character.id} · ✨ ${catalogStore.RARITY_LABELS[character.raridade] || character.raridade} · 📈 Nv ${save.level}`
-                    : `🎴 Personagem indisponível · 🆔 #${save.characterId} · ✨ Sem raridade · 📈 Nv ${save.level}`;
+                    ? `🆔 #${character.id} - ${character.nome}\n📈 Nível ${save.level} - ✨ ${catalogStore.RARITY_LABELS[character.raridade] || character.raridade}`
+                    : `🆔 #${save.characterId} - Personagem indisponível\n📈 Nível ${save.level} - ✨ Raridade indisponível`;
             },
             viewableCharacters: items
                 .slice((page - 1) * CHARACTER_PAGE_SIZE, page * CHARACTER_PAGE_SIZE)
@@ -1194,14 +1258,7 @@ async function executeAction(message, action = "menu", args = []) {
         return message.reply(formatAscensionPayload(message, {
             points: updated.ascensao,
             prefix,
-            result: {
-                characterId: save.characterId,
-                characterName: character?.nome,
-                previousLevel: save.level - 1,
-                level: save.level,
-                learnedMoves,
-                pendingMoves: newlyPendingMoves
-            }
+            result: makeAscensionResult(save, character, learnedMoves, newlyPendingMoves)
         }));
     }
 
@@ -1733,18 +1790,29 @@ async function handleInteraction(interaction, acceptedPrefixes = ["catalogo"]) {
             const success = formatAscensionPayload(message, {
                 points: profile.ascensao,
                 prefix: getCommandPrefix(message),
-                result: {
-                    characterId: character.characterId,
-                    characterName: definition?.nome,
-                    previousLevel: character.level - 1,
-                    level: character.level,
+                result: makeAscensionResult(
+                    character,
+                    definition,
                     learnedMoves,
-                    pendingMoves: newlyPendingMoves
-                }
+                    newlyPendingMoves
+                )
             });
             if (interaction.callbackQuery) {
+                await interaction.answerCbQuery("✨ Ascensão concluída.");
                 callbackAcknowledged = true;
-                return interaction.answerCbQuery(success.text.slice(0, 190), { show_alert: true });
+                const sourceMessage = interaction.callbackQuery.message;
+                if (!sourceMessage?.chat?.id || typeof interaction.telegram?.sendMessage !== "function") {
+                    throw new Error("Não foi possível enviar o resumo da Ascensão neste chat do Telegram.");
+                }
+                const options = { parse_mode: success.parse_mode };
+                if (sourceMessage.message_thread_id) {
+                    options.message_thread_id = sourceMessage.message_thread_id;
+                }
+                return interaction.telegram.sendMessage(
+                    sourceMessage.chat.id,
+                    success.text,
+                    options
+                );
             }
             return interaction.reply({
                 embeds: [new EmbedBuilder(success.embed)],
@@ -1802,10 +1870,12 @@ module.exports = {
         findCharacter,
         makeMoveManagementPayload,
         formatAscensionPayload,
+        makeAscensionResult,
         makeCardComponents,
         makePagedResponse,
         makePageComponents,
         formatPagedLine,
+        formatPagedPayload,
         sortOwnedCharacters,
         parsePage,
         renderCatalogPage,

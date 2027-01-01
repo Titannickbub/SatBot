@@ -1,6 +1,6 @@
 {
   "name": "SatBot",
-  "version": "1.4.26",
+  "version": "1.4.27",
   "description": "rpg fiz",
   "main": "index.js",
   "scripts": {
