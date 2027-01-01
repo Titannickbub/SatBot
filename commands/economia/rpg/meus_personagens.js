@@ -2,11 +2,12 @@ const rpgCommands = require("../../../functions/rpgUserCommands");
 
 module.exports = {
     name: "meus_personagens",
+    aliases: ["mp"],
     category: "economia/rpg",
-    description: `🧙 Lista somente os personagens que você possui, com nível e paginação.
+    description: `🧙 (mp) Lista somente os personagens que você possui, em ordem de ID, com nível e paginação de 20 por página.
 
-Use {prefix}meus_personagens [página] para consultar a lista. No Discord e Telegram, use os botões para navegar e abrir o card de cada personagem.`,
-    usage: "{prefix}meus_personagens [página]",
+Use {prefix}mp [página] ou {prefix}meus_personagens [página] para consultar a lista. No Discord e Telegram, use os botões para navegar e abrir o card de cada personagem.`,
+    usage: "{prefix}mp [página]",
     async execute(message) {
         return rpgCommands.execute(message, "personagens", message.args || []);
     },

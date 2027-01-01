@@ -19,7 +19,8 @@ const CARD_WIDTH = 1200;
 const CARD_HEIGHT = 675;
 const PORTRAIT_WIDTH = 420;
 const PORTRAIT_HEIGHT = 555;
-const PAGE_SIZE = 10;
+const BASE_PAGE_SIZE = 10;
+const CHARACTER_PAGE_SIZE = 20;
 const RARITY_COLORS = Object.freeze({
     comum: "#b9d5e8",
     incomum: "#68d391",
@@ -365,12 +366,6 @@ async function sendCharacterCard(message, character, catalog, options = {}) {
     return message.replyImg(payload);
 }
 
-function characterDescription(character, save, catalog) {
-    return save.learnedMoveIds
-        .map(id => catalog.golpes.find(move => move.id === id)?.nome || `ID ${id}`)
-        .join(", ") || "nenhum ainda";
-}
-
 function parsePage(args = []) {
     let value = args[0];
     if (normalizeSearch(value) === "pagina" || normalizeSearch(value) === "page") {
@@ -476,15 +471,13 @@ function makePageComponents(platform, commandName, page, totalPages, viewableCha
                 .setLabel("Próxima página")
                 .setStyle(ButtonStyle.Secondary));
         }
-        if (navigation.length) rows.push(new ActionRowBuilder().addComponents(...navigation));
         if (catalogContext) {
-            rows.push(new ActionRowBuilder().addComponents(
-                new ButtonBuilder()
-                    .setCustomId(`${commandName}:basespage:${catalogContext.basesPage}`)
-                    .setLabel("Voltar às bases")
-                    .setStyle(ButtonStyle.Secondary)
-            ));
+            navigation.push(new ButtonBuilder()
+                .setCustomId(`${commandName}:basespage:${catalogContext.basesPage}`)
+                .setLabel("Voltar às bases")
+                .setStyle(ButtonStyle.Secondary));
         }
+        if (navigation.length) rows.push(new ActionRowBuilder().addComponents(...navigation));
         return { components: rows };
     }
     if (platform === "telegram") {
@@ -505,13 +498,13 @@ function makePageComponents(platform, commandName, page, totalPages, viewableCha
                 callback_data: `${characterPageId}${page + 1}${catalogContext ? `:${catalogContext.basesPage}` : ""}`
             });
         }
-        if (navigation.length) keyboard.push(navigation);
         if (catalogContext) {
-            keyboard.push([{
+            navigation.push({
                 text: "⬅️ Voltar às bases",
                 callback_data: `${commandName}:basespage:${catalogContext.basesPage}`
-            }]);
+            });
         }
+        if (navigation.length) keyboard.push(navigation);
         return keyboard.length ? { reply_markup: { inline_keyboard: keyboard } } : {};
     }
     return {};
@@ -530,13 +523,14 @@ function makePagedResponse({
     catalogContext,
     ownedIds = null,
     metadata = {},
-    emptyMessage
+    emptyMessage,
+    pageSize = BASE_PAGE_SIZE
 }) {
-    const totalPages = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
+    const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
     if (page > totalPages) {
         throw new Error(`Essa página não existe. O total disponível é ${totalPages}.`);
     }
-    const pageItems = items.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+    const pageItems = items.slice((page - 1) * pageSize, page * pageSize);
     const lines = renderPage
         ? renderPage(pageItems)
         : pageItems.map(renderItem);
@@ -576,6 +570,19 @@ function getPageInstructions(platform, commandName, paged, prefix) {
 
 function formatPagedLine(line, platform, mode = null) {
     if (!line) return "";
+    if (mode === "ownedCharacters") {
+        const character = line.match(/^🎴 (.+) · 🆔 #(\d+) · ✨ (.+) · 📈 Nv (\d+)$/);
+        if (character) {
+            const [, name, id, rarity, level] = character;
+            if (platform === "discord") {
+                return `🎴 **${escapeMarkdown(name)}** · 🆔 #${id} · ✨ ${escapeMarkdown(rarity)} · 📈 Nv ${level}`;
+            }
+            if (platform === "telegram") {
+                return `🎴 <b>${escapeHtml(name)}</b> · 🆔 #${id} · ✨ ${escapeHtml(rarity)} · 📈 Nv ${level}`;
+            }
+            return `🎴 *${name}* · 🆔 #${id} · ✨ ${rarity} · 📈 Nv ${level}`;
+        }
+    }
     if (mode === "characters") {
         const character = line.match(/^(✅|🟥) (.+) · 🆔 (\d+) · ✨ (.+)$/);
         if (character) {
@@ -987,6 +994,10 @@ function renderCatalogPage(characters, catalog, ownedIds = new Set()) {
     });
 }
 
+function sortOwnedCharacters(characters) {
+    return [...characters].sort((left, right) => left.characterId - right.characterId);
+}
+
 function getPagedAction(message, commandName, args = []) {
     const { rpgAccounts, central } = getStores(message);
     const profile = rpgAccounts.getRpgProfile(central.id);
@@ -1011,8 +1022,9 @@ function getPagedAction(message, commandName, args = []) {
                 items,
                 page,
                 renderPage: pageItems => renderCatalogPage(pageItems, catalog, ownedIds),
-                viewableCharacters: items.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+                viewableCharacters: items.slice((page - 1) * CHARACTER_PAGE_SIZE, page * CHARACTER_PAGE_SIZE),
                 catalogContext: { baseIndex: base.id, basesPage },
+                pageSize: CHARACTER_PAGE_SIZE,
                 ownedIds,
                 metadata: { mode: "characters", baseIndex: base.id, basesPage },
                 emptyMessage: `Ainda não há personagens na base ${base.name}.`
@@ -1033,8 +1045,9 @@ function getPagedAction(message, commandName, args = []) {
                 items,
                 page,
                 renderPage: pageItems => renderCatalogPage(pageItems, catalog, ownedIds),
-                viewableCharacters: items.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+                viewableCharacters: items.slice((page - 1) * CHARACTER_PAGE_SIZE, page * CHARACTER_PAGE_SIZE),
                 catalogContext: { baseIndex: base.id, basesPage: 1 },
+                pageSize: CHARACTER_PAGE_SIZE,
                 ownedIds,
                 metadata: { mode: "characters", baseIndex: base.id, basesPage: 1 },
                 emptyMessage: `Ainda não há personagens na base ${base.name}.`
@@ -1058,7 +1071,7 @@ function getPagedAction(message, commandName, args = []) {
     }
 
     if (commandName === "rpgpersonagens") {
-        const items = profile.characters;
+        const items = sortOwnedCharacters(profile.characters);
         const page = parsePage(args);
         return makePagedResponse({
             platform: message.platform,
@@ -1066,16 +1079,18 @@ function getPagedAction(message, commandName, args = []) {
             title: "🧙 SEUS PERSONAGENS",
             items,
             page,
+            pageSize: CHARACTER_PAGE_SIZE,
             renderItem: save => {
                 const character = catalog.personagens.find(entry => entry.id === save.characterId);
                 return character
-                    ? `${character.id} · ${character.nome} — Base: ${character.base || "Sem base"} · nível ${save.level} · golpes: ${characterDescription(character, save, catalog)}`
-                    : `ID ${save.characterId} · nível ${save.level} · definição não encontrada no catálogo.`;
+                    ? `🎴 ${character.nome} · 🆔 #${character.id} · ✨ ${catalogStore.RARITY_LABELS[character.raridade] || character.raridade} · 📈 Nv ${save.level}`
+                    : `🎴 Personagem indisponível · 🆔 #${save.characterId} · ✨ Sem raridade · 📈 Nv ${save.level}`;
             },
             viewableCharacters: items
-                .slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+                .slice((page - 1) * CHARACTER_PAGE_SIZE, page * CHARACTER_PAGE_SIZE)
                 .map(save => catalog.personagens.find(entry => entry.id === save.characterId))
                 .filter(Boolean),
+            metadata: { mode: "ownedCharacters" },
             emptyMessage: `Você ainda não possui personagens. Escolha um personagem comum pelo comando ${getCommandPrefix(message)}catalogo.`
         });
     }
@@ -1250,7 +1265,7 @@ async function executeAction(message, action = "menu", args = []) {
                 `2️⃣ Escolha uma base: ${prefix}catalogo base <número> [página].`,
                 "3️⃣ Escolha um personagem para abrir o card.",
                 `Use ${prefix}personagem <id ou nome> para consultar qualquer personagem do catálogo.`,
-                `Para escolher o personagem inicial, abra o card de um personagem comum e use o botão ou ${prefix}catalogo escolher <id>.`
+                `Escolha diretamente com ${prefix}inicial <id> (ou ${prefix}personagem_inicial <id>), ou abra o card de um personagem comum e use o botão.`
             ], 0x7c5ce7));
         }
         if (catalogAction === "ver" || catalogAction === "abrir" || catalogAction === "personagem") {
@@ -1790,6 +1805,8 @@ module.exports = {
         makeCardComponents,
         makePagedResponse,
         makePageComponents,
+        formatPagedLine,
+        sortOwnedCharacters,
         parsePage,
         renderCatalogPage,
         sortCharactersByBase,

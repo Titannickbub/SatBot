@@ -201,11 +201,14 @@ Os nomes são rascunhos; a sintaxe final deve seguir o parser atual.
 
 - `!rpg` — perfil RPG do grupo atual, incluindo XP local compartilhado.
 - `!meus_personagens [página]` — lista somente os personagens possuídos, com
-  nível e paginação de até 10 por página; no Discord e Telegram, permite abrir
+  nível e paginação de até 20 por página; no Discord e Telegram, permite abrir
   os cards e navegar pelos botões, sem indicadores de posse.
 - `!catalogo [help|página]` — exibe ajuda ou lista somente as bases, até 10 por página; escolha
   uma base para então listar seus personagens.
-- `!catalogo base <número> [página]` — abre os personagens de uma base.
+- `!catalogo base <número> [página]` — abre os personagens de uma base, até 20
+  por página.
+- `!inicial <id>` (ou `!personagem_inicial <id>`) — escolhe diretamente um
+  personagem inicial elegível, sem navegar pelo catálogo.
 - No Discord e Telegram, abrir um personagem mostra seu card com opção de
   voltar à lista da base; no WhatsApp, use `!personagem <id ou nome>` para
   abrir um card do catálogo.

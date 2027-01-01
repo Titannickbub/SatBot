@@ -2,8 +2,7 @@ const rpgCommands = require("../../../functions/rpgUserCommands");
 const rpgMaker = require("../../../functions/rpgMaker");
 const makeRpgErrorPayload = require("../../../functions/rpgErrorPayload");
 
-// Tamanho da página usado pelo módulo de comandos RPG (mesmo valor usado na UI de botões)
-const PAGE_SIZE = 10;
+const CHARACTER_PAGE_SIZE = 20;
 
 /**
  * Retorna a lista de bases únicas presentes no catálogo, ordenadas alfabeticamente.
@@ -78,7 +77,7 @@ async function sendCharacters(message, baseName, page = 1) {
         ));
         return;
     }
-    const totalPages = Math.max(1, Math.ceil(chars.length / PAGE_SIZE));
+    const totalPages = Math.max(1, Math.ceil(chars.length / CHARACTER_PAGE_SIZE));
     if (page < 1 || page > totalPages) {
         await message.reply(makeRpgErrorPayload(
             message,
@@ -87,8 +86,8 @@ async function sendCharacters(message, baseName, page = 1) {
         ));
         return;
     }
-    const start = (page - 1) * PAGE_SIZE;
-    const slice = chars.slice(start, start + PAGE_SIZE);
+    const start = (page - 1) * CHARACTER_PAGE_SIZE;
+    const slice = chars.slice(start, start + CHARACTER_PAGE_SIZE);
     const ownedIds = getOwnedCharacterIds(message);
     const prefix = message.prefix;
     let text = `📜 *Base:* ${baseName} – página ${page}/${totalPages}\n`;
@@ -110,7 +109,7 @@ async function sendCharacters(message, baseName, page = 1) {
  *
  * Sintaxe de texto (WhatsApp e plataformas sem UI rica):
  *   !catalogo                          → lista as bases disponíveis
- *   !catalogo base <nome|número> [pág] → lista personagens da base, paginado
+ *   !catalogo base <nome|número> [pág] → lista até 20 personagens da base
  *   !catalogo help                     → exibe ajuda do comando
  *   !catalogo escolher <id>            → escolhe personagem inicial
  *   !personagem <id ou nome>           → exibe o card de um personagem do catálogo
@@ -124,9 +123,10 @@ module.exports = {
 
 📌 Como navegar:
 • {prefix}catalogo — lista as bases.
-• {prefix}catalogo base <número ou nome> [página] — lista os personagens de uma base.
+• {prefix}catalogo base <número ou nome> [página] — lista até 20 personagens por página.
 • {prefix}personagem <id ou nome> — abre o card (padrão se não possui, atualizado se já possui).
-• Escolha no card um personagem comum como inicial. No WhatsApp, use {prefix}catalogo escolher <id>.
+• {prefix}inicial <id> (ou {prefix}personagem_inicial <id>) — escolhe diretamente um personagem comum como inicial.
+• Também é possível escolher um personagem comum pelo botão no card. No WhatsApp, use {prefix}catalogo escolher <id>.
 • {prefix}catalogo help — mostra a sintaxe e exemplos.
 
 A escolha inicial pode ser feita uma única vez por grupo.`,
