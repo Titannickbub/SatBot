@@ -423,7 +423,7 @@ async function renderProfile(message) {
         });
     }
     if (profileOutline?.frozen) composites.push({ input: Buffer.from(frozenProfileLinesOverlay(profileOutline.color)) });
-    if (profileEffect?.snowflakes) composites.push({ input: Buffer.from(snowflakeOverlay(1200, 650, 210, 0.04)) });
+    if (profileEffect?.snowflakes) composites.push({ input: Buffer.from(snowflakeOverlay(1200, 650, 150, 0.18)) });
     if (composites.length) image.composite(composites);
     return {
         buffer: await image.png().toBuffer(),
@@ -534,7 +534,7 @@ async function renderProfileEffectPreview(effectKey) {
         "Prévia do efeito • não altera seu perfil",
         body
     )));
-    image.composite([{ input: Buffer.from(snowflakeOverlay(1200, 650, 180, 0.05)) }]);
+    image.composite([{ input: Buffer.from(snowflakeOverlay(1200, 650, 150, 0.18)) }]);
     const buffer = await image.png().toBuffer();
     return {
         buffer,

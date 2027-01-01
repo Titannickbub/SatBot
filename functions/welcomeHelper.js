@@ -498,7 +498,11 @@ async function _sendWhatsAppMsg(sock, groupId, config, text, participantJid) {
             }
         }
 
-        const payload = { caption: text, mentions: [participantJid] };
+        const payload = {
+            caption: text,
+            mentions: [participantJid],
+            contextInfo: { mentionedJid: [participantJid] }
+        };
         const buffer = isLocalFile ? fs.readFileSync(mediaUrl) : null;
         const detected = detectBufferFormat(buffer);
         const isGif = detected.isRealGif || mediaType === "gif";
@@ -520,7 +524,11 @@ async function _sendWhatsAppMsg(sock, groupId, config, text, participantJid) {
 
         await sock.sendMessage(groupId, payload);
     } else {
-        await sock.sendMessage(groupId, { text, mentions: [participantJid] });
+        await sock.sendMessage(groupId, {
+            text,
+            mentions: [participantJid],
+            contextInfo: { mentionedJid: [participantJid] }
+        });
     }
 }
 
@@ -973,12 +981,14 @@ async function handleWhatsAppMemberJoin(sock, update) {
         const { config } = getWelcomeConfig("whatsapp", null, groupId, null);
 
         for (const participantRaw of update.participants) {
-            const participantJid = typeof participantRaw === "string"
+            const rawParticipantJid = typeof participantRaw === "string"
                 ? participantRaw
                 : (participantRaw?.id || participantRaw?.jid || String(participantRaw));
-            if (!participantJid || typeof participantJid !== "string") continue;
+            if (!rawParticipantJid || typeof rawParticipantJid !== "string") continue;
 
-            const userNum = participantJid.split("@")[0];
+            const [jidUser, jidDomain] = rawParticipantJid.split("@");
+            const userNum = jidUser.split(":")[0];
+            const participantJid = `${userNum}@${jidDomain || "s.whatsapp.net"}`;
             console.log(`📥[whatsapp] +${userNum} entrou em ${groupName} (${groupId})`);
 
             const participantIdentity = participantJid.split("@")[0].split(":")[0];
@@ -1029,12 +1039,14 @@ async function handleWhatsAppMemberLeave(sock, update) {
         const { config } = getGoodbyeConfig("whatsapp", null, groupId, null);
 
         for (const participantRaw of update.participants) {
-            const participantJid = typeof participantRaw === "string"
+            const rawParticipantJid = typeof participantRaw === "string"
                 ? participantRaw
                 : (participantRaw?.id || participantRaw?.jid || String(participantRaw));
-            if (!participantJid || typeof participantJid !== "string") continue;
+            if (!rawParticipantJid || typeof rawParticipantJid !== "string") continue;
 
-            const userNum = participantJid.split("@")[0];
+            const [jidUser, jidDomain] = rawParticipantJid.split("@");
+            const userNum = jidUser.split(":")[0];
+            const participantJid = `${userNum}@${jidDomain || "s.whatsapp.net"}`;
             console.log(`📤[whatsapp] +${userNum} saiu de ${groupName} (${groupId})`);
 
             if (!config || !config.enabled) continue;

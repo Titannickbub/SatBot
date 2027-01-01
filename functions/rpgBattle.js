@@ -771,6 +771,26 @@ function createBattleStore({
         battle.satcoinRewards = [null, null];
         save();
         await awardBattleXp(battle);
+        try {
+            const gameStats = require("./gameStats");
+            for (let side = 0; side < battle.players.length; side += 1) {
+                const player = battle.players[side];
+                const isWinner = side === winnerSide;
+                gameStats.recordResult({
+                    platform: battle.platform,
+                    scopeId: battle.scopeId,
+                    userId: player.platformId || player.centralId,
+                    name: player.name,
+                    gameKey: "rpg",
+                    outcome: isWinner ? "win" : "loss",
+                    satcoins: battle.satcoinRewards?.[side]?.awarded ? battle.satcoinRewards[side].amount : 0,
+                    xp: battle.xpRewards?.[side]?.amount || 0,
+                    extra: { surrender: !isWinner && reason === "desistencia" }
+                });
+            }
+        } catch (err) {
+            console.error("[rpgBattle] Falha ao registrar estatísticas:", err);
+        }
         pruneBattleHistory();
         save();
     }
@@ -911,13 +931,9 @@ function createBattleStore({
             hasPendingChallenge(opponentCentralId, message.platform, scope.id)) {
             throw new Error("Um dos jogadores já está em uma batalha ou tem um desafio pendente neste grupo.");
         }
-        const velhaStore = require("./velha");
-        if (velhaStore.getActiveMatchForPlayer(message.platform, scope.id, String(message.userId), centralId) ||
-            velhaStore.getActiveMatchForPlayer(message.platform, scope.id, String(opponentPlatformId || ""), opponentCentralId) ||
-            velhaStore.getPendingChallengeForPlayer(message.platform, scope.id, String(message.userId), centralId) ||
-            velhaStore.getPendingChallengeForPlayer(message.platform, scope.id, String(opponentPlatformId || ""), opponentCentralId)) {
-            throw new Error("Um dos jogadores já está em uma partida ou desafio de Jogo da Velha neste grupo.");
-        }
+        const gameGuard = require("./gameGuard");
+        gameGuard.assertNoOtherGame(message.platform, scope.id, String(message.userId), centralId, "rpg", "Você");
+        gameGuard.assertNoOtherGame(message.platform, scope.id, String(opponentPlatformId || ""), opponentCentralId, "rpg", opponentName || "Esse jogador");
         const challengerAccount = centralAccounts.getCentralById(centralId);
         const profiles = profilesForScope(scope.groupKey);
         if (!profiles) throw new Error("Armazenamento RPG indisponível.");
@@ -1025,11 +1041,9 @@ function createBattleStore({
             throw new Error("Um dos jogadores já está em uma batalha neste grupo.");
         }
         if (mode !== "web") {
-            const velhaStore = require("./velha");
-            if (velhaStore.getActiveMatchForPlayer(message.platform, scope.id, challenge.challenger.platformId, challenge.challenger.centralId) ||
-                velhaStore.getActiveMatchForPlayer(message.platform, scope.id, String(message.userId), centralId)) {
-                throw new Error("Um dos jogadores já está em uma partida de Jogo da Velha neste grupo.");
-            }
+            const gameGuard = require("./gameGuard");
+            gameGuard.assertNoOtherGame(message.platform, scope.id, challenge.challenger.platformId, challenge.challenger.centralId, "rpg", challenge.challenger.name);
+            gameGuard.assertNoOtherGame(message.platform, scope.id, String(message.userId), centralId, "rpg", centralName || "Você");
         }
         const profiles = profilesForScope(challenge.profileScopeId || scope.groupKey);
         if (!profiles) throw new Error("Armazenamento RPG indisponível.");

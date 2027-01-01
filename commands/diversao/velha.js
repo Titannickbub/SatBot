@@ -43,7 +43,7 @@ function formatMention(platform, player) {
         return escapeHtml(player.name);
     }
     if (platform === "whatsapp") {
-        const number = id.split("@")[0];
+        const number = id.split("@")[0].split(":")[0];
         return /^\d+$/.test(number) ? `@${number}` : player.name;
     }
     return player.name;
@@ -53,11 +53,13 @@ function collectWhatsAppMentions(players) {
     const mentions = [];
     for (const player of players) {
         if (!player || player.isBot) continue;
-        const id = String(player.userId || "");
-        const jid = id.includes("@") ? id : `${id}@s.whatsapp.net`;
+        const rawId = String(player.userId || "").trim().replace(/^@/, "");
+        const [userPart, domainPart] = rawId.split("@");
+        const baseUser = userPart.split(":")[0];
+        const jid = `${baseUser}@${domainPart || "s.whatsapp.net"}`;
         if (/^\d+/.test(jid)) mentions.push(jid);
     }
-    return mentions;
+    return [...new Set(mentions)];
 }
 
 function renderBoardText(board, winLine = null) {

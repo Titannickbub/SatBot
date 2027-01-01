@@ -9,6 +9,15 @@ seu dispositivo.
 > antes de instalar ou remover arquivos. No Android, o SatBot precisa rodar
 > dentro do Termux; não funciona como um aplicativo Android independente.
 
+> **⚠️ Aviso de compatibilidade (Android / ARM):** após a migração para a
+> biblioteca **Zapo**, o SatBot **não é mais compatível com processadores ARM**
+> (dispositivos Android / Termux). Se você quiser baixar o código e tentar
+> criar ou adaptar uma versão compatível por conta própria, fique à vontade — e,
+> caso consiga uma solução realmente eficiente, entre em contato pelo
+> [site oficial](https://titannickbub.neocities.org/) ou pelo
+> [GitHub](https://github.com/Titannickbub/SatBot) para compartilhar o que fez e
+> ajudar o projeto a voltar a ser compatível no Android.
+
 ## Android: instalar o Termux pelo F-Droid
 
 1. Baixe o [aplicativo oficial do F-Droid](https://f-droid.org/F-Droid.apk) e

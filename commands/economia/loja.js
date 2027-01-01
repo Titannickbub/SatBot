@@ -15,7 +15,9 @@ const ITEM_EMOJIS = {
     shield: "🛡️",
     monocromo: "🎟️",
     rpg_battle: "⚔️",
-    velha: "❌"
+    velha: "❌",
+    forca: "🪢",
+    roda_roda: "🎡"
 };
 
 const RARITY_LABELS = {
@@ -224,7 +226,7 @@ function plainPolychromePrice(message) {
 }
 
 function getStorePrice(item, message) {
-    const storeType = item.date || ["all", "rpg_battle", "velha"].includes(item.key) ? "resets" : "bot_store";
+    const storeType = item.date || ["all", "rpg_battle", "velha", "forca", "roda_roda"].includes(item.key) ? "resets" : "bot_store";
     return economy.getCommunityVipPurchasePrice(message, storeType, item.price);
 }
 

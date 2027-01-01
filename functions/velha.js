@@ -142,7 +142,8 @@ function createVelhaStore({
     economyStore = economy,
     xpStore = xp,
     centralStore = centralAccounts,
-    rpgBattleProvider = () => global.rpgBattle || null
+    rpgBattleProvider = () => global.rpgBattle || null,
+    statsStore = require("./gameStats")
 } = {}) {
     const matches = new Map();
     const challenges = new Map();
@@ -236,6 +237,8 @@ function createVelhaStore({
         if (pending) {
             throw new Error(`${label} já tem um desafio de Jogo da Velha pendente.`);
         }
+        const gameGuard = require("./gameGuard");
+        gameGuard.assertNoOtherGame(platform, scopeId, userId, centralId, "velha", label, { rpgBattleProvider });
     }
 
     function makeRewardMessage(match, player) {
@@ -322,6 +325,25 @@ function createVelhaStore({
                 remuneratedRemaining: satcoinResult ? satcoinResult.remaining : null,
                 quotaExhausted: Boolean(satcoinResult && !satcoinResult.awarded && satcoinResult.remaining === 0)
             };
+
+            if (statsStore && typeof statsStore.recordResult === "function") {
+                try {
+                    const outcome = match.isDraw ? "draw" : side === match.winnerSide ? "win" : "loss";
+                    statsStore.recordResult({
+                        platform: match.platform,
+                        scopeId: match.scopeId,
+                        userId: player.userId,
+                        name: player.name,
+                        gameKey: "velha",
+                        outcome,
+                        satcoins: match.rewards[side].satcoins,
+                        xp: match.rewards[side].xp,
+                        extra: { mode: match.mode, difficulty: match.difficulty }
+                    });
+                } catch (err) {
+                    console.error("[velha] Falha ao registrar estatísticas:", err);
+                }
+            }
         }
     }
 

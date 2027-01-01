@@ -6316,7 +6316,7 @@ function renderShopCatalog(data, shopType) {
             ? rarityLabels[item.rarity] || "Item da economia"
             : `<span class="catalog-stock">${item.quantity === null ? "Estoque ilimitado" : `${item.quantity} restando`}</span>`;
           const discountStore = botShop
-            ? item.date || ["all", "rpg_battle", "velha"].includes(item.key) ? "resets" : "bot_store"
+            ? item.date || ["all", "rpg_battle", "velha", "forca", "roda_roda"].includes(item.key) ? "resets" : "bot_store"
             : "community_market";
           const pricing = isVipOrder
             ? { regularPrice: Number(item.price) || 0, price: Number(item.price) || 0, discountBasisPoints: 0 }

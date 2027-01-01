@@ -46,9 +46,17 @@ const RPG_BATTLE_REWARD_MIN = 5000;
 const RPG_BATTLE_REWARD_MAX = 15000;
 const RPG_BATTLE_RESET_PRICE = 30000;
 const VELHA_REWARD_STOCK = RPG_BATTLE_REWARD_STOCK;
-const VELHA_REWARD_MIN = RPG_BATTLE_REWARD_MIN;
-const VELHA_REWARD_MAX = RPG_BATTLE_REWARD_MAX;
-const VELHA_RESET_PRICE = RPG_BATTLE_RESET_PRICE;
+const VELHA_REWARD_MIN = 2000;
+const VELHA_REWARD_MAX = 5000;
+const VELHA_RESET_PRICE = 10000;
+const FORCA_REWARD_STOCK = RPG_BATTLE_REWARD_STOCK;
+const FORCA_REWARD_MIN = VELHA_REWARD_MIN;
+const FORCA_REWARD_MAX = VELHA_REWARD_MAX;
+const FORCA_RESET_PRICE = VELHA_RESET_PRICE;
+const RODA_RODA_REWARD_STOCK = RPG_BATTLE_REWARD_STOCK;
+const RODA_RODA_REWARD_MIN = VELHA_REWARD_MIN;
+const RODA_RODA_REWARD_MAX = VELHA_REWARD_MAX;
+const RODA_RODA_RESET_PRICE = VELHA_RESET_PRICE;
 const WEB_ECONOMY_TASKS = new Set(["resgate", "trabalho", "pesca", "mineracao", "cassino", "roubo"]);
 const MIN_TRANSFER_AMOUNT = 1000;
 const MIN_VAULT_DEPOSIT = 50000;
@@ -105,7 +113,9 @@ const STORE_ITEMS = [
     { key: "shield", name: "escudo anti-roubo", aliases: ["escudo", "shield"], price: STORE_SHIELD_PRICE, rarity: itemRarity.RARE, product: true },
     { key: MONOCHROME_STORE_KEY, name: "monocromo", aliases: ["monocromos", "mono", "ticket"], price: SIGNAL_SEARCH_LEVELS.especializada.price, rarity: itemRarity.COMMON, product: true },
     { key: "rpg_battle", name: "resetar recompensas de batalha", aliases: ["batalha", "batalha rpg", "recompensas batalha"], price: RPG_BATTLE_RESET_PRICE, rarity: itemRarity.COMMON },
-    { key: "velha", name: "resetar recompensas de jogo da velha", aliases: ["velha", "jogo da velha", "recompensas velha"], price: VELHA_RESET_PRICE, rarity: itemRarity.COMMON }
+    { key: "velha", name: "resetar recompensas de jogo da velha", aliases: ["velha", "jogo da velha", "recompensas velha"], price: VELHA_RESET_PRICE, rarity: itemRarity.COMMON },
+    { key: "forca", name: "resetar recompensas de forca", aliases: ["forca", "recompensas forca"], price: FORCA_RESET_PRICE, rarity: itemRarity.COMMON },
+    { key: "roda_roda", name: "resetar recompensas de roda a roda", aliases: ["roda", "roda roda", "roda a roda", "recompensas roda"], price: RODA_RODA_RESET_PRICE, rarity: itemRarity.COMMON }
 ];
 const POLYCHROME_MARKET_ITEM_ID = STORE_ITEMS.length + 1;
 const DAILY_PROFIT_KEYS = [
@@ -120,6 +130,8 @@ const DAILY_PROFIT_KEYS = [
     "rouboSofrido",
     "rpgBattle",
     "velha",
+    "forca",
+    "rodaRoda",
     "loja",
     "busca",
     "impostoCofre"
@@ -1833,6 +1845,26 @@ const VELHA_REWARD_CFG = {
     maxAmount: VELHA_REWARD_MAX
 };
 
+const FORCA_REWARD_CFG = {
+    label: "Forca",
+    dateField: "forcaRewardDate",
+    remainingField: "forcaRewardRemaining",
+    ledgerField: "forcaRewardLedger",
+    profitKey: "forca",
+    stock: FORCA_REWARD_STOCK,
+    maxAmount: FORCA_REWARD_MAX
+};
+
+const RODA_RODA_REWARD_CFG = {
+    label: "Roda a Roda",
+    dateField: "rodaRodaRewardDate",
+    remainingField: "rodaRodaRewardRemaining",
+    ledgerField: "rodaRodaRewardLedger",
+    profitKey: "rodaRoda",
+    stock: RODA_RODA_REWARD_STOCK,
+    maxAmount: RODA_RODA_REWARD_MAX
+};
+
 function ensureRpgBattleRewardStock(account) {
     return ensureDailyRewardStock(account, RPG_REWARD_CFG);
 }
@@ -1847,6 +1879,14 @@ function ensureVelhaRewardStock(account) {
 
 function claimVelhaReward(message, rewardId, amount) {
     return claimDailyRewardStock(message, rewardId, amount, VELHA_REWARD_CFG);
+}
+
+function claimForcaReward(message, rewardId, amount) {
+    return claimDailyRewardStock(message, rewardId, amount, FORCA_REWARD_CFG);
+}
+
+function claimRodaRodaReward(message, rewardId, amount) {
+    return claimDailyRewardStock(message, rewardId, amount, RODA_RODA_REWARD_CFG);
 }
 
 function getDailyProfits(message) {
@@ -1916,6 +1956,30 @@ function getDailyTaskStatuses(message) {
             date: account.velhaRewardDate,
             count: account.velhaRewardDate === today ? VELHA_REWARD_STOCK - remainingVelha : 0,
             limit: VELHA_REWARD_STOCK
+        });
+        const remainingForca = Number.isSafeInteger(account.forcaRewardRemaining)
+            ? Math.max(0, Math.min(FORCA_REWARD_STOCK, account.forcaRewardRemaining))
+            : FORCA_REWARD_STOCK;
+        tasks.push({
+            key: "forca",
+            name: "Recompensas de forca",
+            emoji: "🪢",
+            command: "forca",
+            date: account.forcaRewardDate,
+            count: account.forcaRewardDate === today ? FORCA_REWARD_STOCK - remainingForca : 0,
+            limit: FORCA_REWARD_STOCK
+        });
+        const remainingRoda = Number.isSafeInteger(account.rodaRodaRewardRemaining)
+            ? Math.max(0, Math.min(RODA_RODA_REWARD_STOCK, account.rodaRodaRewardRemaining))
+            : RODA_RODA_REWARD_STOCK;
+        tasks.push({
+            key: "rodaRoda",
+            name: "Recompensas de roda a roda",
+            emoji: "🎡",
+            command: "roda",
+            date: account.rodaRodaRewardDate,
+            count: account.rodaRodaRewardDate === today ? RODA_RODA_REWARD_STOCK - remainingRoda : 0,
+            limit: RODA_RODA_REWARD_STOCK
         });
     }
 
@@ -3610,7 +3674,7 @@ function getMonochromePurchaseTotal(quantity, unitPrice) {
 function buyStoreItem(message, selection, quantity = 1) {
     const { account, scope } = getAccount(message);
     const item = resolveStoreItem(selection);
-    const discountStore = item && (item.date || ["all", "rpg_battle", "velha"].includes(item.key))
+    const discountStore = item && (item.date || ["all", "rpg_battle", "velha", "forca", "roda_roda"].includes(item.key))
         ? "resets"
         : "bot_store";
     const result = {
@@ -3702,8 +3766,14 @@ function buyStoreItem(message, selection, quantity = 1) {
         };
     }
 
-    if (item.key === "rpg_battle" || item.key === "velha") {
-        const cfg = item.key === "velha" ? VELHA_REWARD_CFG : RPG_REWARD_CFG;
+    if (["rpg_battle", "velha", "forca", "roda_roda"].includes(item.key)) {
+        const cfgMap = {
+            rpg_battle: RPG_REWARD_CFG,
+            velha: VELHA_REWARD_CFG,
+            forca: FORCA_REWARD_CFG,
+            roda_roda: RODA_RODA_REWARD_CFG
+        };
+        const cfg = cfgMap[item.key];
         ensureDailyRewardStock(account, cfg);
         if (account[cfg.remainingField] > 0) {
             result.reason = "not_ready";
@@ -4583,6 +4653,14 @@ module.exports = {
     VELHA_REWARD_MIN,
     VELHA_REWARD_MAX,
     VELHA_RESET_PRICE,
+    FORCA_REWARD_STOCK,
+    FORCA_REWARD_MIN,
+    FORCA_REWARD_MAX,
+    FORCA_RESET_PRICE,
+    RODA_RODA_REWARD_STOCK,
+    RODA_RODA_REWARD_MIN,
+    RODA_RODA_REWARD_MAX,
+    RODA_RODA_RESET_PRICE,
     MIN_TRANSFER_AMOUNT,
     MIN_VAULT_DEPOSIT,
     VAULT_MODES,
@@ -4642,6 +4720,8 @@ module.exports = {
     adjustPolychromes,
     claimRpgBattleReward,
     claimVelhaReward,
+    claimForcaReward,
+    claimRodaRodaReward,
     getDailyProfits,
     getDailyTaskStatuses,
     findAccount,

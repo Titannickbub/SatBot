@@ -739,6 +739,8 @@ async function start() {
                 try {
                     functions.rpgBattle?.stop?.();
                     functions.velha?.stop?.();
+                    functions.forca?.stop?.();
+                    functions.rodaRoda?.stop?.();
                     functions.marriageService?.stopCleanup?.();
                     await functions.centralAccounts.stop();
                     process.exit(0);

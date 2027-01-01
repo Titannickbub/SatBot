@@ -228,7 +228,34 @@ function isWhatsAppMediaSizeError(error) {
   return /(?:file|media|payload|content).{0,40}(?:too large|exceed(?:s|ed)?|maximum|size limit)|(?:too large|exceed(?:s|ed)?).{0,40}(?:file|media|payload|content)/i.test(details);
 }
 
+function normalizeWhatsAppMentionsList(input) {
+  const list = Array.isArray(input)
+    ? input
+    : Array.isArray(input?.mentions)
+      ? input.mentions
+      : [];
+  const cleaned = list
+    .filter(Boolean)
+    .map((jid) => {
+      const str = String(jid).trim().replace(/^@/, "");
+      if (!str) return null;
+      const [userPart, domainPart] = str.split("@");
+      const baseUser = userPart.split(":")[0];
+      return `${baseUser}@${domainPart || "s.whatsapp.net"}`;
+    })
+    .filter(Boolean);
+  return [...new Set(cleaned)];
+}
+
 async function sendWhatsAppMessage(chatId, payload, options) {
+  const mentions = normalizeWhatsAppMentionsList(payload?.mentions);
+  if (mentions.length && payload && typeof payload === "object") {
+    payload.mentions = mentions;
+    payload.contextInfo = {
+      ...(payload.contextInfo || {}),
+      mentionedJid: mentions
+    };
+  }
   return whatsappConnection.sendWhenConnected(
     (sock) => sock.sendMessage(chatId, payload, options),
     () => global.whatsappSock
@@ -1139,8 +1166,9 @@ async function sendText(
   mentions = undefined
 ) {
   const payload = { text };
-  if (Array.isArray(mentions) && mentions.length) {
-    payload.mentions = mentions;
+  const normalizedMentions = normalizeWhatsAppMentionsList(mentions);
+  if (normalizedMentions.length) {
+    payload.mentions = normalizedMentions;
   }
 
   const result = await sendWhatsAppMessage(chatId, payload);
@@ -1162,8 +1190,9 @@ async function sendImg(
       caption || ""
 
   };
-  if (Array.isArray(sendOptions?.mentions) && sendOptions.mentions.length) {
-    payload.mentions = sendOptions.mentions;
+  const normalizedMentions = normalizeWhatsAppMentionsList(sendOptions);
+  if (normalizedMentions.length) {
+    payload.mentions = normalizedMentions;
   }
 
   Object.assign(payload, await adaptWhatsAppImage(image));
