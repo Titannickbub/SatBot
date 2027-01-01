@@ -346,26 +346,42 @@ function makeTimeoutHandler(prefix = "!") {
 }
 
 function isTargetBot(message, args) {
-    const botId = String(message.botId || "").split("@")[0];
+    if (message.quoted?.isBot || message.quoted?.fromMe) return true;
+
+    const botId = String(message.botId || "").split("@")[0].split(":")[0];
     if (message.platform === "discord") {
         const firstMention = message.raw?.mentions?.users?.first?.();
         if (firstMention && String(firstMention.id) === botId) return true;
     }
     if (message.platform === "whatsapp") {
         const firstJid = message.mentionedJids?.[0];
-        if (firstJid && botId && firstJid.split("@")[0] === botId) return true;
+        const mentionedId = String(firstJid || "").split("@")[0].split(":")[0];
+        const botLid = String(message.botLid || "").split("@")[0].split(":")[0];
+        if (mentionedId && (mentionedId === botId || mentionedId === botLid)) return true;
     }
     if (message.platform === "telegram" && message.botUsername) {
         const botTag = `@${String(message.botUsername).toLowerCase()}`;
         if (args.some(arg => arg.toLowerCase() === botTag)) return true;
     }
+    if (message.platform === "telegram" &&
+        message.raw?.message?.reply_to_message?.from?.is_bot) return true;
     return args.some(arg => /^@?(satbot|bot)$/i.test(arg));
 }
 
 function resolveChallengeOpponent(message, args) {
+    const quoted = message.quoted;
+    if (quoted?.userId && !quoted.isBot && !quoted.fromMe &&
+        String(quoted.userId) !== String(message.userId)) {
+        return {
+            userId: String(quoted.userId),
+            username: quoted.username || null,
+            name: quoted.displayName || quoted.username || String(quoted.userId)
+        };
+    }
+
     if (message.platform === "discord") {
         const user = message.raw?.mentions?.users?.first?.();
-        if (user) {
+        if (user && !user.bot) {
             return {
                 userId: String(user.id),
                 username: user.username || null,
@@ -375,7 +391,7 @@ function resolveChallengeOpponent(message, args) {
     }
 
     if (message.platform === "whatsapp") {
-        const jid = message.mentionedJids?.[0] || message.quoted?.userId;
+        const jid = message.mentionedJids?.[0];
         if (jid) {
             const number = String(jid).split("@")[0];
             return {
@@ -388,7 +404,7 @@ function resolveChallengeOpponent(message, args) {
 
     if (message.platform === "telegram") {
         const replyUser = message.raw?.message?.reply_to_message?.from;
-        if (replyUser && !replyUser.is_bot) {
+        if (replyUser && !replyUser.is_bot && String(replyUser.id) !== String(message.userId)) {
             return {
                 userId: String(replyUser.id),
                 username: replyUser.username || null,
@@ -492,7 +508,7 @@ module.exports = {
 • {prefix}velha — Joga contra o bot em dificuldade aleatória
 • {prefix}velha <facil|medio|dificil> — Joga contra o bot na dificuldade escolhida
 • {prefix}velha @bot <dificuldade> — Mesmo modo marcando o bot
-• {prefix}velha @usuario — Desafia outro jogador para um x1
+• {prefix}velha @usuario ou respondendo à mensagem dele — Desafia outro jogador para um x1
 • {prefix}velha aceitar / recusar / desistir`,
     usage: "{prefix}velha [@usuario | @bot | dificuldade]",
     handleWhatsAppTurnInput,
@@ -607,7 +623,11 @@ module.exports = {
 
         const targetingBot = isTargetBot(message, args);
         if (targetingBot) {
-            const diffArg = args.find(arg => !arg.startsWith("@") && !/^bot$/i.test(arg));
+            const diffArg = args.find(arg =>
+                !arg.startsWith("@") &&
+                !/^<@!?\d+>$/.test(arg) &&
+                !/^@?(satbot|bot)$/i.test(arg)
+            );
             const difficulty = velhaStore.normalizeDifficulty(diffArg);
             if (diffArg && difficulty === undefined) {
                 return message.reply({
@@ -652,7 +672,7 @@ module.exports = {
         const difficulty = velhaStore.normalizeDifficulty(args[0]);
         if (args[0] && difficulty === undefined) {
             return message.reply({
-                text: `❌ Uso inválido.\n• \`${prefix}velha @usuario\` para desafiar alguém\n• \`${prefix}velha [facil|medio|dificil]\` para jogar contra o bot`
+                text: `❌ Uso inválido.\n• Marque alguém ou responda à mensagem da pessoa para desafiar\n• \`${prefix}velha [facil|medio|dificil]\` para jogar contra o bot`
             });
         }
 

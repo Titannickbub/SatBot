@@ -1,6 +1,6 @@
 {
   "name": "SatBot",
-  "version": "1.4.28",
+  "version": "1.4.29",
   "description": "games fix",
   "main": "index.js",
   "scripts": {

@@ -30,6 +30,34 @@ function getScopeIds(message) {
     return { platform: String(message.platform), scopeId: String(message.chatId) };
 }
 
+function isTargetBot(message, args) {
+    if (message.quoted?.isBot || message.quoted?.fromMe) return true;
+
+    if (message.platform === "discord") {
+        const user = message.raw?.mentions?.users?.first?.();
+        if (user && String(user.id) === String(message.botId)) return true;
+    }
+    if (message.platform === "whatsapp") {
+        const mentionedId = String(message.mentionedJids?.[0] || "").split("@")[0].split(":")[0];
+        const botIds = [message.botId, message.botLid]
+            .filter(Boolean)
+            .map(id => String(id).split("@")[0].split(":")[0]);
+        if (mentionedId && botIds.includes(mentionedId)) return true;
+    }
+    if (message.platform === "telegram") {
+        const botUsername = String(message.botUsername || "").toLowerCase();
+        if (botUsername && args.some(arg => arg.toLowerCase() === `@${botUsername}`)) return true;
+        if (message.raw?.message?.reply_to_message?.from?.is_bot) return true;
+    }
+    return args.some(arg => /^@?(satbot|bot)$/i.test(arg));
+}
+
+function getSinglePlayerNotice(prefix) {
+    return {
+        text: `❌ O Roda a Roda só funciona em partidas multijogador contra outra pessoa. Marque alguém ou responda à mensagem dela para desafiar. Para jogar sozinho ou contra o bot, use \`${prefix}forca\`.`
+    };
+}
+
 function formatMention(platform, player) {
     if (!player) return "Jogador";
     const id = String(player.userId || "");
@@ -312,6 +340,16 @@ function makeTimeoutHandler(prefix = "!") {
 }
 
 function resolveChallengeOpponent(message, args) {
+    const quoted = message.quoted;
+    if (quoted?.userId && !quoted.isBot && !quoted.fromMe &&
+        String(quoted.userId) !== String(message.userId)) {
+        return {
+            userId: String(quoted.userId),
+            username: quoted.username || null,
+            name: quoted.displayName || quoted.username || String(quoted.userId)
+        };
+    }
+
     if (message.platform === "discord") {
         const user = message.raw?.mentions?.users?.first?.();
         if (user && !user.bot) {
@@ -323,7 +361,7 @@ function resolveChallengeOpponent(message, args) {
         }
     }
     if (message.platform === "whatsapp") {
-        const jid = message.mentionedJids?.[0] || message.quoted?.userId;
+        const jid = message.mentionedJids?.[0];
         if (jid) {
             return {
                 userId: String(jid),
@@ -334,7 +372,7 @@ function resolveChallengeOpponent(message, args) {
     }
     if (message.platform === "telegram") {
         const replyUser = message.raw?.message?.reply_to_message?.from;
-        if (replyUser && !replyUser.is_bot) {
+        if (replyUser && !replyUser.is_bot && String(replyUser.id) !== String(message.userId)) {
             return {
                 userId: String(replyUser.id),
                 username: replyUser.username || null,
@@ -375,12 +413,12 @@ module.exports = {
     description: `🎡 Roda a Roda com 3 palavras por partida!
 
 📝 Como jogar:
-• {prefix}roda — Inicia uma partida solo
-• {prefix}roda @usuario — Desafia alguém para uma disputa competitiva
+• {prefix}roda @usuario ou respondendo à mensagem dele — Desafia alguém para uma disputa competitiva
 • {prefix}roda <letra> — Gira a roleta e chuta uma letra
 • {prefix}roda <palavra(s)> — Tenta acertar uma ou todas as 3 palavras
-• {prefix}roda aceitar / recusar / desistir`,
-    usage: "{prefix}roda [@usuario | letra | palavras]",
+• {prefix}roda aceitar / recusar / desistir
+• O jogo é apenas multijogador. Para jogar sozinho ou contra o bot, use {prefix}forca.`,
+    usage: "{prefix}roda @usuario | letra | palavras",
 
     async execute(message) {
         const prefix = getPrefix(message);
@@ -453,20 +491,8 @@ module.exports = {
             name: message.displayName || message.username || String(message.userId)
         };
 
-        if (!rawArg) {
-            if (active) {
-                return message.reply(buildGamePayload(message.platform, active, prefix));
-            }
-            try {
-                const game = rodaStore.startSolo({
-                    message,
-                    player,
-                    onTimeout: makeTimeoutHandler(prefix)
-                });
-                return message.reply(buildGamePayload(message.platform, game, prefix));
-            } catch (error) {
-                return message.reply({ text: `❌ ${error.message}` });
-            }
+        if (isTargetBot(message, args)) {
+            return message.reply(getSinglePlayerNotice(prefix));
         }
 
         const opponent = !active ? resolveChallengeOpponent(message, args) : null;
@@ -491,10 +517,15 @@ module.exports = {
             }
         }
 
+        if (!rawArg) {
+            if (active) {
+                return message.reply(buildGamePayload(message.platform, active, prefix));
+            }
+            return message.reply(getSinglePlayerNotice(prefix));
+        }
+
         if (!active) {
-            return message.reply({
-                text: `❌ Você não está em uma partida de Roda a Roda. Use \`${prefix}roda\` para jogar solo ou \`${prefix}roda @usuario\` para desafiar alguém.`
-            });
+            return message.reply(getSinglePlayerNotice(prefix));
         }
 
         try {
