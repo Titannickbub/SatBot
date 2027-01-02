@@ -33,6 +33,10 @@ function getQuotedTimestamp(quoted) {
     const raw = quoted?.raw || {};
     if (quoted?.createdAt) return quoted.createdAt;
     if (raw.createdTimestamp) return raw.createdTimestamp;
+    if (raw.messageTimestamp) {
+        const timestamp = Number(raw.messageTimestamp);
+        if (Number.isFinite(timestamp) && timestamp > 0) return timestamp * 1000;
+    }
     if (raw.date) return raw.date * 1000;
     return null;
 }

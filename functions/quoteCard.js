@@ -1,7 +1,7 @@
 const sharp = require("sharp");
 
-const WIDTH = 960;
 const MAX_CONTENT_LENGTH = 2400;
+const MAX_PRINT_WIDTH = 920;
 
 function escapeXml(value) {
     return String(value ?? "")
@@ -74,86 +74,127 @@ function lineMarkup(lines, { x, y, lineHeight, fontSize, color }) {
     ).join("");
 }
 
+function clamp(value, min, max) {
+    return Math.max(min, Math.min(max, value));
+}
+
+function getLongestLine(lines) {
+    return Math.max(...lines.map(line => Array.from(line).length), 1);
+}
+
+function getDynamicWidth(lines, author, { min = 360, max = MAX_PRINT_WIDTH, charWidth = 10 } = {}) {
+    const textWidth = getLongestLine(lines) * charWidth + 180;
+    const authorWidth = Array.from(author).length * 9 + 170;
+    return Math.round(clamp(Math.max(textWidth, authorWidth), min, max));
+}
+
+function getWhatsAppTicks(x, y, color = "#53bdeb") {
+    return `<path d="m${x} ${y} 5 5 10-11m-5 11 5 5 10-11" fill="none" stroke="${color}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`;
+}
+
 function renderDiscord({ author, text, time, accentColor, avatar }) {
-    const lines = wrapText(text, 62);
-    const height = Math.max(124, 92 + lines.length * 36);
+    const measuredLines = wrapText(text, 72);
+    const width = getDynamicWidth(measuredLines, author, { min: 380, charWidth: 10.5 });
+    const maxCharacters = Math.floor((width - 195) / 10.5);
+    const lines = wrapText(text, maxCharacters);
+    const height = Math.max(104, 76 + lines.length * 29);
     const color = /^#[0-9a-f]{6}$/i.test(accentColor || "") ? accentColor : "#f2f3f5";
     const initialsText = escapeXml(initials(author));
-    const svg = `<svg width="${WIDTH}" height="${height}" xmlns="http://www.w3.org/2000/svg">
-<rect width="${WIDTH}" height="${height}" fill="#313338"/>
-<circle cx="76" cy="65" r="26" fill="#41434a"/>
-<text x="76" y="72" fill="#f2f3f5" text-anchor="middle" font-family="Arial,Segoe UI,sans-serif" font-size="16px" font-weight="700">${initialsText}</text>
-<text x="118" y="70" fill="${color}" font-family="Arial,Segoe UI,sans-serif" font-size="21px" font-weight="700">${escapeXml(truncate(author, 38))}</text>
-<text x="906" y="70" fill="#949ba4" text-anchor="end" font-family="Arial,Segoe UI,sans-serif" font-size="14px">${escapeXml(time)}</text>
-${lineMarkup(lines, { x: 118, y: 111, lineHeight: 36, fontSize: 24, color: "#dbdee1" })}
+    const svg = `<svg width="${width}" height="${height}" xmlns="http://www.w3.org/2000/svg">
+<rect width="${width}" height="${height}" fill="#313338"/>
+<circle cx="34" cy="37" r="20" fill="#41434a"/>
+<text x="34" y="42" fill="#f2f3f5" text-anchor="middle" font-family="Arial,Segoe UI,sans-serif" font-size="13px" font-weight="700">${initialsText}</text>
+<text x="65" y="34" fill="${color}" font-family="Arial,Segoe UI,sans-serif" font-size="17px" font-weight="700">${escapeXml(truncate(author, 38))}</text>
+<text x="65" y="53" fill="#949ba4" font-family="Arial,Segoe UI,sans-serif" font-size="11px">${escapeXml(time)}</text>
+${lineMarkup(lines, { x: 65, y: 79, lineHeight: 27, fontSize: 19, color: "#dbdee1" })}
 </svg>`;
-    return compositeAvatar(svg, avatar, { x: 50, y: 39, size: 52 });
+    return compositeAvatar(svg, avatar, { x: 14, y: 17, size: 40 });
 }
 
 function renderWhatsApp({ author, text, time, accentColor, avatar }) {
-    const lines = wrapText(text, 61);
-    const height = Math.max(148, 112 + lines.length * 35);
-    const bubbleHeight = height - 20;
+    const measuredLines = wrapText(text, 64);
+    const width = getDynamicWidth(measuredLines, author, { min: 360, charWidth: 11 });
+    const bubbleRight = width - 14;
+    const textX = 88;
+    const maxCharacters = Math.max(12, Math.floor((bubbleRight - textX - 18) / 10.5));
+    const lines = wrapText(text, maxCharacters);
+    const height = Math.max(136, 112 + lines.length * 27);
+    const bubbleHeight = height - 18;
     const color = /^#[0-9a-f]{6}$/i.test(accentColor || "")
         ? accentColor
         : ["#53bdeb", "#e07cba", "#f0a85b", "#8bcf78", "#b28de0"][Array.from(author).length % 5];
     const initialsText = escapeXml(initials(author));
-    const svg = `<svg width="${WIDTH}" height="${height}" xmlns="http://www.w3.org/2000/svg">
-<rect width="${WIDTH}" height="${height}" fill="#0b141a"/>
-<circle cx="890" cy="25" r="110" fill="#16232b" opacity=".55"/>
-<circle cx="20" cy="${height - 5}" r="150" fill="#142129" opacity=".4"/>
-<path d="M88 22h790a22 22 0 0 1 22 22v${bubbleHeight - 44}a22 22 0 0 1-22 22H88a22 22 0 0 1-22-22V44a22 22 0 0 1 22-22Z" fill="#202c33"/>
-<path d="M72 55 54 68l24 2Z" fill="#202c33"/>
-<circle cx="45" cy="68" r="22" fill="${color}"/>
-<text x="45" y="74" fill="#10191f" text-anchor="middle" font-family="Arial,Segoe UI,sans-serif" font-size="14px" font-weight="700">${initialsText}</text>
-<text x="112" y="60" fill="${color}" font-family="Arial,Segoe UI,sans-serif" font-size="17px" font-weight="700">${escapeXml(truncate(author, 42))}</text>
-${lineMarkup(lines, { x: 112, y: 96, lineHeight: 35, fontSize: 23, color: "#e9edef" })}
-<text x="852" y="${height - 35}" fill="#8696a0" text-anchor="end" font-family="Arial,Segoe UI,sans-serif" font-size="13px">${escapeXml(time)}</text>
+    const shownTime = time || formatTime(Date.now());
+    const footerY = height - 27;
+    const svg = `<svg width="${width}" height="${height}" xmlns="http://www.w3.org/2000/svg">
+<rect width="${width}" height="${height}" fill="#0b141a"/>
+<circle cx="${width - 12}" cy="18" r="82" fill="#16232b" opacity=".55"/>
+<rect x="57" y="10" width="${bubbleRight - 57}" height="${bubbleHeight}" rx="18" fill="#202c33"/>
+<path d="M58 39 43 51l20 2Z" fill="#202c33"/>
+<circle cx="39" cy="46" r="18" fill="${color}"/>
+<text x="39" y="51" fill="#10191f" text-anchor="middle" font-family="Arial,Segoe UI,sans-serif" font-size="12px" font-weight="700">${initialsText}</text>
+<text x="${textX}" y="35" fill="${color}" font-family="Arial,Segoe UI,sans-serif" font-size="14px" font-weight="700">${escapeXml(truncate(author, 42))}</text>
+${lineMarkup(lines, { x: textX, y: 61, lineHeight: 27, fontSize: 18, color: "#e9edef" })}
+<text x="${width - 45}" y="${footerY}" fill="#8696a0" text-anchor="end" font-family="Arial,Segoe UI,sans-serif" font-size="11px">${escapeXml(shownTime)}</text>
+${getWhatsAppTicks(width - 36, footerY - 5)}
 </svg>`;
-    return compositeAvatar(svg, avatar, { x: 23, y: 46, size: 44 });
+    return compositeAvatar(svg, avatar, { x: 21, y: 28, size: 36 });
 }
 
 function renderWhatsAppSticker({ author, text, time, avatar }) {
-    const maxLines = 10;
-    const maxCharacters = 34;
-    const lines = wrapText(truncate(text, maxLines * maxCharacters), maxCharacters);
-    if (lines.length > maxLines) {
-        lines.length = maxLines;
-        lines[maxLines - 1] = `${Array.from(lines[maxLines - 1]).slice(0, maxCharacters - 1).join("")}…`;
+    const stickerText = truncate(text, 180);
+    let lines = wrapText(stickerText, 29);
+    if (lines.length > 8) {
+        lines = lines.slice(0, 8);
+        lines[7] = `${Array.from(lines[7]).slice(0, 27).join("")}…`;
     }
 
     const colors = ["#53bdeb", "#e07cba", "#f0a85b", "#8bcf78", "#b28de0"];
     const color = colors[Array.from(author).length % colors.length];
     const initialsText = escapeXml(initials(author));
+    const maxLine = getLongestLine(lines);
+    const authorWidth = Array.from(author).length * 7.2;
+    const bubbleWidth = Math.round(clamp(Math.max(maxLine * 9.2 + 68, authorWidth + 112, 236), 236, 452));
+    const left = Math.round((512 - bubbleWidth) / 2);
+    const top = Math.round((512 - Math.min(348, 96 + lines.length * 25)) / 2);
+    const bubbleHeight = 96 + lines.length * 25;
+    const bubbleRight = left + bubbleWidth;
+    const shownTime = time || formatTime(Date.now());
+    const footerY = top + bubbleHeight - 15;
     const svg = `<svg width="512" height="512" xmlns="http://www.w3.org/2000/svg">
-<path d="M56 18h400a38 38 0 0 1 38 38v400a38 38 0 0 1-38 38H56a38 38 0 0 1-38-38V56a38 38 0 0 1 38-38Z" fill="#202c33"/>
-<path d="M52 82 22 106l34 4Z" fill="#202c33"/>
-<circle cx="79" cy="82" r="26" fill="${color}"/>
-<text x="79" y="88" fill="#10191f" text-anchor="middle" font-family="Arial,Segoe UI,sans-serif" font-size="16px" font-weight="700">${initialsText}</text>
-<text x="119" y="78" fill="${color}" font-family="Arial,Segoe UI,sans-serif" font-size="21px" font-weight="700">${escapeXml(truncate(author, 30))}</text>
-${lineMarkup(lines, { x: 48, y: 151, lineHeight: 28, fontSize: 20, color: "#e9edef" })}
-<text x="460" y="476" fill="#8696a0" text-anchor="end" font-family="Arial,Segoe UI,sans-serif" font-size="14px">${escapeXml(time)}</text>
+<rect x="${left}" y="${top}" width="${bubbleWidth}" height="${bubbleHeight}" rx="18" fill="#202c33"/>
+<path d="M${left + 3} ${top + 29} ${left - 10} ${top + 40} ${left + 8} ${top + 42}Z" fill="#202c33"/>
+<circle cx="${left + 32}" cy="${top + 31}" r="17" fill="${color}"/>
+<text x="${left + 32}" y="${top + 36}" fill="#10191f" text-anchor="middle" font-family="Arial,Segoe UI,sans-serif" font-size="11px" font-weight="700">${initialsText}</text>
+<text x="${left + 60}" y="${top + 28}" fill="${color}" font-family="Arial,Segoe UI,sans-serif" font-size="14px" font-weight="700">${escapeXml(truncate(author, 28))}</text>
+${lineMarkup(lines, { x: left + 18, y: top + 67, lineHeight: 25, fontSize: 17, color: "#e9edef" })}
+<text x="${bubbleRight - 41}" y="${footerY}" fill="#8696a0" text-anchor="end" font-family="Arial,Segoe UI,sans-serif" font-size="11px">${escapeXml(shownTime)}</text>
+${getWhatsAppTicks(bubbleRight - 33, footerY - 4, "#53bdeb")}
 </svg>`;
-    return compositeAvatar(svg, avatar, { x: 53, y: 56, size: 52 });
+    return compositeAvatar(svg, avatar, { x: left + 15, y: top + 14, size: 34 });
 }
 
 function renderTelegram({ author, text, time, accentColor, avatar }) {
-    const lines = wrapText(text, 63);
-    const height = Math.max(150, 114 + lines.length * 35);
+    const measuredLines = wrapText(text, 68);
+    const width = getDynamicWidth(measuredLines, author, { min: 360, charWidth: 10.5 });
+    const maxCharacters = Math.floor((width - 176) / 10.5);
+    const lines = wrapText(text, maxCharacters);
+    const height = Math.max(126, 91 + lines.length * 27);
     const color = /^#[0-9a-f]{6}$/i.test(accentColor || "") ? accentColor : "#4a9fd8";
     const initialsText = escapeXml(initials(author));
-    const svg = `<svg width="${WIDTH}" height="${height}" xmlns="http://www.w3.org/2000/svg">
-<rect width="${WIDTH}" height="${height}" fill="#dbe5eb"/>
-<circle cx="895" cy="15" r="155" fill="#cddfe8" opacity=".7"/>
-<rect x="74" y="22" width="850" height="${height - 38}" rx="22" fill="#ffffff"/>
-<path d="M82 55 58 72l27 2Z" fill="#ffffff"/>
-<circle cx="48" cy="70" r="23" fill="${color}"/>
-<text x="48" y="76" fill="#ffffff" text-anchor="middle" font-family="Arial,Segoe UI,sans-serif" font-size="14px" font-weight="700">${initialsText}</text>
-<text x="112" y="60" fill="${color}" font-family="Arial,Segoe UI,sans-serif" font-size="18px" font-weight="700">${escapeXml(truncate(author, 42))}</text>
-${lineMarkup(lines, { x: 112, y: 98, lineHeight: 35, fontSize: 23, color: "#222f3a" })}
-<text x="890" y="${height - 33}" fill="#7fa7b8" text-anchor="end" font-family="Arial,Segoe UI,sans-serif" font-size="13px">${escapeXml(time)}</text>
+    const bubbleWidth = width - 66;
+    const svg = `<svg width="${width}" height="${height}" xmlns="http://www.w3.org/2000/svg">
+<rect width="${width}" height="${height}" fill="#dbe5eb"/>
+<circle cx="${width - 15}" cy="13" r="95" fill="#cddfe8" opacity=".7"/>
+<rect x="54" y="12" width="${bubbleWidth}" height="${height - 24}" rx="18" fill="#ffffff"/>
+<path d="M58 40 42 53l21 2Z" fill="#ffffff"/>
+<circle cx="32" cy="43" r="17" fill="${color}"/>
+<text x="32" y="48" fill="#ffffff" text-anchor="middle" font-family="Arial,Segoe UI,sans-serif" font-size="11px" font-weight="700">${initialsText}</text>
+<text x="78" y="34" fill="${color}" font-family="Arial,Segoe UI,sans-serif" font-size="14px" font-weight="700">${escapeXml(truncate(author, 42))}</text>
+<text x="78" y="51" fill="#7a8b98" font-family="Arial,Segoe UI,sans-serif" font-size="10px">${escapeXml(time)}</text>
+${lineMarkup(lines, { x: 78, y: 77, lineHeight: 26, fontSize: 18, color: "#222f3a" })}
 </svg>`;
-    return compositeAvatar(svg, avatar, { x: 25, y: 47, size: 46 });
+    return compositeAvatar(svg, avatar, { x: 15, y: 26, size: 34 });
 }
 
 async function compositeAvatar(svg, avatar, { x, y, size }) {
