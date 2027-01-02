@@ -14,6 +14,7 @@ Sub-comandos:
   !autorepo_G learning <on|off|status>
   !autorepo_G learning list [pagina]
   !autorepo_G learning del <gatilho>
+  !autorepo_G learning reset
   !autorepo_G help
 
 =================================================================
@@ -61,8 +62,11 @@ Gatilho pelo final da mensagem (ends):
 {prefix}autorepo_G learning status
 {prefix}autorepo_G learning list [pagina]
 {prefix}autorepo_G learning del <gatilho>
+{prefix}autorepo_G learning reset
 
 O modo global apenas permite o aprendizado: não libera nenhum chat automaticamente. Cada administrador precisa autorizar seu próprio grupo com {prefix}autorepo learning on. Para responder, o grupo também precisa ativar {prefix}autorepo on e manter as respostas globais ligadas.
+O reset apaga todos os dados aprendidos, preserva as respostas oficiais e mantém o estado atual do aprendizado global.
+Os dados aprendidos ficam separados em \`settings/autorepo-learning.json\`.
 
 📌 Variáveis aceitas no texto da resposta:
 • {user} ou {nome} — Nome do usuário que enviou a mensagem
@@ -125,6 +129,20 @@ module.exports = {
 
         if (action === "learning" || action === "aprendizado") {
             const state = (args[1] || "status").toLowerCase();
+            if (["reset", "resetar", "limpar"].includes(state)) {
+                const cleared = autorepoHelper.clearLearnedResponses(globalData);
+                if (cleared.triggers > 0) {
+                    autorepoHelper.saveGlobal(globalData);
+                }
+                return await message.reply({
+                    text: `✅ Aprendizado resetado.\n` +
+                        `• Gatilhos apagados: *${cleared.triggers}*\n` +
+                        `• Respostas aprendidas apagadas: *${cleared.responses}*\n` +
+                        `Respostas oficiais preservadas. Aprendizado global ` +
+                        `${globalData.learningEnabled ? "permanece ATIVADO" : "permanece DESATIVADO"}.`
+                });
+            }
+
             if (["list", "lista", "listar", "ver"].includes(state)) {
                 const page = Number.parseInt(args[2] || "1", 10);
                 if (!Number.isSafeInteger(page) || page < 1) {
@@ -180,7 +198,8 @@ module.exports = {
                 autorepoHelper.setGlobalLearningEnabled(false);
             } else if (!["status", "estado"].includes(state)) {
                 return await message.reply({
-                    text: `❌ Use \`${prefix}autorepo_G learning on\`, \`off\`, \`status\`, \`list\` ou \`del <gatilho>\`.`
+                    text: `❌ Use \`${prefix}autorepo_G learning on\`, \`off\`, \`status\`, \`list\`, ` +
+                        `\`del <gatilho>\` ou \`reset\`.`
                 });
             }
 
@@ -192,6 +211,7 @@ module.exports = {
             return await message.reply({
                 text: `🧠 *Aprendizado Global ${currentData.learningEnabled ? "ATIVADO" : "DESATIVADO"}*\n\n` +
                     `Gatilhos aprendidos: *${currentData.learnedResponses.length}* | Respostas: *${learnedAnswers}*\n` +
+                    `Arquivo de aprendizado: \`settings/autorepo-learning.json\`\n` +
                 `A ativação global não libera nenhum grupo. Cada administrador precisa usar ` +
                 `\`${prefix}autorepo learning on\` no próprio chat. Para o bot responder, ` +
                 `o grupo também precisa ativar \`${prefix}autorepo on\` e manter as respostas globais ligadas.`
@@ -215,7 +235,8 @@ module.exports = {
                     `• \`${prefix}autorepo_G list\` — Lista todas as respostas oficiais\n\n` +
                     `• \`${prefix}autorepo_G learning on|off|status\` — Controla o aprendizado global\n` +
                     `• \`${prefix}autorepo_G learning list [página]\` — Consulta o que foi aprendido\n` +
-                    `• \`${prefix}autorepo_G learning del <gatilho>\` — Remove um gatilho aprendido\n\n` +
+                    `• \`${prefix}autorepo_G learning del <gatilho>\` — Remove um gatilho aprendido\n` +
+                    `• \`${prefix}autorepo_G learning reset\` — Apaga todos os aprendizados, sem alterar respostas oficiais ou o estado do modo\n\n` +
                     `❔ Ajuda detalhada: \`${prefix}autorepo_G help\``
             });
         }

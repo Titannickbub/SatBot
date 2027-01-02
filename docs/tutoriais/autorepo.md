@@ -150,5 +150,10 @@ gatilho podem variar aleatoriamente.
   `!autorepo_G learning list [pagina]` e
   `!autorepo_G learning del <gatilho>`. Respostas diferentes ao mesmo gatilho
   são mantidas e escolhidas com pesos baseados na frequência de uso.
+- O aprendizado global é armazenado separadamente em
+  `settings/autorepo-learning.json`; as respostas oficiais permanecem em
+  `settings/autorepo-global.json`. Use `!autorepo_G learning reset` para limpar
+  todos os dados aprendidos sem alterar as respostas oficiais nem o estado
+  ligado/desligado do aprendizado.
 - O material aprendido só é usado em grupos com `!autorepo on` e respostas
   globais ativas.

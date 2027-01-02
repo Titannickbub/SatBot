@@ -4,6 +4,7 @@ const configFn = require("./config");
 
 const SETTINGS_DIR = path.join(__dirname, "..", "settings");
 const GLOBAL_FILE = path.join(SETTINGS_DIR, "autorepo-global.json");
+const LEARNING_FILE = path.join(SETTINGS_DIR, "autorepo-learning.json");
 const REZERO_RESPONSES = require("./rezeroResponses.json");
 const REZERO_SEED_VERSION = 2;
 const GREETING_RESPONSE_MATCH_TYPES = new Map([
@@ -212,12 +213,18 @@ const DEFAULT_GLOBAL_DATA = {
 
 let globalCache = null;
 
-function normalizeGlobalData(data) {
+function normalizeLearningData(data) {
+    return {
+        learnedResponses: Array.isArray(data?.learnedResponses) ? [...data.learnedResponses] : [],
+        learningEnabled: data?.learningEnabled === true
+    };
+}
+
+function normalizeGlobalData(data, learningData = data) {
     return {
         ...data,
-        responses: Array.isArray(data?.responses) ? data.responses : [],
-        learnedResponses: Array.isArray(data?.learnedResponses) ? data.learnedResponses : [],
-        learningEnabled: data?.learningEnabled === true,
+        responses: Array.isArray(data?.responses) ? [...data.responses] : [],
+        ...normalizeLearningData(learningData),
         staticPhraseSeedVersion: Number.isSafeInteger(data?.staticPhraseSeedVersion)
             ? data.staticPhraseSeedVersion
             : 0
@@ -247,39 +254,69 @@ function loadGlobal() {
     if (globalCache) return globalCache;
     ensureDirectories();
 
+    let parsed;
+    let needsSave = false;
     if (!fs.existsSync(GLOBAL_FILE)) {
         const legacyFile = LEGACY_GLOBAL_FILES.find(file => fs.existsSync(file));
         if (legacyFile) {
             try {
                 const legacyRaw = fs.readFileSync(legacyFile, "utf8");
-                const legacyParsed = JSON.parse(legacyRaw);
-                globalCache = normalizeGlobalData(legacyParsed);
-                seedReZeroResponses(globalCache);
-                saveGlobal(globalCache);
-                return globalCache;
+                parsed = JSON.parse(legacyRaw);
             } catch (error) {
                 console.error(`[AUTOREPO] Não foi possível migrar o catálogo global ${legacyFile}:`, error);
+                parsed = DEFAULT_GLOBAL_DATA;
             }
+        } else {
+            parsed = DEFAULT_GLOBAL_DATA;
         }
-        globalCache = normalizeGlobalData(DEFAULT_GLOBAL_DATA);
-        seedReZeroResponses(globalCache);
-        saveGlobal(globalCache);
-        return globalCache;
+        needsSave = true;
+    } else {
+        try {
+            const raw = fs.readFileSync(GLOBAL_FILE, "utf8");
+            parsed = JSON.parse(raw);
+        } catch (error) {
+            console.error(`[AUTOREPO] Não foi possível carregar o catálogo global ${GLOBAL_FILE}:`, error);
+            parsed = DEFAULT_GLOBAL_DATA;
+            needsSave = true;
+        }
     }
 
-    try {
-        const raw = fs.readFileSync(GLOBAL_FILE, "utf8");
-        const parsed = JSON.parse(raw);
-        globalCache = normalizeGlobalData(parsed);
-        if (seedReZeroResponses(globalCache)) {
-            saveGlobal(globalCache);
-        }
-    } catch {
-        globalCache = normalizeGlobalData(DEFAULT_GLOBAL_DATA);
-        seedReZeroResponses(globalCache);
-        saveGlobal(globalCache);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        parsed = DEFAULT_GLOBAL_DATA;
+        needsSave = true;
     }
 
+    const hasLegacyLearningData =
+        Object.prototype.hasOwnProperty.call(parsed, "learnedResponses") ||
+        Object.prototype.hasOwnProperty.call(parsed, "learningEnabled");
+    let learningData;
+
+    if (fs.existsSync(LEARNING_FILE)) {
+        try {
+            const learningRaw = fs.readFileSync(LEARNING_FILE, "utf8");
+            const learningParsed = JSON.parse(learningRaw);
+            if (!learningParsed || typeof learningParsed !== "object" || Array.isArray(learningParsed)) {
+                throw new Error("O arquivo deve conter um objeto JSON.");
+            }
+            learningData = normalizeLearningData(learningParsed);
+        } catch (error) {
+            console.error(`[AUTOREPO] Não foi possível carregar o aprendizado ${LEARNING_FILE}:`, error);
+            throw error;
+        }
+    } else {
+        learningData = normalizeLearningData(parsed);
+        needsSave = true;
+    }
+
+    const normalizedData = normalizeGlobalData(parsed, learningData);
+    if (seedReZeroResponses(normalizedData) || hasLegacyLearningData) {
+        needsSave = true;
+    }
+    if (needsSave) {
+        return saveGlobal(normalizedData);
+    }
+
+    globalCache = normalizedData;
     return globalCache;
 }
 
@@ -288,17 +325,18 @@ function loadGlobal() {
  */
 function saveGlobal(data) {
     ensureDirectories();
-    globalCache = {
-        ...data,
-        responses: Array.isArray(data.responses) ? data.responses : [],
-        learnedResponses: Array.isArray(data.learnedResponses) ? data.learnedResponses : [],
-        learningEnabled: data.learningEnabled === true,
-        staticPhraseSeedVersion: Number.isSafeInteger(data.staticPhraseSeedVersion)
-            ? data.staticPhraseSeedVersion
-            : REZERO_SEED_VERSION
-    };
+    const nextGlobalData = normalizeGlobalData(data, data);
+    nextGlobalData.staticPhraseSeedVersion = Number.isSafeInteger(data.staticPhraseSeedVersion)
+        ? data.staticPhraseSeedVersion
+        : REZERO_SEED_VERSION;
+    const globalFileData = { ...nextGlobalData };
+    delete globalFileData.learnedResponses;
+    delete globalFileData.learningEnabled;
 
-    fs.writeFileSync(GLOBAL_FILE, JSON.stringify(globalCache, null, 4), "utf8");
+    const learningFileData = normalizeLearningData(nextGlobalData);
+    fs.writeFileSync(LEARNING_FILE, JSON.stringify(learningFileData, null, 4), "utf8");
+    fs.writeFileSync(GLOBAL_FILE, JSON.stringify(globalFileData, null, 4), "utf8");
+    globalCache = nextGlobalData;
     return globalCache;
 }
 
@@ -631,6 +669,19 @@ function removeGlobalLearnedTrigger(kind, trigger) {
     const removed = data.learnedResponses.length !== initialLength;
     if (removed) saveGlobal(data);
     return removed;
+}
+
+function clearLearnedResponses(data) {
+    const learnedResponses = Array.isArray(data.learnedResponses) ? data.learnedResponses : [];
+    const cleared = {
+        triggers: learnedResponses.length,
+        responses: learnedResponses.reduce(
+            (total, item) => total + (Array.isArray(item.responses) ? item.responses.length : 0),
+            0
+        )
+    };
+    data.learnedResponses = [];
+    return cleared;
 }
 
 /**
@@ -997,5 +1048,6 @@ module.exports = {
     learnFromReply,
     setGlobalLearningEnabled,
     removeGlobalLearnedTrigger,
+    clearLearnedResponses,
     normalizeText
 };
