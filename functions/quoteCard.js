@@ -82,7 +82,7 @@ function getLongestLine(lines) {
     return Math.max(...lines.map(line => Array.from(line).length), 1);
 }
 
-function getDynamicWidth(lines, author, { min = 360, max = MAX_PRINT_WIDTH, charWidth = 10 } = {}) {
+function getDynamicWidth(lines, author, { min = 440, max = MAX_PRINT_WIDTH, charWidth = 10 } = {}) {
     const textWidth = getLongestLine(lines) * charWidth + 180;
     const authorWidth = Array.from(author).length * 9 + 170;
     return Math.round(clamp(Math.max(textWidth, authorWidth), min, max));
@@ -94,8 +94,8 @@ function getWhatsAppTicks(x, y, color = "#53bdeb") {
 
 function renderDiscord({ author, text, time, accentColor, avatar }) {
     const measuredLines = wrapText(text, 72);
-    const width = getDynamicWidth(measuredLines, author, { min: 380, charWidth: 10.5 });
-    const maxCharacters = Math.floor((width - 195) / 10.5);
+    const width = getDynamicWidth(measuredLines, author, { min: 460, charWidth: 10.5 });
+    const maxCharacters = Math.floor((width - 205) / 11.5);
     const lines = wrapText(text, maxCharacters);
     const height = Math.max(104, 76 + lines.length * 29);
     const color = /^#[0-9a-f]{6}$/i.test(accentColor || "") ? accentColor : "#f2f3f5";
@@ -106,19 +106,19 @@ function renderDiscord({ author, text, time, accentColor, avatar }) {
 <text x="34" y="42" fill="#f2f3f5" text-anchor="middle" font-family="Arial,Segoe UI,sans-serif" font-size="13px" font-weight="700">${initialsText}</text>
 <text x="65" y="34" fill="${color}" font-family="Arial,Segoe UI,sans-serif" font-size="17px" font-weight="700">${escapeXml(truncate(author, 38))}</text>
 <text x="65" y="53" fill="#949ba4" font-family="Arial,Segoe UI,sans-serif" font-size="11px">${escapeXml(time)}</text>
-${lineMarkup(lines, { x: 65, y: 79, lineHeight: 27, fontSize: 19, color: "#dbdee1" })}
+${lineMarkup(lines, { x: 65, y: 82, lineHeight: 30, fontSize: 21, color: "#dbdee1" })}
 </svg>`;
     return compositeAvatar(svg, avatar, { x: 14, y: 17, size: 40 });
 }
 
 function renderWhatsApp({ author, text, time, accentColor, avatar }) {
     const measuredLines = wrapText(text, 64);
-    const width = getDynamicWidth(measuredLines, author, { min: 360, charWidth: 11 });
+    const width = getDynamicWidth(measuredLines, author, { min: 440, charWidth: 11 });
     const bubbleRight = width - 14;
     const textX = 88;
-    const maxCharacters = Math.max(12, Math.floor((bubbleRight - textX - 18) / 10.5));
+    const maxCharacters = Math.max(12, Math.floor((bubbleRight - textX - 18) / 11.5));
     const lines = wrapText(text, maxCharacters);
-    const height = Math.max(136, 112 + lines.length * 27);
+    const height = Math.max(150, 124 + lines.length * 30);
     const bubbleHeight = height - 18;
     const color = /^#[0-9a-f]{6}$/i.test(accentColor || "")
         ? accentColor
@@ -134,7 +134,7 @@ function renderWhatsApp({ author, text, time, accentColor, avatar }) {
 <circle cx="39" cy="46" r="18" fill="${color}"/>
 <text x="39" y="51" fill="#10191f" text-anchor="middle" font-family="Arial,Segoe UI,sans-serif" font-size="12px" font-weight="700">${initialsText}</text>
 <text x="${textX}" y="35" fill="${color}" font-family="Arial,Segoe UI,sans-serif" font-size="14px" font-weight="700">${escapeXml(truncate(author, 42))}</text>
-${lineMarkup(lines, { x: textX, y: 61, lineHeight: 27, fontSize: 18, color: "#e9edef" })}
+${lineMarkup(lines, { x: textX, y: 63, lineHeight: 30, fontSize: 20, color: "#e9edef" })}
 <text x="${width - 45}" y="${footerY}" fill="#8696a0" text-anchor="end" font-family="Arial,Segoe UI,sans-serif" font-size="11px">${escapeXml(shownTime)}</text>
 ${getWhatsAppTicks(width - 36, footerY - 5)}
 </svg>`;
@@ -154,10 +154,10 @@ function renderWhatsAppSticker({ author, text, time, avatar }) {
     const initialsText = escapeXml(initials(author));
     const maxLine = getLongestLine(lines);
     const authorWidth = Array.from(author).length * 7.2;
-    const bubbleWidth = Math.round(clamp(Math.max(maxLine * 9.2 + 68, authorWidth + 112, 236), 236, 452));
+    const bubbleWidth = Math.round(clamp(Math.max(maxLine * 10.4 + 76, authorWidth + 128, 280), 280, 468));
     const left = Math.round((512 - bubbleWidth) / 2);
     const top = Math.round((512 - Math.min(348, 96 + lines.length * 25)) / 2);
-    const bubbleHeight = 96 + lines.length * 25;
+    const bubbleHeight = 104 + lines.length * 28;
     const bubbleRight = left + bubbleWidth;
     const shownTime = time || formatTime(Date.now());
     const footerY = top + bubbleHeight - 15;
@@ -167,7 +167,7 @@ function renderWhatsAppSticker({ author, text, time, avatar }) {
 <circle cx="${left + 32}" cy="${top + 31}" r="17" fill="${color}"/>
 <text x="${left + 32}" y="${top + 36}" fill="#10191f" text-anchor="middle" font-family="Arial,Segoe UI,sans-serif" font-size="11px" font-weight="700">${initialsText}</text>
 <text x="${left + 60}" y="${top + 28}" fill="${color}" font-family="Arial,Segoe UI,sans-serif" font-size="14px" font-weight="700">${escapeXml(truncate(author, 28))}</text>
-${lineMarkup(lines, { x: left + 18, y: top + 67, lineHeight: 25, fontSize: 17, color: "#e9edef" })}
+${lineMarkup(lines, { x: left + 20, y: top + 72, lineHeight: 28, fontSize: 19, color: "#e9edef" })}
 <text x="${bubbleRight - 41}" y="${footerY}" fill="#8696a0" text-anchor="end" font-family="Arial,Segoe UI,sans-serif" font-size="11px">${escapeXml(shownTime)}</text>
 ${getWhatsAppTicks(bubbleRight - 33, footerY - 4, "#53bdeb")}
 </svg>`;

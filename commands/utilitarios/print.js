@@ -3,6 +3,7 @@ const {
     getQuotedContent,
     getQuotedRoleColor,
     getQuotedTimestamp,
+    resolveQuotedProfile,
     loadQuotedAvatar
 } = require("../../functions/quoteMessage");
 const { renderQuoteCard } = require("../../functions/quoteCard");
@@ -43,8 +44,9 @@ Responda à mensagem desejada e envie:
         }
 
         try {
-            const author = getQuotedAuthor(quoted);
-            const avatar = await loadQuotedAvatar(message, quoted);
+            const profile = await resolveQuotedProfile(message, quoted);
+            const author = getQuotedAuthor(quoted, profile);
+            const avatar = await loadQuotedAvatar(profile);
             const image = await renderQuoteCard({
                 platform: message.platform,
                 author,

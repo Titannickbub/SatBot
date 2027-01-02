@@ -19,14 +19,28 @@ function getQuotedContent(quoted) {
     return [text, mediaLabel ? `[${mediaLabel}]` : ""].filter(Boolean).join("\n");
 }
 
-function getQuotedAuthor(quoted) {
+function getQuotedAuthor(quoted, profile) {
     return quoted?.displayName ||
-        quoted?.raw?.member?.displayName ||
+        profile?.name ||
         quoted?.raw?.pushName ||
+        quoted?.raw?.member?.displayName ||
         quoted?.raw?.author?.globalName ||
         quoted?.raw?.author?.username ||
         quoted?.username ||
         "Usuário";
+}
+
+async function resolveQuotedProfile(message, quoted) {
+    if (!quoted?.userId) return null;
+    try {
+        return await resolvePlatformProfile(message.platform, quoted.userId, {
+            raw: quoted.raw,
+            username: quoted.displayName || quoted.username
+        });
+    } catch (error) {
+        console.warn("[QUOTE] Não foi possível resolver o perfil da mensagem citada:", error.message || error);
+        return null;
+    }
 }
 
 function getQuotedTimestamp(quoted) {
@@ -50,14 +64,9 @@ function getQuotedRoleColor(quoted) {
         : null;
 }
 
-async function loadQuotedAvatar(message, quoted) {
-    if (!quoted?.userId) return null;
+async function loadQuotedAvatar(profile) {
+    if (!profile?.avatarUrl) return null;
     try {
-        const profile = await resolvePlatformProfile(message.platform, quoted.userId, {
-            raw: quoted.raw,
-            username: quoted.displayName || quoted.username
-        });
-        if (!profile?.avatarUrl) return null;
         return await fetchBuffer(profile.avatarUrl, { timeout: 10000 });
     } catch (error) {
         console.warn("[QUOTE] Não foi possível carregar o avatar da mensagem citada:", error.message || error);
@@ -70,5 +79,6 @@ module.exports = {
     getQuotedContent,
     getQuotedRoleColor,
     getQuotedTimestamp,
+    resolveQuotedProfile,
     loadQuotedAvatar
 };

@@ -744,6 +744,15 @@ async function processIncomingMessage(sock, msg, onMessage) {
                 })
             )
             : null;
+          const quotedContact = [
+            quotedParticipant,
+            quotedParticipantInfo?.id,
+            quotedParticipantInfo?.lid,
+            quotedParticipantInfo?.phoneNumber
+          ]
+            .filter(Boolean)
+            .map(id => sock.contacts?.[String(id)])
+            .find(Boolean);
 
           const qImage = qMsg.imageMessage;
           const qVideo = qMsg.videoMessage || qMsg.ptvMessage;
@@ -814,6 +823,10 @@ async function processIncomingMessage(sock, msg, onMessage) {
             displayName: quotedParticipantInfo?.notify ||
               quotedParticipantInfo?.name ||
               quotedParticipantInfo?.verifiedName ||
+              quotedContact?.notify ||
+              quotedContact?.name ||
+              quotedContact?.verifiedName ||
+              qMsg.pushName ||
               null,
             fromMe: isQuotedFromMe,
             raw: qMsg,

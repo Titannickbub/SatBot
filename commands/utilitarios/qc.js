@@ -2,6 +2,7 @@ const {
     getQuotedAuthor,
     getQuotedContent,
     getQuotedTimestamp,
+    resolveQuotedProfile,
     loadQuotedAvatar
 } = require("../../functions/quoteMessage");
 const { renderQuoteCard } = require("../../functions/quoteCard");
@@ -87,13 +88,14 @@ Ou crie uma mensagem sua com:
             const packName = formatStickerPlaceholders(stickerConfig.packName, message, defaultName);
             const authorName = formatStickerPlaceholders(stickerConfig.authorName, message, defaultName);
             const description = formatStickerPlaceholders(stickerConfig.description, message, defaultName);
+            const profile = await resolveQuotedProfile(message, quoted);
             const image = await renderQuoteCard({
                 platform: "whatsapp",
                 square: true,
-                author: getQuotedAuthor(quoted),
+                author: getQuotedAuthor(quoted, profile),
                 text: content,
                 timestamp: getQuotedTimestamp(quoted),
-                avatar: await loadQuotedAvatar(message, quoted)
+                avatar: await loadQuotedAvatar(profile)
             });
             const sticker = await createStickerBuffer(image, {
                 mimeType: "image/png",

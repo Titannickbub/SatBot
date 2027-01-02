@@ -675,14 +675,18 @@ async function start(onMessage, onComponentInteraction) {
                 let payload = {};
                 if (Buffer.isBuffer(image)) {
                     const fileName = imageAttachmentName(image, data.fileName || data.name);
+                    const embed = new EmbedBuilder().setImage(`attachment://${fileName}`);
+                    if (caption) embed.setDescription(caption);
                     payload = {
-                        embeds: [new EmbedBuilder().setImage(`attachment://${fileName}`).setDescription(caption)],
+                        embeds: [embed],
                         files: [{ attachment: image, name: fileName }],
                         components: data.components || []
                     };
                 } else if (typeof image === "string" && /^https?:\/\//i.test(image)) {
+                    const embed = new EmbedBuilder().setImage(image);
+                    if (caption) embed.setDescription(caption);
                     payload = {
-                        embeds: [new EmbedBuilder().setImage(image).setDescription(caption)],
+                        embeds: [embed],
                         components: data.components || []
                     };
                 } else {
@@ -1026,22 +1030,18 @@ async function start(onMessage, onComponentInteraction) {
 
                 if (Buffer.isBuffer(image)) {
                     const fileName = imageAttachmentName(image, data.fileName || data.name);
+                    const embed = new EmbedBuilder().setImage(`attachment://${fileName}`);
+                    if (caption) embed.setDescription(caption);
                     await msg.reply({
-                        embeds: [
-                            new EmbedBuilder()
-                                .setImage(`attachment://${fileName}`)
-                                .setDescription(caption)
-                        ],
+                        embeds: [embed],
                         files: [{ attachment: image, name: fileName }],
                         components: data.components || []
                     });
                 } else if (typeof image === "string" && /^https?:\/\//i.test(image)) {
+                    const embed = new EmbedBuilder().setImage(image);
+                    if (caption) embed.setDescription(caption);
                     await msg.reply({
-                        embeds: [
-                            new EmbedBuilder()
-                                .setImage(image)
-                                .setDescription(caption)
-                        ],
+                        embeds: [embed],
                         components: data.components || []
                     });
                 } else {
