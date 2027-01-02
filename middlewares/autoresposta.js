@@ -1,4 +1,5 @@
 const autorepoHelper = require("../functions/autorepoHelper");
+const { sendSpeech } = require("../functions/voiceMessage");
 const { findMatchingResponse } = autorepoHelper;
 
 module.exports = {
@@ -36,7 +37,16 @@ module.exports = {
 
             if (matched.action === "reply") {
                 if (typeof message.reply === "function") {
-                    await message.reply({ text: matched.content });
+                    if (autorepoHelper.loadGroup(message)?.audioEnabled === true) {
+                        try {
+                            await sendSpeech(message, matched.content);
+                        } catch (error) {
+                            console.error("[AUTOREPOSTA] Falha ao gerar resposta em áudio; enviando texto:", error);
+                            await message.reply({ text: matched.content });
+                        }
+                    } else {
+                        await message.reply({ text: matched.content });
+                    }
                 }
                 if (matched.reaction && typeof message.react === "function") {
                     await message.react(matched.reaction);

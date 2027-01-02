@@ -11,6 +11,7 @@ Sub-comandos:
   !autorepo off
   !autorepo global off
   !autorepo global on
+  !autorepo audio on|off|status
   !autorepo add <gatilho> = <resposta>
   !autorepo del <gatilho>
   !autorepo list
@@ -83,6 +84,11 @@ Gatilho pelo final da mensagem (ends):
 {prefix}autorepo learning off
 {prefix}autorepo learning status
 
+🔊 5. Configure as respostas em áudio neste grupo:
+{prefix}autorepo audio on
+{prefix}autorepo audio off
+{prefix}autorepo audio status
+
 📌 Variáveis aceitas no texto da resposta:
 • {user} ou {nome} — Nome do usuário que enviou a mensagem
 • {bot} — Nome configurado do bot
@@ -93,15 +99,15 @@ Gatilho pelo final da mensagem (ends):
 • {dia_semana} — Dia da semana (ex: sexta-feira)
 • {saudacao} — Saudação automática conforme o horário (Bom dia / Boa tarde / Boa noite)
 
-➖ 4. Remova uma resposta do grupo:
+➖ 6. Remova uma resposta do grupo:
 {prefix}autorepo del regras
 {prefix}autorepo del bom dia
 
-📋 5. Consulte as respostas e o status do grupo:
+📋 7. Consulte as respostas e o status do grupo:
 {prefix}autorepo list
 {prefix}autorepo status
 
-🗑️ 6. Limpar todas as respostas locais:
+🗑️ 8. Limpar todas as respostas locais:
 {prefix}autorepo limpar`;
 
 module.exports = {
@@ -118,6 +124,7 @@ module.exports = {
     examples: [
         "{prefix}autorepo status",
         "{prefix}autorepo on",
+        "{prefix}autorepo audio on",
         "{prefix}autorepo global off",
         "{prefix}autorepo add regras = 📜 Respeite as regras!",
         "{prefix}autorepo add react oi = 👋",
@@ -153,8 +160,16 @@ module.exports = {
         const groupConfig = autorepoHelper.loadGroup(message) || {
             enabled: false,
             useGlobal: true,
+            audioEnabled: false,
             responses: []
         };
+
+        if (action === "audio" && ["status", "estado", undefined].includes(args[1]?.toLowerCase())) {
+            return await message.reply({
+                text: `🔊 Respostas do Autorepo em áudio neste grupo: *${groupConfig.audioEnabled ? "ATIVADAS" : "DESATIVADAS"}*.\n` +
+                    `Use \`${prefix}autorepo audio on\` ou \`${prefix}autorepo audio off\`.`
+            });
+        }
 
         // Status do grupo
         if (action === "status" && args.length <= 1) {
@@ -170,6 +185,7 @@ module.exports = {
                     `• Estado no Grupo: ${isEnabled ? "✅ ATIVADO (ON)" : "❌ DESATIVADO (OFF)"}\n` +
                     `• Respostas Globais Oficiais: ${useGlobal ? "✅ Ativas no grupo" : "❌ Desativadas no grupo"}\n` +
                     `• Aprendizado neste chat: ${learningEnabled ? "✅ LIBERADO" : "🔒 BLOQUEADO"}\n` +
+                    `• Respostas em áudio: ${groupConfig.audioEnabled ? "✅ ATIVADAS" : "❌ DESATIVADAS"}\n` +
                     `• Respostas Locais Cadastradas: *${localCount}*\n` +
                     `• Catálogo Global Disponível: *${globalCount}* gatilhos\n\n` +
                     `⚙️ *Opções de Configuração:*\n` +
@@ -178,6 +194,7 @@ module.exports = {
                     `• \`${prefix}autorepo global off\` — Desativa apenas as respostas globais\n` +
                     `• \`${prefix}autorepo global on\` — Reativa o uso das respostas globais\n` +
                     `• \`${prefix}autorepo learning on|off|status\` — Libera/bloqueia o aprendizado neste chat\n` +
+                    `• \`${prefix}autorepo audio on|off\` — Define se as respostas saem em áudio\n` +
                     `• \`${prefix}autorepo add <gatilho> = <resposta>\` — Adiciona resposta local\n` +
                     `• \`${prefix}autorepo del <gatilho>\` — Remove resposta local\n` +
                     `• \`${prefix}autorepo list\` — Lista todas as respostas locais\n\n` +
@@ -189,6 +206,28 @@ module.exports = {
         if (!checkAdmin(message)) {
             return await message.reply({
                 text: "❌ Apenas Administradores do grupo ou Superusuários podem configurar o Autorepo."
+            });
+        }
+
+        if (action === "audio") {
+            const audioAction = (args[1] || "").toLowerCase();
+            if (["on", "ativar", "enable", "true"].includes(audioAction)) {
+                groupConfig.audioEnabled = true;
+            } else if (["off", "desativar", "disable", "false"].includes(audioAction)) {
+                groupConfig.audioEnabled = false;
+            } else {
+                return await message.reply({
+                    text: `❌ Use \`${prefix}autorepo audio on\`, \`off\` ou \`status\`.`
+                });
+            }
+
+            if (!autorepoHelper.saveGroup(message, groupConfig)) {
+                return await message.reply({
+                    text: "❌ Não foi possível salvar a configuração de áudio do Autorepo."
+                });
+            }
+            return await message.reply({
+                text: `✅ Respostas do Autorepo em áudio ${groupConfig.audioEnabled ? "ativadas" : "desativadas"} neste grupo.`
             });
         }
 

@@ -669,7 +669,11 @@ async function start(onMessage, onComponentInteraction) {
                     }
                 }
 
-                await ctx.replyWithAudio(input, options);
+                if (data.ptt === true) {
+                    await ctx.replyWithVoice(input, options);
+                } else {
+                    await ctx.replyWithAudio(input, options);
+                }
             },
 
             replyFile: async function (data) {

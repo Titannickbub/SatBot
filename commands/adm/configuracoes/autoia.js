@@ -9,13 +9,18 @@ off — desativa as respostas automáticas.
 mention — responde quando mencionarem o bot, responderem a uma mensagem dele ou citarem seu nome.
 all — responde a todas as mensagens que não sejam comandos.
 
+🔊 Respostas em áudio:
+{prefix}autoia audio on
+{prefix}autoia audio off
+
 📌 Uso:
-{prefix}autoia <off|mention|all>
+{prefix}autoia <off|mention|all|audio>
 
 💡 Exemplos:
 {prefix}autoia off
 {prefix}autoia mention
 {prefix}autoia all
+{prefix}autoia audio on
 {prefix}autoia status
 {prefix}autoia help`;
 
@@ -34,6 +39,7 @@ module.exports = {
         "{prefix}autoia off",
         "{prefix}autoia mention",
         "{prefix}autoia all",
+        "{prefix}autoia audio on",
         "{prefix}autoia help"
     ],
 
@@ -60,6 +66,40 @@ module.exports = {
         if (["help", "ajuda"].includes(String(args[0] || "").toLowerCase())) {
             return message.reply({ text: helpText(message) });
         }
+        if (String(args[0] || "").toLowerCase() === "audio") {
+            const audioMode = String(args[1] || "status").toLowerCase();
+            if (["status", "estado"].includes(audioMode)) {
+                const enabled = autoiaHelper.getAutoIAAudioEnabled(message);
+                return message.reply({
+                    text: `🔊 Respostas automáticas do Auto-IA em áudio: *${enabled ? "ATIVADAS" : "DESATIVADAS"}*.\n` +
+                        `Use \`${message.prefix}autoia audio on\` ou \`${message.prefix}autoia audio off\`.`
+                });
+            }
+            if (!isAuthorized) {
+                return message.reply({
+                    text: "❌ Apenas Administradores do grupo ou Super Usuários podem configurar o áudio do Auto-IA."
+                });
+            }
+
+            const enabled = ["on", "ativar", "enable", "true"].includes(audioMode);
+            const disabled = ["off", "desativar", "disable", "false"].includes(audioMode);
+            if (!enabled && !disabled) {
+                return message.reply({
+                    text: `❌ Use \`${message.prefix}autoia audio on\` ou \`${message.prefix}autoia audio off\`.`
+                });
+            }
+            try {
+                autoiaHelper.setAutoIAAudioEnabled(message, enabled);
+                return message.reply({
+                    text: `✅ Respostas do Auto-IA em áudio ${enabled ? "ativadas" : "desativadas"} neste grupo.`
+                });
+            } catch (error) {
+                console.error("[AUTO-IA] Falha ao salvar configuração de áudio:", error);
+                return message.reply({
+                    text: "❌ Não foi possível salvar a configuração de áudio do Auto-IA."
+                });
+            }
+        }
         if (!args.length || args[0].toLowerCase() === "status") {
             const modeLabels = {
                 off: "❌ Desativado (OFF)",
@@ -69,10 +109,12 @@ module.exports = {
 
             let text = `🤖 *Status do Auto-IA no Grupo*\n\n`;
             text += `• Modo Atual: *${modeLabels[currentMode] || currentMode}*\n\n`;
+            text += `• Respostas em áudio: *${autoiaHelper.getAutoIAAudioEnabled(message) ? "ATIVADAS" : "DESATIVADAS"}*\n\n`;
             text += `⚙️ *Opções de Configuração:*\n`;
             text += `• \`${message.prefix}autoia off\` — Desativa a IA automática.\n`;
             text += `• \`${message.prefix}autoia mention\` — Responde apenas quando marcarem, responderem ou citarem "*${botName}*".\n`;
             text += `• \`${message.prefix}autoia all\` — Responde a TODAS as mensagens no grupo.\n\n`;
+            text += `• \`${message.prefix}autoia audio on|off\` — Define se as respostas automáticas saem em áudio.\n\n`;
             text += `❔ Ajuda: \`${message.prefix}autoia help\`\n\n`;
             text += `⚠️ *Nota:* Apenas Administradores do grupo ou Super Usuários podem alterar esta opção.`;
 

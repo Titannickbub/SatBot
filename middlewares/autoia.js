@@ -1,6 +1,11 @@
-const { getAutoIAMode, shouldTriggerAutoIA } = require("../functions/autoiaHelper");
+const {
+    getAutoIAMode,
+    getAutoIAAudioEnabled,
+    shouldTriggerAutoIA
+} = require("../functions/autoiaHelper");
 const configFn = require("../functions/config");
 const aiHelper = require("../functions/aiHelper");
+const { sendSpeech } = require("../functions/voiceMessage");
 
 function getSafeBotName() {
     if (typeof configFn?.getBotName === "function") {
@@ -58,7 +63,16 @@ module.exports = {
             }
 
             if (responseText) {
-                await message.reply({ text: responseText });
+                if (getAutoIAAudioEnabled(message)) {
+                    try {
+                        await sendSpeech(message, responseText);
+                    } catch (error) {
+                        console.error("[AUTO-IA] Falha ao gerar resposta em áudio; enviando texto:", error);
+                        await message.reply({ text: responseText });
+                    }
+                } else {
+                    await message.reply({ text: responseText });
+                }
             }
 
             return false; // Interrompe a propagação do middleware para esta mensagem

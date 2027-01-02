@@ -59,6 +59,76 @@ function getAutoIAMode(message) {
     return normalizeMode(String(modeSetting)) || "off";
 }
 
+function getAutoIAAudioEnabled(message) {
+    if (message.isPrivate) return false;
+
+    let setting;
+    if (message.platform === "discord") {
+        setting = getDiscordChatFeatureSetting(message, "autoIA", ["autoia"]);
+    } else {
+        const platform = message.platform;
+        const chatId = message.guildId || message.chatId || message.groupId;
+        if (!platform || !chatId) return false;
+        const data = loadSettings(platform, chatId, getChatType(message));
+        setting = data?.settings?.autoIA ?? data?.settings?.autoia;
+    }
+
+    return Boolean(
+        setting &&
+        typeof setting === "object" &&
+        !Array.isArray(setting) &&
+        setting.audio === true
+    );
+}
+
+function setAutoIAAudioEnabled(message, enabled) {
+    if (typeof enabled !== "boolean") {
+        throw new TypeError("O estado do áudio automático deve ser ativado ou desativado.");
+    }
+    if (message.isPrivate) {
+        throw new Error("O áudio automático não pode ser configurado em conversas privadas.");
+    }
+
+    const mode = getAutoIAMode(message);
+    const updated = {
+        mode,
+        audio: enabled,
+        updatedAt: Date.now(),
+        updatedBy: message.userId || null
+    };
+
+    if (message.platform === "discord") {
+        const current = getDiscordChatFeatureSetting(message, "autoIA", ["autoia"]);
+        const currentObject = current && typeof current === "object" && !Array.isArray(current)
+            ? current
+            : {};
+        setDiscordChatFeatureSetting(message, "autoIA", {
+            ...currentObject,
+            ...updated
+        });
+        return enabled;
+    }
+
+    const platform = message.platform;
+    const chatId = message.guildId || message.chatId || message.groupId;
+    if (!platform || !chatId) {
+        throw new Error("Não foi possível identificar o chat atual.");
+    }
+
+    const type = getChatType(message);
+    const data = loadSettings(platform, chatId, type);
+    data.settings = data.settings || {};
+    const current = data.settings.autoIA ?? data.settings.autoia;
+    const currentObject = current && typeof current === "object" && !Array.isArray(current)
+        ? current
+        : {};
+    data.settings.autoIA = { ...currentObject, ...updated };
+    if (!saveSettings(platform, chatId, type, data)) {
+        throw new Error("Não foi possível salvar a configuração de áudio do Auto-IA.");
+    }
+    return enabled;
+}
+
 /**
  * Define o modo de Auto-IA para um grupo/chat
  */
@@ -67,11 +137,13 @@ function setAutoIAMode(message, targetMode) {
     if (!normalized) {
         throw new Error("Modo inválido. Use: off, all (todas) ou mention (mencao).");
     }
+    const audioEnabled = getAutoIAAudioEnabled(message);
 
     const platform = message.platform;
     if (platform === "discord") {
         setDiscordChatFeatureSetting(message, "autoIA", {
             mode: normalized,
+            audio: audioEnabled,
             updatedAt: Date.now(),
             updatedBy: message.userId || null
         });
@@ -89,6 +161,7 @@ function setAutoIAMode(message, targetMode) {
     data.settings = data.settings || {};
     data.settings.autoIA = {
         mode: normalized,
+        audio: audioEnabled,
         updatedAt: Date.now(),
         updatedBy: message.userId || null
     };
@@ -173,6 +246,8 @@ function shouldTriggerAutoIA(message, mode, botName) {
 module.exports = {
     normalizeMode,
     getAutoIAMode,
+    getAutoIAAudioEnabled,
+    setAutoIAAudioEnabled,
     setAutoIAMode,
     shouldTriggerAutoIA
 };

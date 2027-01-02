@@ -317,6 +317,7 @@ function loadGroup(message) {
             enabled: false,
             useGlobal: true,
             learningEnabled: false,
+            audioEnabled: false,
             responses: []
         };
     }
@@ -328,6 +329,7 @@ function loadGroup(message) {
             enabled: parsed.enabled === true,
             useGlobal: parsed.useGlobal !== false,
             learningEnabled: parsed.learningEnabled === true,
+            audioEnabled: parsed.audioEnabled === true,
             responses: Array.isArray(parsed.responses) ? parsed.responses : []
         };
     } catch {
@@ -335,6 +337,7 @@ function loadGroup(message) {
             enabled: false,
             useGlobal: true,
             learningEnabled: false,
+            audioEnabled: false,
             responses: []
         };
     }
@@ -354,6 +357,7 @@ function saveGroup(message, data) {
         enabled: data.enabled === true,
         useGlobal: data.useGlobal !== false,
         learningEnabled: data.learningEnabled === true,
+        audioEnabled: data.audioEnabled === true,
         responses: Array.isArray(data.responses) ? data.responses : []
     };
 
