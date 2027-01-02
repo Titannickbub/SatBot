@@ -820,6 +820,10 @@ async function start(onMessage, onComponentInteraction) {
                         messageId: String(quotedMsg.id),
                         userId: String(quotedMsg.author.id),
                         username: quotedMsg.author.username,
+                        displayName: quotedMsg.member?.displayName ||
+                            quotedMsg.author.globalName ||
+                            quotedMsg.author.username,
+                        createdAt: quotedMsg.createdTimestamp,
                         fromMe: String(quotedMsg.author.id) === String(client.user.id),
                         isBot: quotedMsg.author.bot,
                         text: quotedMsg.content,

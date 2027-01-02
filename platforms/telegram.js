@@ -302,9 +302,11 @@ async function start(onMessage, onComponentInteraction) {
                 displayName: replyTo.from
                     ? ((replyTo.from.first_name || "") + (replyTo.from.last_name ? ` ${replyTo.from.last_name}` : "")).trim() || replyTo.from.username || null
                     : null,
+                createdAt: replyTo.date ? replyTo.date * 1000 : null,
                 fromMe: replyTo.from ? String(replyTo.from.id) === String(ctx.botInfo.id) : false,
                 isBot: replyTo.from ? !!replyTo.from.is_bot : false,
                 text: replyTo.text || replyTo.caption || "",
+                raw: replyTo,
                 media: quotedMedia
             };
         }

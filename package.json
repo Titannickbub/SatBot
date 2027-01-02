@@ -1,7 +1,7 @@
 {
   "name": "SatBot",
-  "version": "1.4.30",
-  "description": "games fix",
+  "version": "1.4.31",
+  "description": "qc update",
   "main": "index.js",
   "scripts": {
     "test": "node --test",

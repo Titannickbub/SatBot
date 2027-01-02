@@ -733,6 +733,17 @@ async function processIncomingMessage(sock, msg, onMessage) {
           const rawQMsg = contextInfo.quotedMessage || {};
           const isQuotedViewOnce = isViewOnceMessage(rawQMsg) || Boolean(cachedViewOnce?.isViewOnce);
           const qMsg = unwrapMessage(rawQMsg);
+          const quotedParticipantDigits = String(quotedParticipant || "").replace(/\D/g, "");
+          const quotedParticipantInfo = Array.isArray(groupMetadata?.participants)
+            ? groupMetadata.participants.find(candidate =>
+              [candidate.id, candidate.lid, candidate.phoneNumber]
+                .some(value => {
+                  const participantId = String(value || "");
+                  return participantId === quotedParticipant ||
+                    (quotedParticipantDigits && participantId.replace(/\D/g, "") === quotedParticipantDigits);
+                })
+            )
+            : null;
 
           const qImage = qMsg.imageMessage;
           const qVideo = qMsg.videoMessage || qMsg.ptvMessage;
@@ -800,6 +811,10 @@ async function processIncomingMessage(sock, msg, onMessage) {
             messageId: quotedStanzaId,
             userId: quotedParticipant || userId,
             username: null,
+            displayName: quotedParticipantInfo?.notify ||
+              quotedParticipantInfo?.name ||
+              quotedParticipantInfo?.verifiedName ||
+              null,
             fromMe: isQuotedFromMe,
             raw: qMsg,
             media: qMedia,
