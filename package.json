@@ -1,6 +1,6 @@
 {
   "name": "SatBot",
-  "version": "1.4.35",
+  "version": "1.4.36",
   "description": "ai update",
   "main": "index.js",
   "scripts": {

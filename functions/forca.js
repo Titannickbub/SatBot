@@ -101,6 +101,18 @@ function createForcaStore({
         return null;
     }
 
+    function assertChatAvailable(platform, chatId) {
+        if (platform !== "whatsapp") return;
+        const active = [...games.values()].some(game =>
+            game.status === "active" &&
+            game.platform === platform &&
+            game.chatId === String(chatId)
+        );
+        if (active) {
+            throw new Error("Já existe uma partida de Jogo da Forca ativa neste chat.");
+        }
+    }
+
     function makeRewardMessage(game) {
         return {
             platform: game.platform,
@@ -198,6 +210,7 @@ function createForcaStore({
         if (!scope) {
             throw new Error("A Forca só pode ser iniciada em chats válidos.");
         }
+        assertChatAvailable(scope.platform, message.chatId);
         const resolvedCentral = gameGuard.resolveCentralId(scope.platform, player.userId, player.centralId, centralStore);
         if (getActiveGameForPlayer(scope.platform, scope.scopeId, player.userId, resolvedCentral)) {
             throw new Error("Você já está em uma partida de Jogo da Forca ativa.");

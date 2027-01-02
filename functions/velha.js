@@ -209,6 +209,22 @@ function createVelhaStore({
         return null;
     }
 
+    function assertChatAvailable(platform, chatId) {
+        if (platform !== "whatsapp") return;
+        const hasActiveMatch = [...matches.values()].some(match =>
+            match.status === "active" &&
+            match.platform === platform &&
+            match.chatId === String(chatId)
+        );
+        const hasPendingChallenge = [...challenges.values()].some(challenge =>
+            challenge.platform === platform &&
+            challenge.chatId === String(chatId)
+        );
+        if (hasActiveMatch || hasPendingChallenge) {
+            throw new Error("Já existe uma partida ou desafio de Jogo da Velha neste chat.");
+        }
+    }
+
     function isPlayerInRpg(platform, scopeId, userId, centralId = null) {
         const rpgBattle = typeof rpgBattleProvider === "function" ? rpgBattleProvider() : rpgBattleProvider;
         const battles = rpgBattle?.data?.battles;
@@ -382,6 +398,7 @@ function createVelhaStore({
         if (String(challenger.userId) === String(opponent.userId)) {
             throw new Error("Você não pode desafiar a si mesmo.");
         }
+        assertChatAvailable(scope.platform, message.chatId);
 
         const cCentral = resolveCentralId(scope.platform, challenger.userId, challenger.centralId);
         const oCentral = resolveCentralId(scope.platform, opponent.userId, opponent.centralId);
@@ -514,6 +531,7 @@ function createVelhaStore({
         if (!scope) {
             throw new Error("O Jogo da Velha só pode ser iniciado em chats válidos.");
         }
+        assertChatAvailable(scope.platform, message.chatId);
         const resolvedCentral = resolveCentralId(scope.platform, player.userId, player.centralId);
         assertPlayerAvailable(scope.platform, scope.scopeId, player.userId, resolvedCentral, "Você");
 

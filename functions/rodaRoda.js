@@ -142,6 +142,22 @@ function createRodaRodaStore({
         return null;
     }
 
+    function assertChatAvailable(platform, chatId) {
+        if (platform !== "whatsapp") return;
+        const hasActiveGame = [...games.values()].some(game =>
+            game.status === "active" &&
+            game.platform === platform &&
+            game.chatId === String(chatId)
+        );
+        const hasPendingChallenge = [...challenges.values()].some(challenge =>
+            challenge.platform === platform &&
+            challenge.chatId === String(chatId)
+        );
+        if (hasActiveGame || hasPendingChallenge) {
+            throw new Error("Já existe uma partida ou convite de Roda a Roda neste chat.");
+        }
+    }
+
     function assertAvailable(platform, scopeId, userId, centralId, label = "Você") {
         if (getActiveGameForPlayer(platform, scopeId, userId, centralId)) {
             throw new Error(`${label} já está em uma partida de Roda a Roda ativa.`);
@@ -304,6 +320,7 @@ function createRodaRodaStore({
     function startSolo({ message, player, onTimeout }) {
         const scope = resolveScope(message);
         if (!scope) throw new Error("O Roda a Roda só pode ser iniciado em chats válidos.");
+        assertChatAvailable(scope.platform, message.chatId);
         const resolved = gameGuard.resolveCentralId(scope.platform, player.userId, player.centralId, centralStore);
         assertAvailable(scope.platform, scope.scopeId, player.userId, resolved, "Você");
 
@@ -331,6 +348,7 @@ function createRodaRodaStore({
         if (String(challenger.userId) === String(opponent.userId)) {
             throw new Error("Você não pode desafiar a si mesmo.");
         }
+        assertChatAvailable(scope.platform, message.chatId);
         const cCentral = gameGuard.resolveCentralId(scope.platform, challenger.userId, challenger.centralId, centralStore);
         const oCentral = gameGuard.resolveCentralId(scope.platform, opponent.userId, opponent.centralId, centralStore);
         assertAvailable(scope.platform, scope.scopeId, challenger.userId, cCentral, "Você");
