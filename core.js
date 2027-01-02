@@ -536,8 +536,17 @@ async function handleMessage(message) {
     }
 
     if (!isSensitiveCommand) {
+        const deferredMiddlewares = [];
+        const isWhatsAppTurnInput = message.platform === "whatsapp" &&
+            /^\d+(?:\s+\d+)?$/.test(text.trim());
+
         for (const middleware of middlewares) {
             if (middleware.runOn === "all" || !middleware.runOn) {
+                if (isWhatsAppTurnInput && middleware.deferForWhatsAppTurnInput === true) {
+                    deferredMiddlewares.push(middleware);
+                    continue;
+                }
+
                 try {
                     const continueExecution = await middleware.execute(message);
                     if (continueExecution === false) {
@@ -549,7 +558,7 @@ async function handleMessage(message) {
             }
         }
 
-        if (message.platform === "whatsapp" && /^\d+(?:\s+\d+)?$/.test(text.trim())) {
+        if (isWhatsAppTurnInput) {
             const handleTurnInput = functions.rpgBattleCommands?.handleWhatsAppTurnInput;
             if (typeof handleTurnInput === "function" && await handleTurnInput(message)) {
                 return;
@@ -557,6 +566,17 @@ async function handleMessage(message) {
             const handleVelhaInput = commands.velha?.handleWhatsAppTurnInput;
             if (typeof handleVelhaInput === "function" && await handleVelhaInput(message)) {
                 return;
+            }
+        }
+
+        for (const middleware of deferredMiddlewares) {
+            try {
+                const continueExecution = await middleware.execute(message);
+                if (continueExecution === false) {
+                    return;
+                }
+            } catch (err) {
+                console.error(`${_ts()} ❌[CORE] Erro ao executar middleware '${middleware.name}':`, err);
             }
         }
 

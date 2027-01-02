@@ -6,6 +6,7 @@ module.exports = {
     name: "autoresposta",
     priority: 45, // Executa em paralelo/após filtros de segurança e autoia
     runOn: "all",
+    deferForWhatsAppTurnInput: true,
 
     async execute(message) {
         // Ignora no PV
