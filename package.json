@@ -1,6 +1,6 @@
 {
   "name": "SatBot",
-  "version": "1.4.33",
+  "version": "1.4.34",
   "description": "qc update",
   "main": "index.js",
   "scripts": {

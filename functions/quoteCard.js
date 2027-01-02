@@ -155,13 +155,16 @@ function renderWhatsAppSticker({ author, text, time, avatar }) {
     const maxLine = getLongestLine(lines);
     const authorWidth = Array.from(author).length * 7.2;
     const bubbleWidth = Math.round(clamp(Math.max(maxLine * 10.4 + 76, authorWidth + 128, 280), 280, 468));
-    const left = Math.round((512 - bubbleWidth) / 2);
-    const top = Math.round((512 - Math.min(348, 96 + lines.length * 25)) / 2);
     const bubbleHeight = 104 + lines.length * 28;
+    const padding = 12;
+    const width = bubbleWidth + padding * 2;
+    const height = bubbleHeight + padding * 2;
+    const left = padding;
+    const top = padding;
     const bubbleRight = left + bubbleWidth;
     const shownTime = time || formatTime(Date.now());
     const footerY = top + bubbleHeight - 15;
-    const svg = `<svg width="512" height="512" xmlns="http://www.w3.org/2000/svg">
+    const svg = `<svg width="${width}" height="${height}" xmlns="http://www.w3.org/2000/svg">
 <rect x="${left}" y="${top}" width="${bubbleWidth}" height="${bubbleHeight}" rx="18" fill="#202c33"/>
 <path d="M${left + 3} ${top + 29} ${left - 10} ${top + 40} ${left + 8} ${top + 42}Z" fill="#202c33"/>
 <circle cx="${left + 32}" cy="${top + 31}" r="17" fill="${color}"/>
