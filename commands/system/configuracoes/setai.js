@@ -32,6 +32,7 @@ Exibe quais chaves estão configuradas (parcialmente mascaradas) para cada prove
 {prefix}setai persona satbot
 {prefix}setai persona emilia
 {prefix}setai persona satella
+{prefix}setai persona ram
 {prefix}setai persona custom <prompt>
 {prefix}setai persona status
 
@@ -101,7 +102,7 @@ module.exports = {
         if (args.length < 2) {
             return message.reply({
                 text: `❌ Uso incorreto. Use \`${message.prefix}setai <gemini|groq|openrouter> [1|2|3] <sua_chave>\` ` +
-                    `ou \`${message.prefix}setai persona <satbot|emilia|satella|custom>\`.`
+                    `ou \`${message.prefix}setai persona <satbot|emilia|satella|ram|custom>\`.`
             });
         }
 
@@ -180,5 +181,5 @@ function _help(message) {
     ].join("\n");
 
     return `🎭 *Personalidade atual da IA:* ${aiHelper.PERSONALITY_LABELS[personality] || aiHelper.PERSONALITY_LABELS.satbot}\n` +
-        `Configure com \`${message.prefix || "!"}setai persona <satbot|emilia|satella|custom>\`.\n\n${base}\n${status}`;
+        `Configure com \`${message.prefix || "!"}setai persona <satbot|emilia|satella|ram|custom>\`.\n\n${base}\n${status}`;
 }
